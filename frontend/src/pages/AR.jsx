@@ -12,10 +12,14 @@ const ARModelViewer = lazy(() => import('../components/ARModelViewer'))
 
 const SCAN_INTERVAL = 700
 const STABLE_HITS = 2
+const CAMERA_TIMEOUT = 8000
 
 function describeCameraError(err) {
   if (err && err.message === 'insecure') {
     return '当前环境无法访问摄像头。请使用 localhost 访问，或通过 HTTPS 打开页面后重试。'
+  }
+  if (err && err.message === 'camera-timeout') {
+    return '摄像头没有响应：请检查浏览器顶部的权限提示，允许访问后重试；也可以改用扫码模式。'
   }
   switch (err && err.name) {
     case 'NotAllowedError':
@@ -179,7 +183,7 @@ function AR({ refreshUser, user }) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       throw new Error('insecure')
     }
-    const stream = await navigator.mediaDevices.getUserMedia({
+    const mediaPromise = navigator.mediaDevices.getUserMedia({
       video: {
         facingMode: { ideal: 'environment' },
         width: { ideal: 1280 },
@@ -187,6 +191,24 @@ function AR({ refreshUser, user }) {
       },
       audio: false
     })
+
+    // 权限提示被忽略或设备无响应时，避免永久停在"正在启动摄像头"
+    let timeoutId = null
+    const timeoutPromise = new Promise((resolve, reject) => {
+      timeoutId = window.setTimeout(() => reject(new Error('camera-timeout')), CAMERA_TIMEOUT)
+    })
+
+    let stream
+    try {
+      stream = await Promise.race([mediaPromise, timeoutPromise])
+    } catch (err) {
+      // 超时后如果摄像头稍后才被授权，及时释放，避免占用设备
+      mediaPromise.then((late) => late.getTracks().forEach((track) => track.stop())).catch(() => {})
+      throw err
+    } finally {
+      if (timeoutId) window.clearTimeout(timeoutId)
+    }
+
     streamRef.current = stream
     if (videoRef.current) {
       videoRef.current.srcObject = stream
