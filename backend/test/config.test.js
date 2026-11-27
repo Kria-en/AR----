@@ -1,0 +1,67 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const { validateConfig, DEFAULT_JWT_SECRET } = require('../src/config');
+
+const BASE = {
+  NODE_ENV: 'development',
+  PORT: '3000',
+  MONGODB_URI: 'mongodb://localhost:27017/campus_treasure',
+  JWT_SECRET: 'dev-secret-1234567890',
+  CORS_ORIGIN: 'http://localhost:5174'
+};
+
+test('合法配置通过并完成类型转换', () => {
+  const result = validateConfig(BASE);
+  assert.equal(result.ok, true);
+  assert.equal(result.config.port, 3000);
+  assert.deepEqual(result.config.corsOrigin, ['http://localhost:5174']);
+  assert.equal(result.config.logLevel, 'info');
+});
+
+test('非法端口被发现', () => {
+  const result = validateConfig({ ...BASE, PORT: '70000' });
+  assert.equal(result.ok, false);
+  assert.ok(result.errors.some((msg) => msg.includes('PORT')));
+});
+
+test('缺少 MONGODB_URI 被发现', () => {
+  const result = validateConfig({ ...BASE, MONGODB_URI: '  ' });
+  assert.equal(result.ok, false);
+  assert.ok(result.errors.some((msg) => msg.includes('MONGODB_URI')));
+});
+
+test('生产环境默认 JWT_SECRET 直接报错', () => {
+  const result = validateConfig({
+    ...BASE,
+    NODE_ENV: 'production',
+    JWT_SECRET: DEFAULT_JWT_SECRET
+  });
+  assert.equal(result.ok, false);
+  assert.ok(result.errors.some((msg) => msg.includes('JWT_SECRET')));
+});
+
+test('开发环境缺少 JWT_SECRET 仅给出警告', () => {
+  const env = { ...BASE };
+  delete env.JWT_SECRET;
+  const result = validateConfig(env);
+  assert.equal(result.ok, true);
+  assert.ok(result.warnings.some((msg) => msg.includes('JWT_SECRET')));
+});
+
+test('生产环境缺少 CORS_ORIGIN 直接报错', () => {
+  const env = { ...BASE, NODE_ENV: 'production' };
+  delete env.CORS_ORIGIN;
+  const result = validateConfig(env);
+  assert.equal(result.ok, false);
+  assert.ok(result.errors.some((msg) => msg.includes('CORS_ORIGIN')));
+});
+
+test('开发环境未配置 CORS 时使用本地默认值', () => {
+  const env = { ...BASE };
+  delete env.CORS_ORIGIN;
+  const result = validateConfig(env);
+  assert.equal(result.ok, true);
+  assert.ok(result.config.corsOrigin.includes('http://localhost:5174'));
+  assert.ok(result.config.corsOrigin.includes('http://localhost:4173'));
+});
