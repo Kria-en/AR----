@@ -210,7 +210,38 @@ node scripts/smoke-ai.js       # 接口冒烟（需后端已启动）
 
 cd frontend
 npm run build                  # 构建验证
+npm test                       # 坐标转换/距离计算单元测试
 ```
+
+本地生产化检查（单测 + 构建 + preview 冒烟）：
+
+```powershell
+.\scripts\check-prod.ps1
+```
+
+### 部署（Docker Compose，可选）
+
+项目默认本地运行；需要部署到服务器时使用根目录的容器化配置（MongoDB + 后端 + Nginx 前端）。
+
+1. 复制环境变量模板：`Copy-Item .env.docker.example .env`，修改 `JWT_SECRET`、`CORS_ORIGIN`、Mongo 密码与 AI 配置。
+2. 启动：`docker compose up -d --build`。
+3. 访问 `http://<服务器IP>/`；`/api` 与 `/socket.io` 由 Nginx 反代到后端，`/uploads` 用于地标图片静态资源。
+4. 健康检查：`GET /api/health`（数据库未就绪返回 503）、`GET /api/ready`。
+5. 生产环境必须使用 HTTPS（或 localhost），否则浏览器不允许调用摄像头与定位。
+
+关键环境变量：
+
+| 变量 | 说明 |
+|------|------|
+| `NODE_ENV` | `production` 时严格校验配置 |
+| `MONGODB_URI` | 数据库连接串 |
+| `JWT_SECRET` | 至少 16 位随机字符串 |
+| `CORS_ORIGIN` | 允许的前端域名，逗号分隔 |
+| `TRUST_PROXY` | 位于 Nginx 后设为 `1`，限流才能取到真实 IP |
+| `JSON_BODY_LIMIT` | 请求体上限，默认 `10mb` |
+| `LOG_LEVEL` | `info` / `warn` / `error` |
+
+> 登录/注册限流为单进程内存实现，单实例部署可用；多实例需替换为 Redis 等共享存储。
 
 ## 八、演示
 

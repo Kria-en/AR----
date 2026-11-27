@@ -1,9 +1,21 @@
+const path = require('path');
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
 const http = require('http');
 const { Server } = require('socket.io');
 require('dotenv').config();
+
+const { assertConfig } = require('./config');
+const { optionalAuth } = require('./middleware/auth');
+const {
+  createRequestLogger,
+  securityHeaders,
+  notFoundHandler,
+  errorHandler
+} = require('./middleware/observability');
+
+const pkg = require('../package.json');
 
 const authRoutes = require('./routes/auth');
 const userRoutes = require('./routes/users');
@@ -13,25 +25,53 @@ const leaderboardRoutes = require('./routes/leaderboard');
 const campusRoutes = require('./routes/campus');
 const aiRoutes = require('./routes/ai');
 
+const config = assertConfig();
+
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: {
-    origin: '*',
+    origin: config.corsOrigin,
     methods: ['GET', 'POST']
   }
 });
 
-app.use(cors());
-// 地标参考图以 base64 DataURL 提交，需放宽请求体限制
-app.use(express.json({ limit: '10mb' }));
+if (config.trustProxy) app.set('trust proxy', 1);
 
-// 暴露 io 给路由层使用（实时排行榜广播）
 app.set('io', io);
 
-mongoose.connect(process.env.MONGODB_URI)
-  .then(() => console.log('MongoDB connected'))
-  .catch(err => console.error('MongoDB error:', err));
+app.use(securityHeaders);
+app.use(createRequestLogger({ logLevel: config.logLevel }));
+// 地标参考图以 base64 DataURL 提交，需放宽请求体限制
+app.use(express.json({ limit: config.jsonBodyLimit }));
+// 地标图片资产目录（Phase 2 起使用）
+app.use(
+  '/uploads',
+  express.static(path.join(__dirname, '../uploads'), { maxAge: '7d', immutable: true })
+);
+
+// 健康检查：DB 未就绪时返回 503，便于部署平台探活
+app.get('/api/health', (req, res) => {
+  const dbState = mongoose.connection.readyState;
+  const healthy = dbState === 1;
+  res.status(healthy ? 200 : 503).json({
+    status: healthy ? 'ok' : 'degraded',
+    db: dbState,
+    uptime: Math.round(process.uptime()),
+    version: pkg.version,
+    time: new Date().toISOString()
+  });
+});
+
+app.get('/api/ready', (req, res) => {
+  const ready = mongoose.connection.readyState === 1;
+  res.status(ready ? 200 : 503).json({ ready });
+});
+
+// 全局解析登录态：路由内的 auth 会直接复用 req.user，避免重复查库
+app.use(optionalAuth);
+
+app.use(cors({ origin: config.corsOrigin, credentials: false }));
 
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
@@ -41,9 +81,8 @@ app.use('/api/leaderboard', leaderboardRoutes);
 app.use('/api/campus', campusRoutes);
 app.use('/api/ai', aiRoutes);
 
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', time: new Date().toISOString() });
-});
+app.use(notFoundHandler);
+app.use(errorHandler);
 
 io.on('connection', (socket) => {
   console.log('User connected:', socket.id);
@@ -57,9 +96,82 @@ io.on('connection', (socket) => {
   });
 });
 
-const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function connectDatabase() {
+  try {
+    await mongoose.connect(config.mongoUri);
+    console.log('MongoDB connected');
+    return true;
+  } catch (err) {
+    console.error('MongoDB error:', err.message);
+    return false;
+  }
+}
+
+let shuttingDown = false;
+
+function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[server] 收到 ${signal}，正在关闭…`);
+
+  const forceTimer = setTimeout(() => {
+    console.error('[server] 关闭超时，强制退出');
+    process.exit(1);
+  }, 10000);
+  if (forceTimer.unref) forceTimer.unref();
+
+  server.close(async () => {
+    try {
+      await mongoose.connection.close();
+    } catch (err) {
+      console.error('[server] 关闭数据库连接失败:', err.message);
+    }
+    clearTimeout(forceTimer);
+    console.log('[server] 已安全退出');
+    process.exit(0);
+  });
+}
+
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[process] unhandledRejection:', reason);
+  if (config.isProduction) process.exit(1);
 });
+
+process.on('uncaughtException', (err) => {
+  console.error('[process] uncaughtException:', err);
+  if (config.isProduction) process.exit(1);
+});
+
+async function start() {
+  let connected = await connectDatabase();
+
+  // 开发环境允许数据库后启动：每 5 秒重试；生产环境连接失败直接退出
+  while (!connected && !config.isProduction) {
+    console.warn('[server] MongoDB 未连接，5 秒后重试…');
+    await delay(5000);
+    connected = await connectDatabase();
+  }
+  if (!connected) process.exit(1);
+
+  server.on('error', (err) => {
+    if (err.code === 'EADDRINUSE') {
+      console.error(`[server] 端口 ${config.port} 已被占用，请先停止占用进程`);
+    } else {
+      console.error('[server] 启动失败:', err.message);
+    }
+    process.exit(1);
+  });
+
+  server.listen(config.port, () => {
+    console.log(`Server running on port ${config.port} (${config.nodeEnv})`);
+  });
+}
+
+start();
 
 module.exports = { app, io };

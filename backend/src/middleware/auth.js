@@ -4,6 +4,9 @@ const User = require('../models/User');
 
 async function auth(req, res, next) {
   try {
+    // 全局 optionalAuth 已解析过登录态，直接复用，避免重复查库
+    if (req.user) return next();
+
     const token = req.headers.authorization?.replace('Bearer ', '');
     if (!token) return res.status(401).json({ error: '未登录', code: 'UNAUTHORIZED' });
 

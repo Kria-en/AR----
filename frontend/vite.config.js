@@ -29,6 +29,21 @@ export default defineConfig(async () => {
           ws: true
         }
       }
+    },
+    // 生产构建本地验证：npm run build && npm run preview
+    preview: {
+      host: '0.0.0.0',
+      port: 4173,
+      proxy: {
+        '/api': {
+          target: 'http://localhost:3000',
+          changeOrigin: true
+        },
+        '/socket.io': {
+          target: 'http://localhost:3000',
+          ws: true
+        }
+      }
     }
   }
 })

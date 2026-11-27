@@ -1,0 +1,85 @@
+// 环境变量集中校验：启动阶段尽早暴露配置问题，避免运行期才崩溃。
+const DEFAULT_JWT_SECRET = 'replace-with-a-long-random-string';
+const DEFAULT_DEV_CORS = 'http://localhost:5174,http://localhost:4173';
+const LOG_LEVELS = ['error', 'warn', 'info'];
+
+function parsePort(value) {
+  const num = Number(value);
+  return Number.isInteger(num) && num > 0 && num <= 65535 ? num : null;
+}
+
+function parseOrigins(value, fallback) {
+  const raw = String(value || fallback || '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+  return raw.length > 0 ? raw : [];
+}
+
+function parseBoolean(value) {
+  return ['1', 'true', 'yes', 'on'].includes(String(value || '').toLowerCase());
+}
+
+/**
+ * 纯函数：根据 env 生成配置与错误列表，便于单元测试。
+ * 不读取 process.env，不退出进程。
+ */
+function validateConfig(env = {}) {
+  const errors = [];
+  const warnings = [];
+  const nodeEnv = env.NODE_ENV || 'development';
+  const isProduction = nodeEnv === 'production';
+
+  const port = parsePort(env.PORT || 3000);
+  if (port === null) errors.push('PORT 必须是 1-65535 之间的整数');
+
+  const mongoUri = String(env.MONGODB_URI || '').trim();
+  if (!mongoUri) errors.push('MONGODB_URI 未配置，无法连接数据库');
+
+  const jwtSecret = String(env.JWT_SECRET || '').trim();
+  if (!jwtSecret) {
+    if (isProduction) errors.push('JWT_SECRET 未配置，生产环境禁止启动');
+    else warnings.push('JWT_SECRET 未配置，登录相关接口将不可用');
+  } else if (isProduction && (jwtSecret.length < 16 || jwtSecret === DEFAULT_JWT_SECRET)) {
+    errors.push('JWT_SECRET 强度不足：生产环境需使用至少 16 位且非默认值的随机字符串');
+  }
+
+  const corsOrigin = parseOrigins(env.CORS_ORIGIN, isProduction ? '' : DEFAULT_DEV_CORS);
+  if (corsOrigin.length === 0) {
+    errors.push('CORS_ORIGIN 未配置，生产环境必须显式指定允许的前端域名');
+  }
+
+  const logLevel = LOG_LEVELS.includes(env.LOG_LEVEL) ? env.LOG_LEVEL : 'info';
+
+  return {
+    ok: errors.length === 0,
+    errors,
+    warnings,
+    config: {
+      nodeEnv,
+      isProduction,
+      port: port || 3000,
+      mongoUri,
+      jwtSecret,
+      corsOrigin,
+      jsonBodyLimit: String(env.JSON_BODY_LIMIT || '10mb'),
+      logLevel,
+      trustProxy: parseBoolean(env.TRUST_PROXY)
+    }
+  };
+}
+
+/**
+ * 启动时调用：打印警告，配置非法时退出进程，返回可用的配置对象。
+ */
+function assertConfig(env = process.env) {
+  const result = validateConfig(env);
+  result.warnings.forEach((message) => console.warn(`[config] ${message}`));
+  if (!result.ok) {
+    result.errors.forEach((message) => console.error(`[config] ${message}`));
+    process.exit(1);
+  }
+  return result.config;
+}
+
+module.exports = { validateConfig, assertConfig, DEFAULT_JWT_SECRET, LOG_LEVELS };
