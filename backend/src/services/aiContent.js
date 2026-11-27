@@ -274,7 +274,6 @@ async function identifyLandmark({ image, candidates }) {
     throw new AIError('VISION_DISABLED', '未配置视觉模型');
   }
 
-  const { model } = getConfig();
   const visionModel = getConfig().visionModel;
   const { data } = await chatJson({
     messages: buildVisionMessages({ image, candidates }),
@@ -290,7 +289,7 @@ async function identifyLandmark({ image, candidates }) {
     name: hit ? hit.name : null,
     confidence: Number.isFinite(Number(data.confidence)) ? Number(data.confidence) : 0,
     reason: typeof data.reason === 'string' ? data.reason.slice(0, 80) : '',
-    model
+    model: visionModel
   };
 }
 

@@ -1,6 +1,5 @@
 const express = require('express');
 const Treasure = require('../models/Treasure');
-const User = require('../models/User');
 const { distanceMeters } = require('../utils/geo');
 const { evaluateAchievements } = require('../utils/achievements');
 const { auth, requireAdmin } = require('../middleware/auth');
