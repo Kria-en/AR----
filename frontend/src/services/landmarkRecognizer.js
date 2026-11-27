@@ -43,14 +43,13 @@ function hashString(str) {
   return (h >>> 0).toString(36)
 }
 
-function cacheKey(landmark) {
-  const src = landmark.landmarkImage || ''
+function cacheKey(landmark, src) {
   return `${CACHE_PREFIX}:${landmark.markerId || landmark._id}:${src.length}:${hashString(src)}`
 }
 
-function readCache(landmark) {
+function readCache(landmark, src) {
   try {
-    const raw = localStorage.getItem(cacheKey(landmark))
+    const raw = localStorage.getItem(cacheKey(landmark, src))
     if (!raw) return null
     const arr = JSON.parse(raw)
     if (!Array.isArray(arr) || arr.length < 64) return null
@@ -60,12 +59,22 @@ function readCache(landmark) {
   }
 }
 
-function writeCache(landmark, vector) {
+function writeCache(landmark, src, vector) {
   try {
-    localStorage.setItem(cacheKey(landmark), JSON.stringify(Array.from(vector)))
+    localStorage.setItem(cacheKey(landmark, src), JSON.stringify(Array.from(vector)))
   } catch (err) {
     // 配额不足时忽略，退化为内存缓存
   }
+}
+
+// 兼容旧的单张 landmarkImage，统一返回参考图数组（最多 3 张）
+export function referenceImages(landmark) {
+  if (!landmark) return []
+  const list = Array.isArray(landmark.landmarkImages)
+    ? landmark.landmarkImages.filter(Boolean)
+    : []
+  if (list.length > 0) return list.slice(0, 3)
+  return landmark.landmarkImage ? [landmark.landmarkImage] : []
 }
 
 function loadImage(src) {
@@ -142,7 +151,7 @@ export function centerCropToCanvas(video, canvas, size = INPUT_SIZE) {
 
 export class LandmarkMatcher {
   constructor(landmarks) {
-    this.landmarks = (landmarks || []).filter((l) => l && l.landmarkImage)
+    this.landmarks = (landmarks || []).filter((l) => l && referenceImages(l).length > 0)
     this.vectors = []
     this.failed = []
     this.model = null
@@ -151,16 +160,23 @@ export class LandmarkMatcher {
   async prepare(onProgress) {
     const { model } = await loadRecognizer({ onProgress })
     this.model = model
-    const total = this.landmarks.length
+
+    // 按“地标 × 参考图”展开，进度以图片为单位
+    const jobs = []
+    for (const lm of this.landmarks) {
+      const images = referenceImages(lm)
+      images.forEach((src, index) => jobs.push({ lm, src, index }))
+    }
+    const total = jobs.length
 
     for (let i = 0; i < total; i++) {
-      const lm = this.landmarks[i]
+      const { lm, src, index } = jobs[i]
       try {
-        let vector = readCache(lm)
+        let vector = readCache(lm, src)
         if (!vector) {
-          const img = await loadImage(lm.landmarkImage)
+          const img = await loadImage(src)
           vector = await embedWithModel(this.model, img)
-          writeCache(lm, vector)
+          writeCache(lm, src, vector)
         }
         this.vectors.push({
           _id: lm._id,
@@ -176,7 +192,11 @@ export class LandmarkMatcher {
           location: lm.location,
           radius: lm.radius,
           requireLocation: lm.requireLocation,
-          threshold: typeof lm.recognitionThreshold === 'number' ? lm.recognitionThreshold : DEFAULT_THRESHOLD,
+          recognitionRadius:
+            typeof lm.recognitionRadius === 'number' ? lm.recognitionRadius : 150,
+          threshold:
+            typeof lm.recognitionThreshold === 'number' ? lm.recognitionThreshold : DEFAULT_THRESHOLD,
+          imageIndex: index,
           vector
         })
       } catch (err) {
@@ -188,16 +208,33 @@ export class LandmarkMatcher {
     return { ready: this.vectors.length, failed: this.failed }
   }
 
-  async matchCanvas(canvas) {
+  /**
+   * @param {HTMLCanvasElement} canvas 当前帧
+   * @param {Array<string>|Set<string>|null} allowedIds 地理围栏内的地标 id，为空表示不限制
+   */
+  async matchCanvas(canvas, allowedIds = null) {
     if (!this.model || this.vectors.length === 0) return null
     const vec = await embedWithModel(this.model, canvas)
-    const scores = this.vectors.map((item) => ({
-      id: item._id,
-      name: item.name,
-      score: cosine(vec, item.vector),
-      treasure: item
-    }))
-    scores.sort((a, b) => b.score - a.score)
+    const allowed = allowedIds ? new Set(Array.from(allowedIds).map(String)) : null
+
+    // 同一地标可能有多张参考图，取相似度最高的一张代表该地标
+    const bestByTreasure = new Map()
+    for (const item of this.vectors) {
+      if (allowed && !allowed.has(String(item._id))) continue
+      const score = cosine(vec, item.vector)
+      const prev = bestByTreasure.get(String(item._id))
+      if (!prev || score > prev.score) {
+        bestByTreasure.set(String(item._id), {
+          id: item._id,
+          name: item.name,
+          score,
+          treasure: item
+        })
+      }
+    }
+
+    const scores = Array.from(bestByTreasure.values()).sort((a, b) => b.score - a.score)
+    if (scores.length === 0) return null
     return { best: scores[0], top3: scores.slice(0, 3) }
   }
 

@@ -64,6 +64,11 @@ export const api = {
     update: (id, data) => request(`/tasks/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
     delete: (id) => request(`/tasks/${id}`, { method: 'DELETE' })
   },
+  campus: {
+    getConfig: () => request('/campus/config'),
+    updateConfig: (data) =>
+      request('/campus/config', { method: 'PUT', body: JSON.stringify(data) })
+  },
   leaderboard: {
     list: () => request('/leaderboard'),
     rank: () => request('/leaderboard/rank')

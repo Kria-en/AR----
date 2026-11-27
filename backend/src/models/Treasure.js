@@ -8,10 +8,14 @@ const treasureSchema = new mongoose.Schema({
   image: { type: String },
   // 地标识别参考图：base64 DataURL 或同源路径（如 /landmarks/xx.jpg）
   landmarkImage: { type: String, default: '' },
+  // 多角度参考图（最多 3 张），识别时取最高分；为空时回退 landmarkImage
+  landmarkImages: [{ type: String }],
   // AR 3D 模型地址（GLB/GLTF），默认使用项目内置宝箱，加载失败时回退程序化水晶
   modelUrl: { type: String, default: '/models/treasure-chest.glb' },
   // 余弦相似度阈值，命中该值以上视为识别成功
   recognitionThreshold: { type: Number, default: 0.72 },
+  // 地理围栏：仅在该半径内的地标参与识别（与解锁用的 radius 区分）
+  recognitionRadius: { type: Number, default: 150 },
   // 地理位置与定位校验
   location: {
     lat: { type: Number },

@@ -1,6 +1,8 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { api } from '../services/api'
 import { distanceMeters, formatDistance } from '../services/geo'
+import { wgs84ToGcj02 } from '../services/coord'
+import CampusMap from '../components/CampusMap'
 import Icon from '../components/Icon'
 import ProgressRing from '../components/ProgressRing'
 import AIGuide from '../components/AIGuide'
@@ -10,6 +12,7 @@ import EmptyState from '../components/EmptyState'
 function Map() {
   const [treasures, setTreasures] = useState([])
   const [unlockedTreasures, setUnlockedTreasures] = useState([])
+  const [campusConfig, setCampusConfig] = useState(null)
   const [coords, setCoords] = useState(null)
   const [loading, setLoading] = useState(true)
   const [guideTreasure, setGuideTreasure] = useState(null)
@@ -31,9 +34,14 @@ function Map() {
 
   const loadData = async () => {
     try {
-      const [treasureList, userData] = await Promise.all([api.treasures.list(), api.users.me()])
+      const [treasureList, userData, config] = await Promise.all([
+        api.treasures.list(),
+        api.users.me(),
+        api.campus.getConfig().catch(() => null)
+      ])
       setTreasures(treasureList)
       setUnlockedTreasures(userData.unlockedTreasures || [])
+      setCampusConfig(config)
     } catch (err) {
       console.error(err)
     } finally {
@@ -41,12 +49,19 @@ function Map() {
     }
   }
 
+  // 地图与宝库统一使用 GCJ-02，浏览器 GPS 需要先转换
+  const coordsGcj = useMemo(
+    () => (coords ? wgs84ToGcj02(coords.lat, coords.lng) : null),
+    [coords]
+  )
+
   const isUnlocked = (treasureId) =>
     unlockedTreasures.some((id) => id.toString() === treasureId.toString())
 
   const unlockedCount = unlockedTreasures.length
   const totalCount = treasures.length
   const progress = totalCount > 0 ? (unlockedCount / totalCount) * 100 : 0
+  const hasAmapKey = Boolean(campusConfig && campusConfig.amapKey)
 
   return (
     <div className="page">
@@ -54,6 +69,38 @@ function Map() {
         <h1 className="page-title">校园地图</h1>
         <p className="page-sub">寻找校园中的宝藏点，靠近后用 AR 识别解锁</p>
       </div>
+
+      {hasAmapKey ? (
+        <div className="card">
+          <div className="row between mb-8" style={{ alignItems: 'center' }}>
+            <strong style={{ fontSize: '15px' }}>{campusConfig.name || '我的校园'}</strong>
+            <span className="muted" style={{ fontSize: '12px' }}>
+              高德地图
+            </span>
+          </div>
+          <CampusMap
+            amapKey={campusConfig.amapKey}
+            securityCode={campusConfig.amapSecurityCode}
+            center={campusConfig.center}
+            zoom={campusConfig.zoom}
+            treasures={treasures}
+            unlockedIds={unlockedTreasures}
+            userCoords={coordsGcj}
+            onSelectTreasure={setGuideTreasure}
+            height={320}
+          />
+        </div>
+      ) : (
+        <div className="card campus-map-empty">
+          <Icon name="map" size={22} />
+          <div>
+            <strong>尚未接入真实校园地图</strong>
+            <p className="muted" style={{ fontSize: '12.5px', marginTop: '4px' }}>
+              管理员可在后台「校园设置」中填写高德地图 Key 与校园中心，保存后即可显示真实底图。
+            </p>
+          </div>
+        </div>
+      )}
 
       <div className="card" style={{ display: 'flex', alignItems: 'center', gap: '18px' }}>
         <ProgressRing value={progress} size={104} label="已解锁" />
@@ -85,7 +132,7 @@ function Map() {
         treasures.map((treasure) => {
           const unlocked = isUnlocked(treasure._id)
           const dist =
-            coords && treasure.location ? distanceMeters(coords, treasure.location) : null
+            coordsGcj && treasure.location ? distanceMeters(coordsGcj, treasure.location) : null
           const cover =
             treasure.image ||
             `https://trae-api-cn.mchost.guru/api/ide/v1/text_to_image?prompt=${encodeURIComponent(

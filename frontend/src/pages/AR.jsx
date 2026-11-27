@@ -3,6 +3,7 @@ import jsQR from 'jsqr'
 import { api } from '../services/api'
 import { LandmarkMatcher, centerCropToCanvas, MIN_VISIBLE_SCORE } from '../services/landmarkRecognizer'
 import { distanceMeters, formatDistance, bearing } from '../services/geo'
+import { wgs84ToGcj02 } from '../services/coord'
 import Icon from '../components/Icon'
 import RewardModal from '../components/RewardModal'
 import AIGuide from '../components/AIGuide'
@@ -14,8 +15,24 @@ const SCAN_INTERVAL = 700
 const STABLE_HITS = 2
 const CAMERA_TIMEOUT = 8000
 
-function describeCameraError(err) {
-  if (err && err.message === 'insecure') {
+// 给 AI 复核加超时，避免网络异常时卡在识别中
+function withTimeout(promise, ms) {
+  return new Promise((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error('AI_TIMEOUT')), ms)
+    promise.then(
+      (value) => {
+        window.clearTimeout(timer)
+        resolve(value)
+      },
+      (error) => {
+        window.clearTimeout(timer)
+        reject(error)
+      }
+    )
+  })
+}
+
+function describeCameraError(err) {  if (err && err.message === 'insecure') {
     return '当前环境无法访问摄像头。请使用 localhost 访问，或通过 HTTPS 打开页面后重试。'
   }
   if (err && err.message === 'camera-timeout') {
@@ -57,7 +74,15 @@ function AR({ refreshUser, user }) {
   const [chestOpened, setChestOpened] = useState(false)
   const [rewardVisible, setRewardVisible] = useState(false)
   const [guideOpen, setGuideOpen] = useState(false)
+  const [aiVerifying, setAiVerifying] = useState(false)
+  const [nearbyEmpty, setNearbyEmpty] = useState(false)
   const rewardTimerRef = useRef(null)
+
+  // 浏览器 GPS 为 WGS-84，系统内坐标统一为 GCJ-02
+  const coordsGcj = useMemo(
+    () => (coords ? wgs84ToGcj02(coords.lat, coords.lng) : null),
+    [coords]
+  )
 
   function clearRewardTimer() {
     if (rewardTimerRef.current) {
@@ -90,6 +115,20 @@ function AR({ refreshUser, user }) {
   const hitTreasureRef = useRef(null)
   const processingRef = useRef(false)
   const stageRef = useRef('idle')
+  const coordsRef = useRef(null)
+  const landmarksRef = useRef([])
+  const visionEnabledRef = useRef(false)
+  const lastAiAtRef = useRef(0)
+  const noNearbyRef = useRef(false)
+  const scanTokenRef = useRef(0)
+
+  useEffect(() => {
+    coordsRef.current = coordsGcj
+  }, [coordsGcj])
+
+  useEffect(() => {
+    landmarksRef.current = landmarks
+  }, [landmarks])
 
   useEffect(() => {
     stageRef.current = stage
@@ -100,6 +139,16 @@ function AR({ refreshUser, user }) {
       .landmarks()
       .then((data) => setLandmarks(Array.isArray(data) ? data : []))
       .catch(() => setLandmarks([]))
+
+    // 视觉模型是否可用，决定是否在本地命中后做 AI 复核
+    api.ai
+      .status()
+      .then((status) => {
+        visionEnabledRef.current = Boolean(status && status.vision)
+      })
+      .catch(() => {
+        visionEnabledRef.current = false
+      })
 
     let watchId = null
     if (navigator.geolocation) {
@@ -226,6 +275,9 @@ function AR({ refreshUser, user }) {
     resetChestState()
     hitsRef.current = 0
     hitTreasureRef.current = null
+    noNearbyRef.current = false
+    setNearbyEmpty(false)
+    setAiVerifying(false)
     setStage('loading')
     setModelStatus({ message: '正在启动摄像头…' })
 
@@ -276,8 +328,35 @@ function AR({ refreshUser, user }) {
       if (!video || !canvas || !matcherRef.current || video.readyState < 2) return
       processingRef.current = true
       try {
+        // 地理围栏：只允许当前位置附近的地标参与识别
+        let allowedIds = null
+        const gps = coordsRef.current
+        if (gps) {
+          const allowed = []
+          for (const lm of landmarksRef.current || []) {
+            const loc = lm.location
+            if (!loc || typeof loc.lat !== 'number' || typeof loc.lng !== 'number') continue
+            if (distanceMeters(gps, loc) <= (lm.recognitionRadius || 150)) allowed.push(lm._id)
+          }
+          if (allowed.length === 0) {
+            if (!noNearbyRef.current) {
+              noNearbyRef.current = true
+              setNearbyEmpty(true)
+            }
+            setCandidates([])
+            hitsRef.current = 0
+            hitTreasureRef.current = null
+            return
+          }
+          allowedIds = allowed
+        }
+        if (noNearbyRef.current) {
+          noNearbyRef.current = false
+          setNearbyEmpty(false)
+        }
+
         centerCropToCanvas(video, canvas)
-        const result = await matcherRef.current.matchCanvas(canvas)
+        const result = await matcherRef.current.matchCanvas(canvas, allowedIds)
         if (!result || stageRef.current !== 'scanning') return
         setCandidates(result.top3 || [])
         const best = result.best
@@ -289,7 +368,7 @@ function AR({ refreshUser, user }) {
             hitTreasureRef.current = best.treasure._id
             hitsRef.current = 1
           }
-          if (hitsRef.current >= STABLE_HITS) confirmMatch(best)
+          if (hitsRef.current >= STABLE_HITS) confirmMatch(result)
         } else {
           hitsRef.current = 0
           hitTreasureRef.current = null
@@ -304,14 +383,79 @@ function AR({ refreshUser, user }) {
     tick()
   }
 
-  function confirmMatch(best) {
+  // 导出当前摄像头画面，供 AI 视觉复核使用
+  function captureFrameForAI() {
+    const video = videoRef.current
+    if (!video || !video.videoWidth || !video.videoHeight) return null
+    const size = 640
+    const canvas = document.createElement('canvas')
+    canvas.width = size
+    canvas.height = size
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return null
+    const side = Math.min(video.videoWidth, video.videoHeight)
+    const sx = (video.videoWidth - side) / 2
+    const sy = (video.videoHeight - side) / 2
+    ctx.drawImage(video, sx, sy, side, side, 0, 0, size, size)
+    return canvas.toDataURL('image/jpeg', 0.72)
+  }
+
+  async function confirmMatch(result) {
+    const best = result.best
     stopLoop()
+    const token = ++scanTokenRef.current
     hitsRef.current = 0
     hitTreasureRef.current = null
+    let chosen = best
+
+    // 稳定命中后做一次 AI 视觉复核：未配置/超时/失败都静默回退本地结果
+    if (visionEnabledRef.current && Date.now() - lastAiAtRef.current > 8000) {
+      lastAiAtRef.current = Date.now()
+      setAiVerifying(true)
+      try {
+        const image = captureFrameForAI()
+        if (image) {
+          const top3 = result.top3 || [best]
+          const ai = await withTimeout(
+            api.ai.identify({
+              image,
+              candidates: top3.map((item) => ({
+                id: item.treasure._id,
+                name: item.treasure.name
+              }))
+            }),
+            2500
+          )
+          const hit =
+            ai && ai.treasureId
+              ? top3.find((item) => String(item.treasure._id) === String(ai.treasureId))
+              : null
+          if (
+            hit &&
+            Number(ai.confidence) >= 0.8 &&
+            String(hit.treasure._id) !== String(best.treasure._id)
+          ) {
+            chosen = hit
+          }
+        }
+      } catch (err) {
+        // 视觉模型未配置或请求失败，保持本地识别结果
+      } finally {
+        setAiVerifying(false)
+      }
+    }
+
+    // 复核期间用户可能已退出扫描
+    if (token !== scanTokenRef.current || stageRef.current !== 'scanning') return
     stageRef.current = 'matched'
     setStage('matched')
     setShow3D(true)
-    setMatched({ treasure: best.treasure, score: best.score, via: 'landmark' })
+    setMatched({
+      treasure: chosen.treasure,
+      score: chosen.score,
+      via: 'landmark',
+      aiVerified: chosen !== best
+    })
   }
 
   async function startQR() {
@@ -322,6 +466,9 @@ function AR({ refreshUser, user }) {
     setReward(null)
     resetChestState()
     hitTreasureRef.current = null
+    noNearbyRef.current = false
+    setNearbyEmpty(false)
+    setAiVerifying(false)
     setStage('loading')
     setModelStatus({ message: '正在启动摄像头…' })
     try {
@@ -375,7 +522,7 @@ function AR({ refreshUser, user }) {
     stageRef.current = 'unlocking'
     setStage('unlocking')
     try {
-      const res = await api.treasures.unlock(matched.treasure._id, coords || undefined)
+      const res = await api.treasures.unlock(matched.treasure._id, coordsGcj || undefined)
       try {
         if (refreshUser) await refreshUser()
       } catch (err) {
@@ -413,6 +560,7 @@ function AR({ refreshUser, user }) {
   }
 
   function resetToScan() {
+    scanTokenRef.current += 1
     setGuideOpen(false)
     resetChestState()
     setMatched(null)
@@ -420,6 +568,9 @@ function AR({ refreshUser, user }) {
     setCandidates([])
     hitsRef.current = 0
     hitTreasureRef.current = null
+    noNearbyRef.current = false
+    setNearbyEmpty(false)
+    setAiVerifying(false)
     if (mode === 'landmark') {
       if (!streamRef.current) {
         startAR()
@@ -440,6 +591,7 @@ function AR({ refreshUser, user }) {
   }
 
   function stopAllAndIdle() {
+    scanTokenRef.current += 1
     setGuideOpen(false)
     resetChestState()
     stopLoop()
@@ -450,6 +602,9 @@ function AR({ refreshUser, user }) {
     setUnlockError('')
     hitsRef.current = 0
     hitTreasureRef.current = null
+    noNearbyRef.current = false
+    setNearbyEmpty(false)
+    setAiVerifying(false)
     stageRef.current = 'idle'
     setStage('idle')
   }
@@ -467,17 +622,17 @@ function AR({ refreshUser, user }) {
   }
 
   const nearby = useMemo(() => {
-    if (!coords) return []
+    if (!coordsGcj) return []
     return landmarks
       .filter((l) => l.location && typeof l.location.lat === 'number' && typeof l.location.lng === 'number')
       .map((l) => {
-        const d = distanceMeters(coords, l.location)
-        const b = bearing(coords, l.location)
+        const d = distanceMeters(coordsGcj, l.location)
+        const b = bearing(coordsGcj, l.location)
         return { ...l, distance: d, bearing: b }
       })
       .filter((l) => l.distance !== null)
       .sort((a, b) => a.distance - b.distance)
-  }, [coords, landmarks])
+  }, [coordsGcj, landmarks])
 
   const nearest = nearby[0]
   const relative = nearest && heading !== null ? ((nearest.bearing - heading + 540) % 360) - 180 : null
@@ -485,7 +640,7 @@ function AR({ refreshUser, user }) {
 
   const treasure = matched && matched.treasure ? matched.treasure : null
   const matchedDistance =
-    coords && treasure && treasure.location ? distanceMeters(coords, treasure.location) : null
+    coordsGcj && treasure && treasure.location ? distanceMeters(coordsGcj, treasure.location) : null
   const outOfRange =
     treasure &&
     treasure.requireLocation &&
@@ -509,7 +664,13 @@ function AR({ refreshUser, user }) {
       ? '正在初始化…'
       : stage === 'scanning'
         ? mode === 'landmark'
-          ? 'AI 识别中'
+          ? aiVerifying
+            ? 'AI 复核中…'
+            : nearbyEmpty
+              ? '附近暂无可识别地标'
+              : coordsGcj
+                ? 'AI 识别中'
+                : 'AI 识别中（未开启定位）'
           : '二维码识别中'
         : stage === 'matched'
           ? '已识别地标'

@@ -10,6 +10,7 @@ const userRoutes = require('./routes/users');
 const treasureRoutes = require('./routes/treasures');
 const taskRoutes = require('./routes/tasks');
 const leaderboardRoutes = require('./routes/leaderboard');
+const campusRoutes = require('./routes/campus');
 const aiRoutes = require('./routes/ai');
 
 const app = express();
@@ -37,6 +38,7 @@ app.use('/api/users', userRoutes);
 app.use('/api/treasures', treasureRoutes);
 app.use('/api/tasks', taskRoutes);
 app.use('/api/leaderboard', leaderboardRoutes);
+app.use('/api/campus', campusRoutes);
 app.use('/api/ai', aiRoutes);
 
 app.get('/api/health', (req, res) => {

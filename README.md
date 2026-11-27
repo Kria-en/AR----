@@ -74,12 +74,14 @@ node scripts/initDb.js          # 重置为 5 个示例宝藏 + 3 道示例题
 ├── backend/
 │   ├── src/
 │   │   ├── middleware/auth.js      # 统一鉴权 + 管理员校验
+│   │   ├── models/CampusConfig.js   # 校园中心/缩放/高德 Key（单例）
 │   │   ├── services/llm.js          # OpenAI 兼容客户端（超时/重试/JSON 解析）
 │   │   ├── services/prompts.js      # 生成/判题/对话/视觉提示词
 │   │   ├── services/aiContent.js    # 编排与降级
 │   │   ├── services/aiMock.js       # 本地预置内容（离线兜底）
 │   │   ├── services/answerMatch.js  # 规则判题（中文数字归一化）
 │   │   ├── routes/ai.js             # /api/ai/*
+│   │   ├── routes/campus.js         # /api/campus/config
 │   │   └── routes/...               # auth/users/treasures/tasks/leaderboard
 │   ├── scripts/seedDemo.js          # 演示数据
 │   ├── scripts/smoke-ai.js          # 接口冒烟
@@ -88,7 +90,11 @@ node scripts/initDb.js          # 重置为 5 个示例宝藏 + 3 道示例题
 │   ├── src/
 │   │   ├── components/AIGuide.jsx   # AI 向导抽屉（Portal + 打字机 + TTS）
 │   │   ├── components/AdminAIPanel.jsx # AI 内容工坊
-│   │   ├── services/landmarkRecognizer.js # 端侧识别
+│   │   ├── components/CampusMap.jsx # 高德真实校园地图
+│   │   ├── components/AMapPicker.jsx # 后台地图选点
+│   │   ├── services/landmarkRecognizer.js # 端侧识别（多参考图）
+│   │   ├── services/coord.js        # WGS-84 ↔ GCJ-02 坐标转换
+│   │   ├── services/amap.js         # 高德 JS API 动态加载
 │   │   └── pages/                   # 首页/地图/AR/任务/排行/我的/后台
 │   └── public/
 │       ├── landmarks/               # 地标参考图
@@ -138,6 +144,13 @@ AI_TIMEOUT_MS=20000
 | `/api/ai/guide` | POST | 登录 | 入参 `{treasureId, question, history}`，返回角色回复 |
 | `/api/ai/identify` | POST | 登录 | 入参 `{image, candidates}`，需配置视觉模型，否则 501 |
 
+### 校园地图
+
+| 接口 | 方法 | 权限 | 说明 |
+|------|------|------|------|
+| `/api/campus/config` | GET | 公开 | 校园名称、中心、缩放、高德 Key（前端渲染地图需要） |
+| `/api/campus/config` | PUT | 管理员 | 保存校园设置 |
+
 ### 其他
 
 | 接口 | 方法 | 说明 |
@@ -154,13 +167,23 @@ AI_TIMEOUT_MS=20000
 
 ## 六、关键实现
 
+### 真实校园地图（高德）
+
+- 使用高德 JS API 2.0，运行时动态注入脚本，不新增 npm 依赖；
+- Key 与安全密钥由管理员在后台「校园设置」中保存到后端，地图页通过公开配置接口读取；
+- 申请 Web 端 JS API Key 时，需把 `localhost` 与部署域名加入域名白名单；缺少安全密钥会报 `INVALID_USER_SCODE`；
+- 系统内坐标统一为 **GCJ-02（高德坐标系）**；浏览器 GPS 为 WGS-84，前端经 `services/coord.js` 转换后再展示、比较与上报；
+- 未配置 Key 时地图页保留宝藏列表与定位，仅显示配置提示，不白屏。
+
 ### 地标识别
 
 参考图与摄像头画面都经 MobileNet 编码为特征向量，做 L2 归一化后用余弦相似度检索：
 
 - 每 700ms 采样一帧，中心裁剪 224×224；
 - 连续 2 帧命中同一宝藏才确认，避免误判；
-- 每个宝藏可配 `recognitionThreshold`（默认 0.72）、参考向量缓存于 localStorage；
+- 每个宝藏最多 3 张参考图，分别取最高分后全局排序；`recognitionThreshold` 默认 0.72，参考向量缓存于 localStorage；
+- 结合地理围栏 `recognitionRadius`（默认 150m）：仅有围栏内地标参与匹配，无定位时降级为全量图像识别；
+- 稳定命中后可调用 `POST /api/ai/identify` 做视觉复核（需配置视觉模型），失败或超时静默回退本地结果；
 - 模型优先加载本地 `/models/mobilenet-v2-1.0`，失败回退 CDN。
 
 ### 判题分流
@@ -198,8 +221,9 @@ npm run build                  # 构建验证
 
 ## 九、已知限制
 
-- `/api/ai/identify` 已在后端实现，但界面未接入「AI 认一下」按钮（需要配置视觉模型后再开）。
-- 每处地标目前使用一张参考图做检索，跨角度/光照的鲁棒性依赖参考图质量；正式使用建议多拍几张择优。
+- 视觉复核依赖 `AI_VISION_MODEL`，未配置时只做本地识别，界面上会出现「AI 复核中」但会立即回退。
+- 参考图最多 3 张，跨角度/光照的鲁棒性仍取决于参考图质量；正式使用建议在同一地标多拍几张择优。
+- 高德 Key 需配置域名白名单与安全密钥，否则地图只显示错误提示；Key 变更后需重新保存校园设置。
 - Socket.io 暂未做鉴权与房间隔离。
 - 演示数据中的校史与人物为虚构内容，正式部署需替换为真实校史资料。
 

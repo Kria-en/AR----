@@ -6,6 +6,7 @@ import Icon from '../components/Icon'
 import EmptyState from '../components/EmptyState'
 import Skeleton from '../components/Skeleton'
 import AdminAIPanel from '../components/AdminAIPanel'
+import AMapPicker from '../components/AMapPicker'
 import { useToast } from '../components/Toast'
 
 const emptyTreasure = {
@@ -14,8 +15,10 @@ const emptyTreasure = {
   markerId: '',
   image: '',
   landmarkImage: '',
+  landmarkImages: [],
   modelUrl: '/models/treasure-chest.glb',
   recognitionThreshold: 0.72,
+  recognitionRadius: 150,
   lat: '',
   lng: '',
   radius: 80,
@@ -86,6 +89,16 @@ function Admin() {
   const [testImage, setTestImage] = useState('')
   const [testResults, setTestResults] = useState([])
   const [testing, setTesting] = useState(false)
+  const [campusConfig, setCampusConfig] = useState(null)
+  const [campusForm, setCampusForm] = useState({
+    name: '我的校园',
+    lat: 39.908823,
+    lng: 116.39747,
+    zoom: 16,
+    amapKey: '',
+    amapSecurityCode: ''
+  })
+  const [savingCampus, setSavingCampus] = useState(false)
   const qrRef = useRef(null)
 
   useEffect(() => {
@@ -94,9 +107,24 @@ function Admin() {
 
   const loadData = async () => {
     try {
-      const [treasureData, taskData] = await Promise.all([api.treasures.list(), api.tasks.list()])
+      const [treasureData, taskData, config] = await Promise.all([
+        api.treasures.list(),
+        api.tasks.list(),
+        api.campus.getConfig().catch(() => null)
+      ])
       setTreasures(treasureData)
       setTasks(taskData)
+      if (config) {
+        setCampusConfig(config)
+        setCampusForm({
+          name: config.name || '我的校园',
+          lat: config.center?.lat ?? 39.908823,
+          lng: config.center?.lng ?? 116.39747,
+          zoom: config.zoom || 16,
+          amapKey: config.amapKey || '',
+          amapSecurityCode: config.amapSecurityCode || ''
+        })
+      }
     } catch (err) {
       console.error(err)
     } finally {
@@ -114,9 +142,12 @@ function Admin() {
         description: treasureFormData.description,
         markerId: treasureFormData.markerId,
         image: treasureFormData.image,
-        landmarkImage: treasureFormData.landmarkImage,
+        landmarkImage:
+          (treasureFormData.landmarkImages || [])[0] || treasureFormData.landmarkImage || '',
+        landmarkImages: (treasureFormData.landmarkImages || []).filter(Boolean).slice(0, 3),
         modelUrl: treasureFormData.modelUrl,
         recognitionThreshold: Number(treasureFormData.recognitionThreshold),
+        recognitionRadius: Number(treasureFormData.recognitionRadius) || 150,
         radius: Number(treasureFormData.radius) || 80,
         requireLocation: !!treasureFormData.requireLocation,
         rewardPoints: Number(treasureFormData.rewardPoints),
@@ -162,6 +193,43 @@ function Admin() {
     }
   }
 
+  const handleCampusSubmit = async (e) => {
+    e.preventDefault()
+    const lat = Number(campusForm.lat)
+    const lng = Number(campusForm.lng)
+    const zoom = Number(campusForm.zoom)
+    if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
+      show('请填写有效的中心纬度（-90 ~ 90）', 'error')
+      return
+    }
+    if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
+      show('请填写有效的中心经度（-180 ~ 180）', 'error')
+      return
+    }
+    if (!Number.isFinite(zoom) || zoom < 3 || zoom > 20) {
+      show('缩放级别需在 3-20 之间', 'error')
+      return
+    }
+    setSavingCampus(true)
+    try {
+      const payload = {
+        name: campusForm.name,
+        center: { lat, lng },
+        zoom,
+        amapKey: campusForm.amapKey,
+        amapSecurityCode: campusForm.amapSecurityCode
+      }
+      const res = await api.campus.updateConfig(payload)
+      const config = res.config || payload
+      setCampusConfig({ ...config, center: config.center || payload.center })
+      show('校园设置已保存', 'success')
+    } catch (err) {
+      show(err.message || '保存失败', 'error')
+    } finally {
+      setSavingCampus(false)
+    }
+  }
+
   const handleTreasureEdit = async (treasure) => {
     try {
       const full = await api.treasures.get(treasure._id)
@@ -172,9 +240,17 @@ function Admin() {
         markerId: full.markerId || '',
         image: full.image || '',
         landmarkImage: full.landmarkImage || '',
+        landmarkImages:
+          full.landmarkImages && full.landmarkImages.length > 0
+            ? full.landmarkImages
+            : full.landmarkImage
+              ? [full.landmarkImage]
+              : [],
         modelUrl: full.modelUrl || '',
         recognitionThreshold:
           typeof full.recognitionThreshold === 'number' ? full.recognitionThreshold : 0.72,
+        recognitionRadius:
+          typeof full.recognitionRadius === 'number' ? full.recognitionRadius : 150,
         lat: full.location && typeof full.location.lat === 'number' ? full.location.lat : '',
         lng: full.location && typeof full.location.lng === 'number' ? full.location.lng : '',
         radius: full.radius || 80,
@@ -241,13 +317,28 @@ function Admin() {
     setTaskFormData(emptyTask)
   }
 
-  const handleLandmarkFile = async (e) => {
-    const file = e.target.files && e.target.files[0]
-    if (!file) return
+  // 最多上传 3 张地标参考图（多角度提升真实地标识别率）
+  const handleLandmarkFiles = async (e) => {
+    const files = Array.from((e.target.files && e.target.files) || [])
+    if (files.length === 0) return
     setUploading(true)
     try {
-      const compressed = await compressImage(file, 640, 0.82)
-      setTreasureFormData((prev) => ({ ...prev, landmarkImage: compressed }))
+      const current = treasureFormData.landmarkImages || []
+      const remain = Math.max(0, 3 - current.length)
+      if (remain === 0) {
+        show('最多上传 3 张参考图', 'error')
+        return
+      }
+      const compressedList = []
+      for (const file of files.slice(0, remain)) {
+        compressedList.push(await compressImage(file, 640, 0.82))
+      }
+      const next = [...current, ...compressedList].slice(0, 3)
+      setTreasureFormData((prev) => ({
+        ...prev,
+        landmarkImages: next,
+        landmarkImage: next[0] || ''
+      }))
       show('地标参考图已就绪', 'success')
     } catch (err) {
       show('图片处理失败', 'error')
@@ -255,6 +346,15 @@ function Admin() {
       setUploading(false)
       e.target.value = ''
     }
+  }
+
+  const removeLandmarkImage = (index) => {
+    const next = (treasureFormData.landmarkImages || []).filter((_, i) => i !== index)
+    setTreasureFormData((prev) => ({
+      ...prev,
+      landmarkImages: next,
+      landmarkImage: next[0] || ''
+    }))
   }
 
   const downloadQRCode = (markerId) => {
@@ -282,7 +382,9 @@ function Admin() {
       setTestImage(compressed)
 
       const landmarks = await api.treasures.landmarks()
-      const withImage = (landmarks || []).filter((l) => l.landmarkImage)
+      const withImage = (landmarks || []).filter(
+        (l) => (l.landmarkImages && l.landmarkImages.length > 0) || l.landmarkImage
+      )
       if (withImage.length === 0) {
         show('没有可用地标参考图，请先为宝藏上传参考图', 'error')
         setTesting(false)
@@ -330,6 +432,9 @@ function Admin() {
         </button>
         <button className={`tab ${activeTab === 'ai' ? 'active' : ''}`} onClick={() => setActiveTab('ai')}>
           AI 工坊
+        </button>
+        <button className={`tab ${activeTab === 'campus' ? 'active' : ''}`} onClick={() => setActiveTab('campus')}>
+          校园设置
         </button>
       </div>
 
@@ -382,37 +487,50 @@ function Admin() {
                 </div>
 
                 <div className="input-group">
-                  <label>地标参考图（用于 AR 识别）</label>
-                  <div className="upload-box">
-                    {treasureFormData.landmarkImage ? (
-                      <img className="upload-preview" src={treasureFormData.landmarkImage} alt="参考图" />
-                    ) : (
-                      <div className="upload-preview" style={{ display: 'grid', placeItems: 'center', color: 'var(--muted)' }}>
-                        <Icon name="camera" size={22} />
-                      </div>
-                    )}
+                  <label>地标参考图（最多 3 张，用于 AR 识别）</label>
+                  <div className="upload-box" style={{ alignItems: 'flex-start' }}>
+                    <div className="row gap-8">
+                      {(treasureFormData.landmarkImages || []).map((src, index) => (
+                        <div key={index} className="landmark-thumb-wrap">
+                          <img className="upload-preview" src={src} alt={`参考图 ${index + 1}`} />
+                          <button
+                            type="button"
+                            className="landmark-thumb-remove"
+                            onClick={() => removeLandmarkImage(index)}
+                            aria-label="删除参考图"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                      {(treasureFormData.landmarkImages || []).length === 0 && (
+                        <div
+                          className="upload-preview"
+                          style={{ display: 'grid', placeItems: 'center', color: 'var(--muted)' }}
+                        >
+                          <Icon name="camera" size={22} />
+                        </div>
+                      )}
+                    </div>
                     <div className="grow">
-                      <div className="upload-hint">上传该地标的清晰照片，作为识别基准。建议正视、无遮挡、光线充足。</div>
+                      <div className="upload-hint">
+                        上传该地标的清晰照片（建议正面与不同角度），最多 3 张，识别时取最高分。
+                      </div>
                       <div className="row gap-8 mt-8">
                         <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
                           <Icon name="upload" size={15} /> {uploading ? '处理中…' : '选择图片'}
                           <input
                             type="file"
                             accept="image/*"
-                            onChange={handleLandmarkFile}
+                            multiple
+                            onChange={handleLandmarkFiles}
                             style={{ display: 'none' }}
-                            disabled={uploading}
+                            disabled={uploading || (treasureFormData.landmarkImages || []).length >= 3}
                           />
                         </label>
-                        {treasureFormData.landmarkImage && (
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            onClick={() => setTreasureFormData({ ...treasureFormData, landmarkImage: '' })}
-                          >
-                            清除
-                          </button>
-                        )}
+                        <span className="muted" style={{ fontSize: '12px' }}>
+                          {(treasureFormData.landmarkImages || []).length}/3
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -479,6 +597,43 @@ function Admin() {
                       onChange={(e) => setTreasureFormData({ ...treasureFormData, lng: e.target.value })}
                       placeholder="如 116.4074"
                     />
+                  </div>
+                </div>
+
+                {campusConfig?.amapKey && (
+                  <div className="input-group">
+                    <label>地图选点（点击地图回填经纬度）</label>
+                    <AMapPicker
+                      amapKey={campusConfig.amapKey}
+                      securityCode={campusConfig.amapSecurityCode}
+                      center={campusConfig.center}
+                      zoom={16}
+                      value={
+                        treasureFormData.lat !== '' && treasureFormData.lng !== ''
+                          ? { lat: Number(treasureFormData.lat), lng: Number(treasureFormData.lng) }
+                          : null
+                      }
+                      onChange={({ lat, lng }) =>
+                        setTreasureFormData((prev) => ({ ...prev, lat, lng }))
+                      }
+                      height={220}
+                    />
+                  </div>
+                )}
+
+                <div className="input-group">
+                  <label>识别围栏半径（米）</label>
+                  <input
+                    type="number"
+                    min="20"
+                    max="1000"
+                    value={treasureFormData.recognitionRadius}
+                    onChange={(e) =>
+                      setTreasureFormData({ ...treasureFormData, recognitionRadius: e.target.value })
+                    }
+                  />
+                  <div className="upload-hint" style={{ marginTop: '6px' }}>
+                    仅在该半径内的地标会参与 AR 识别，默认 150 米（与下方解锁定位半径不同）。
                   </div>
                 </div>
 
@@ -571,7 +726,7 @@ function Admin() {
                     <div className="admin-meta">
                       难度 {treasure.difficulty} · +{treasure.rewardPoints} 积分 · Marker: {treasure.markerId}
                       <br />
-                      阈值 {treasure.recognitionThreshold ?? 0.72} · 半径 {treasure.radius || 80}m ·{' '}
+                      阈值 {treasure.recognitionThreshold ?? 0.72} · 识别围栏 {treasure.recognitionRadius || 150}m · 半径 {treasure.radius || 80}m ·{' '}
                       {treasure.requireLocation ? '强制定位' : '不限定位'} · 3D{' '}
                       {treasure.modelUrl ? '自定义' : '内置'}
                     </div>
@@ -756,6 +911,111 @@ function Admin() {
             ))
           )}
         </>
+      )}
+
+      {activeTab === 'campus' && (
+        <div className="card">
+          <h3 className="card-title">
+            <Icon name="map" size={17} /> 校园地图设置
+          </h3>
+          <p className="upload-hint mb-16">
+            保存后所有用户的地图页都会使用该校园中心与高德 Key。坐标系为高德 GCJ-02，可直接在地图上点击选点。
+          </p>
+          <form onSubmit={handleCampusSubmit}>
+            <div className="input-group">
+              <label>校园名称</label>
+              <input
+                type="text"
+                value={campusForm.name}
+                onChange={(e) => setCampusForm({ ...campusForm, name: e.target.value })}
+                placeholder="如 XX大学东校区"
+              />
+            </div>
+
+            <div className="field-row">
+              <div className="input-group">
+                <label>中心纬度</label>
+                <input
+                  type="number"
+                  step="0.000001"
+                  value={campusForm.lat}
+                  onChange={(e) => setCampusForm({ ...campusForm, lat: e.target.value })}
+                />
+              </div>
+              <div className="input-group">
+                <label>中心经度</label>
+                <input
+                  type="number"
+                  step="0.000001"
+                  value={campusForm.lng}
+                  onChange={(e) => setCampusForm({ ...campusForm, lng: e.target.value })}
+                />
+              </div>
+            </div>
+
+            <div className="input-group">
+              <label>缩放级别：{campusForm.zoom}</label>
+              <input
+                className="range"
+                type="range"
+                min="3"
+                max="20"
+                step="1"
+                value={campusForm.zoom}
+                onChange={(e) => setCampusForm({ ...campusForm, zoom: e.target.value })}
+              />
+            </div>
+
+            {campusForm.amapKey ? (
+              <div className="input-group">
+                <label>地图选点（点击设置校园中心）</label>
+                <AMapPicker
+                  amapKey={campusForm.amapKey}
+                  securityCode={campusForm.amapSecurityCode}
+                  center={{ lat: Number(campusForm.lat), lng: Number(campusForm.lng) }}
+                  zoom={Number(campusForm.zoom) || 16}
+                  value={{ lat: Number(campusForm.lat), lng: Number(campusForm.lng) }}
+                  onChange={({ lat, lng }) => setCampusForm((prev) => ({ ...prev, lat, lng }))}
+                  height={260}
+                />
+                <div className="upload-hint" style={{ marginTop: '6px' }}>
+                  修改中心后点击下方保存生效。
+                </div>
+              </div>
+            ) : (
+              <div className="upload-hint mb-16">
+                填写高德 Key 并保存后，这里会显示地图选点。
+              </div>
+            )}
+
+            <div className="input-group">
+              <label>高德 Web 端 Key</label>
+              <input
+                type="text"
+                value={campusForm.amapKey}
+                onChange={(e) => setCampusForm({ ...campusForm, amapKey: e.target.value })}
+                placeholder="在高德开放平台申请的 Web 端 JS API Key"
+              />
+              <div className="upload-hint" style={{ marginTop: '6px' }}>
+                申请时需把 localhost 与部署域名加入 Key 的域名白名单。
+              </div>
+            </div>
+
+            <div className="input-group">
+              <label>安全密钥 securityJsCode</label>
+              <input
+                type="text"
+                value={campusForm.amapSecurityCode}
+                onChange={(e) => setCampusForm({ ...campusForm, amapSecurityCode: e.target.value })}
+                placeholder="JS API 2.0 需要配置的安全密钥"
+              />
+            </div>
+
+            <button className="btn btn-success" type="submit" disabled={savingCampus}>
+              {savingCampus ? '保存中…' : '保存设置'}
+            </button>
+          </form>
+        </div>
       )}
 
       {activeTab === 'ai' && <AdminAIPanel onApplied={loadData} />}
