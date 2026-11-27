@@ -1,0 +1,35 @@
+const mongoose = require('mongoose');
+const bcrypt = require('bcryptjs');
+
+const userSchema = new mongoose.Schema({
+  username: { type: String, required: true, unique: true },
+  passwordHash: { type: String, required: true },
+  nickname: { type: String, required: true },
+  studentId: { type: String },
+  points: { type: Number, default: 0 },
+  achievements: [{
+    id: String,
+    name: String,
+    description: String,
+    unlockedAt: { type: Date, default: Date.now }
+  }],
+  unlockedTreasures: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Treasure' }],
+  completedTasks: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Task' }],
+  friends: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+  // 管理员标记；历史数据里 admin 用户名仍可通过 isAdminUser() 兜底识别
+  isAdmin: { type: Boolean, default: false },
+  createdAt: { type: Date, default: Date.now }
+});
+
+userSchema.pre('save', async function(next) {
+  if (this.isModified('passwordHash') && !this.passwordHash.startsWith('$2')) {
+    this.passwordHash = await bcrypt.hash(this.passwordHash, 10);
+  }
+  next();
+});
+
+userSchema.methods.comparePassword = function(password) {
+  return bcrypt.compare(password, this.passwordHash);
+};
+
+module.exports = mongoose.model('User', userSchema);

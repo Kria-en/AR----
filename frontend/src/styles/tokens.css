@@ -1,0 +1,55 @@
+:root {
+  /* 背景与表面 */
+  --bg: #070b18;
+  --bg-2: #0a1020;
+  --bg-elev: #0e1526;
+  --surface: rgba(255, 255, 255, 0.045);
+  --surface-strong: rgba(255, 255, 255, 0.08);
+  --border: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.16);
+
+  /* 品牌色 */
+  --primary: #7c5cff;
+  --primary-2: #5b8cff;
+  --primary-dark: #6a48f5;
+  --accent: #22d3ee;
+  --success: #2dd4bf;
+  --secondary: #2dd4bf;
+  --warning: #fbbf24;
+  --danger: #fb7185;
+
+  /* 文本 */
+  --text: #f1f5ff;
+  --text-primary: #f1f5ff;
+  --text-secondary: #93a4c4;
+  --muted: #93a4c4;
+
+  /* 兼容旧变量 */
+  --bg-dark: #070b18;
+  --bg-card: rgba(255, 255, 255, 0.045);
+  --bg-secondary: rgba(255, 255, 255, 0.08);
+
+  /* 形状与阴影 */
+  --radius-sm: 10px;
+  --radius: 16px;
+  --radius-lg: 24px;
+  --radius-pill: 999px;
+  --shadow-sm: 0 4px 16px rgba(0, 0, 0, 0.25);
+  --shadow: 0 14px 40px rgba(0, 0, 0, 0.35);
+  --shadow-glow: 0 20px 60px rgba(124, 92, 255, 0.35);
+
+  /* 动效 */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur: 0.28s;
+
+  /* 布局 */
+  --nav-h: 68px;
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Roboto,
+    'Helvetica Neue', sans-serif;
+
+  /* 层级 */
+  --z-nav: 50;
+  --z-modal: 100;
+  --z-toast: 200;
+}

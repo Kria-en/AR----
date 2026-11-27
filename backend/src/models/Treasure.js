@@ -1,0 +1,37 @@
+const mongoose = require('mongoose');
+
+const treasureSchema = new mongoose.Schema({
+  name: { type: String, required: true },
+  description: { type: String },
+  markerId: { type: String, required: true, unique: true },
+  markerImage: { type: String },
+  image: { type: String },
+  // 地标识别参考图：base64 DataURL 或同源路径（如 /landmarks/xx.jpg）
+  landmarkImage: { type: String, default: '' },
+  // AR 3D 模型地址（GLB/GLTF），默认使用项目内置宝箱，加载失败时回退程序化水晶
+  modelUrl: { type: String, default: '/models/treasure-chest.glb' },
+  // 余弦相似度阈值，命中该值以上视为识别成功
+  recognitionThreshold: { type: Number, default: 0.72 },
+  // 地理位置与定位校验
+  location: {
+    lat: { type: Number },
+    lng: { type: Number }
+  },
+  radius: { type: Number, default: 80 },
+  requireLocation: { type: Boolean, default: false },
+  rewardPoints: { type: Number, default: 10 },
+  difficulty: { type: Number, default: 1 },
+  storyFragment: { type: String },
+  // AI 角色人格：由管理员在「AI 工坊」生成并采纳后写入
+  aiPersona: {
+    name: { type: String, default: '' },
+    title: { type: String, default: '' },
+    tone: { type: String, default: '' },
+    greeting: { type: String, default: '' },
+    knowledge: [{ type: String }]
+  },
+  isActive: { type: Boolean, default: true },
+  createdAt: { type: Date, default: Date.now }
+});
+
+module.exports = mongoose.model('Treasure', treasureSchema);

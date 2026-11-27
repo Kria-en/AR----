@@ -1,0 +1,46 @@
+// 统一鉴权中间件。原先 auth 在多个路由里各写一份，这里收敛为唯一实现。
+const jwt = require('jsonwebtoken');
+const User = require('../models/User');
+
+async function auth(req, res, next) {
+  try {
+    const token = req.headers.authorization?.replace('Bearer ', '');
+    if (!token) return res.status(401).json({ error: '未登录', code: 'UNAUTHORIZED' });
+
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const user = await User.findById(decoded.userId);
+    if (!user) return res.status(401).json({ error: '用户不存在', code: 'UNAUTHORIZED' });
+
+    req.user = user;
+    next();
+  } catch (error) {
+    res.status(401).json({ error: '认证失败', code: 'UNAUTHORIZED' });
+  }
+}
+
+// 可选登录：用于公开接口按身份返回不同字段（例如隐藏答案）
+async function optionalAuth(req, res, next) {
+  const token = req.headers.authorization?.replace('Bearer ', '');
+  if (!token) return next();
+  try {
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    req.user = await User.findById(decoded.userId);
+  } catch (error) {
+    req.user = null;
+  }
+  next();
+}
+
+// 兼容两种管理员判定：显式字段，或历史上用用户名约定的 admin
+function isAdminUser(user) {
+  return Boolean(user && (user.isAdmin === true || user.username === 'admin'));
+}
+
+function requireAdmin(req, res, next) {
+  if (!isAdminUser(req.user)) {
+    return res.status(403).json({ error: '需要管理员权限', code: 'FORBIDDEN' });
+  }
+  next();
+}
+
+module.exports = { auth, optionalAuth, isAdminUser, requireAdmin };

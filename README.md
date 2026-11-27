@@ -1,0 +1,229 @@
+# 校园 AR 寻宝 · AI 原生叙事版
+
+> 每块校园地标都有自己的 AI 化身：它给你出题、陪你讲校史、听得懂你的答案。
+> AR 识别是入口，AI 角色是主持人。
+
+一个面向校园场景的 Web AR 寻宝游戏：玩家用摄像头对准地标即可识别并解锁宝藏，
+命中后与地标专属的 AI 角色对话，完成由 AI 生成、AI 判题的任务，收集故事碎片、成就与积分。
+
+**双 AI 架构**：端侧视觉识别（TensorFlow.js / MobileNet，离线、隐私）+ 云侧语言模型
+（OpenAI 兼容接口，负责生成内容、语义判题、角色对话）；模型不可用时自动降级到本地预置内容，
+演示不会中断。
+
+---
+
+## 一、亮点
+
+| 能力 | 说明 |
+|------|------|
+| 视觉地标识别 | 浏览器本地跑 MobileNet 提取特征，余弦相似度检索；不依赖云端、不上传照片 |
+| AI 内容工坊 | 管理员选一处地标，一键生成「角色人格 + 冷知识 + 故事碎片 + 3 道题」，可编辑后入库 |
+| AI 语义判题 | 填空/发现题由 LLM 判断语义等价（同义改写、错别字、中文数字都算对），置信度不足自动回退规则判题 |
+| AI 寻宝向导 | 每处地标一个角色，按人格与玩家进度对话、给渐进提示，支持浏览器语音朗读 |
+| 3D 开箱 | three.js 加载 GLB 宝箱，开盖动画 + 光柱 + 粒子；加载失败回退程序化水晶 |
+| 实时排行与成就 | Socket.io 广播排行榜刷新；5 类成就按解锁/答题/积分自动判定 |
+| 降级策略 | 无 Key、超时、JSON 不合法、低置信度都有确定性兜底，保证演示可跑 |
+
+## 二、快速开始
+
+### 环境要求
+
+- Node.js >= 18（推荐 20+）
+- MongoDB >= 4.0（默认 `mongodb://localhost:27017/campus_treasure`）
+
+### 一键启动（推荐）
+
+```powershell
+# 默认 HTTP；手机局域网演示加 -Https
+.\scripts\start-dev.ps1
+```
+
+脚本会检查 MongoDB、启动后端（3000）、写入演示数据、启动前端（5174）。
+
+### 手动启动
+
+```bash
+cd backend
+npm install
+npm start          # http://localhost:3000
+
+cd frontend
+npm install
+npm run dev        # http://localhost:5174
+```
+
+首次使用或重置数据：
+
+```bash
+cd backend
+npm run seed                    # 写入 AI 人格与演示账号（幂等）
+npm run seed -- --offline       # 额外生成 AI 题目，供断网演示
+node scripts/initDb.js          # 重置为 5 个示例宝藏 + 3 道示例题
+```
+
+### 演示账号
+
+| 角色 | 账号 | 密码 |
+|------|------|------|
+| 演示玩家 | `demo` | `demo123` |
+| 管理员 | `admin` | `admin123` |
+
+## 三、目录结构
+
+```
+├── backend/
+│   ├── src/
+│   │   ├── middleware/auth.js      # 统一鉴权 + 管理员校验
+│   │   ├── services/llm.js          # OpenAI 兼容客户端（超时/重试/JSON 解析）
+│   │   ├── services/prompts.js      # 生成/判题/对话/视觉提示词
+│   │   ├── services/aiContent.js    # 编排与降级
+│   │   ├── services/aiMock.js       # 本地预置内容（离线兜底）
+│   │   ├── services/answerMatch.js  # 规则判题（中文数字归一化）
+│   │   ├── routes/ai.js             # /api/ai/*
+│   │   └── routes/...               # auth/users/treasures/tasks/leaderboard
+│   ├── scripts/seedDemo.js          # 演示数据
+│   ├── scripts/smoke-ai.js          # 接口冒烟
+│   └── test/ai.test.js              # 单元测试（node --test）
+├── frontend/
+│   ├── src/
+│   │   ├── components/AIGuide.jsx   # AI 向导抽屉（Portal + 打字机 + TTS）
+│   │   ├── components/AdminAIPanel.jsx # AI 内容工坊
+│   │   ├── services/landmarkRecognizer.js # 端侧识别
+│   │   └── pages/                   # 首页/地图/AR/任务/排行/我的/后台
+│   └── public/
+│       ├── landmarks/               # 地标参考图
+│       └── models/                  # 本地 MobileNet 权重 + 宝箱 GLB
+├── docs/demo-script.md              # 3 分钟演示脚本
+└── scripts/start-dev.ps1            # 一键启动
+```
+
+## 四、AI 配置
+
+Key 只放在后端 `backend/.env`（参考 `backend/.env.example`）：
+
+```env
+# 任选一个 OpenAI 兼容服务
+AI_BASE_URL=https://api.deepseek.com/v1
+AI_API_KEY=
+AI_MODEL=deepseek-chat
+
+# 可选：视觉模型，用于 /api/ai/identify（当前仅后端接口，未接入界面）
+AI_VISION_MODEL=
+
+# 1 = 强制本地预置内容（现场断网演示）
+AI_MOCK=0
+AI_TIMEOUT_MS=20000
+```
+
+可用供应商示例：
+
+| 供应商 | AI_BASE_URL | AI_MODEL |
+|--------|-------------|----------|
+| DeepSeek | `https://api.deepseek.com/v1` | `deepseek-chat` |
+| 火山方舟（豆包） | `https://ark.cn-beijing.volces.com/api/v3` | 控制台的接入点 ID |
+| 通义千问 | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `qwen-plus` |
+
+未配置 Key 时自动进入 mock 模式：生成、判题、对话全部使用本地预置内容，
+后台「AI 工坊」会显示「模拟模式」徽章。
+
+## 五、接口
+
+### AI
+
+| 接口 | 方法 | 权限 | 说明 |
+|------|------|------|------|
+| `/api/ai/status` | GET | 登录 | 返回 `{configured, mock, model, vision}` |
+| `/api/ai/generate` | POST | 管理员 | 入参 `{treasureId}`，返回可编辑草稿 |
+| `/api/ai/apply` | POST | 管理员 | 入参 `{treasureId, draft}`，写入人格/故事并替换 AI 题目 |
+| `/api/ai/guide` | POST | 登录 | 入参 `{treasureId, question, history}`，返回角色回复 |
+| `/api/ai/identify` | POST | 登录 | 入参 `{image, candidates}`，需配置视觉模型，否则 501 |
+
+### 其他
+
+| 接口 | 方法 | 说明 |
+|------|------|------|
+| `/api/auth/register`、`/api/auth/login` | POST | 注册 / 登录 |
+| `/api/users/me`、`/api/users/me/achievements` | GET | 当前用户 / 成就进度 |
+| `/api/treasures` | GET | 宝藏列表（不含参考图） |
+| `/api/treasures/landmarks` | GET | AR 用：含参考图、阈值、坐标、AI 人格 |
+| `/api/treasures/:id/unlock` | POST | 解锁（可带 `{lat,lng}` 做距离校验） |
+| `/api/tasks/:id/answer` | POST | 答题；返回 `feedback`、`judgedBy`、`explanation` |
+| `/api/leaderboard`、`/api/leaderboard/rank` | GET | 排行榜 / 个人排名 |
+
+> 宝藏与任务的创建/修改/删除均要求管理员权限；普通用户调用返回 403。
+
+## 六、关键实现
+
+### 地标识别
+
+参考图与摄像头画面都经 MobileNet 编码为特征向量，做 L2 归一化后用余弦相似度检索：
+
+- 每 700ms 采样一帧，中心裁剪 224×224；
+- 连续 2 帧命中同一宝藏才确认，避免误判；
+- 每个宝藏可配 `recognitionThreshold`（默认 0.72）、参考向量缓存于 localStorage；
+- 模型优先加载本地 `/models/mobilenet-v2-1.0`，失败回退 CDN。
+
+### 判题分流
+
+- 选择题：选项精确匹配，不调用模型；
+- 填空/发现题：LLM 语义判题，`confidence < 0.55` 或模型异常时回退规则判题；
+- 规则判题已做中文数字归一化（「三分钟」≈「3分钟」、「第七个」≈「第7个」）。
+
+### 降级链路
+
+```
+有 Key → 调用模型 → JSON 解析失败 → 修复重试一次 → 仍失败 → 本地预置内容 + warning
+无 Key / 超时 → 直接本地预置内容
+```
+
+所有生成接口都不会因为模型故障返回 500，界面通过 `provider` / `warning` 显示来源。
+
+## 七、测试
+
+```bash
+cd backend
+npm test                       # AI 服务层单元测试（无需网络/MongoDB）
+node scripts/smoke-ai.js       # 接口冒烟（需后端已启动）
+
+cd frontend
+npm run build                  # 构建验证
+```
+
+## 八、演示
+
+见 [docs/demo-script.md](docs/demo-script.md)：3 分钟逐镜脚本、兜底方案与现场检查清单。
+
+手机摄像头/定位说明：浏览器只在安全上下文允许调用摄像头。请用 `localhost` 访问，
+或 `.\scripts\start-dev.ps1 -Https` 后让手机信任自签证书。
+
+## 九、已知限制
+
+- `/api/ai/identify` 已在后端实现，但界面未接入「AI 认一下」按钮（需要配置视觉模型后再开）。
+- 每处地标目前使用一张参考图做检索，跨角度/光照的鲁棒性依赖参考图质量；正式使用建议多拍几张择优。
+- Socket.io 暂未做鉴权与房间隔离。
+- 演示数据中的校史与人物为虚构内容，正式部署需替换为真实校史资料。
+
+## 十、更新日志
+
+### v3.0.0 · AI 原生叙事
+
+- 新增 AI 内容工坊（生成/预览/编辑/入库）
+- 新增 AI 语义判题与反馈、解析
+- 新增地标 AI 角色与向导对话（打字机、TTS）
+- 新增统一鉴权与管理员权限校验（修复任意登录用户可改数据的漏洞）
+- 新增本地预置内容与全链路降级
+- 新增演示种子、冒烟测试、一键启动与演示脚本
+
+### v2.0.0 · 视觉 AR
+
+- 从二维码识别升级为视觉地标识别（TensorFlow.js + MobileNet）
+- 3D 宝箱开箱、AR HUD、罗盘与定位
+- 全站设计系统重写、成就系统、实时排行榜
+
+### v1.0.0
+
+- 用户系统、宝藏管理、二维码扫描、任务答题、排行榜、后台管理
+
+## License
+
+MIT

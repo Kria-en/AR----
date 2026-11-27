@@ -1,0 +1,771 @@
+import { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react'
+import jsQR from 'jsqr'
+import { api } from '../services/api'
+import { LandmarkMatcher, centerCropToCanvas, MIN_VISIBLE_SCORE } from '../services/landmarkRecognizer'
+import { distanceMeters, formatDistance, bearing } from '../services/geo'
+import Icon from '../components/Icon'
+import RewardModal from '../components/RewardModal'
+import AIGuide from '../components/AIGuide'
+import { useToast } from '../components/Toast'
+
+const ARModelViewer = lazy(() => import('../components/ARModelViewer'))
+
+const SCAN_INTERVAL = 700
+const STABLE_HITS = 2
+
+function describeCameraError(err) {
+  if (err && err.message === 'insecure') {
+    return '当前环境无法访问摄像头。请使用 localhost 访问，或通过 HTTPS 打开页面后重试。'
+  }
+  switch (err && err.name) {
+    case 'NotAllowedError':
+    case 'PermissionDeniedError':
+      return '摄像头权限被拒绝，请在浏览器设置中允许访问摄像头后重试。'
+    case 'NotFoundError':
+    case 'DevicesNotFoundError':
+      return '未检测到可用摄像头，请检查设备连接后重试。'
+    case 'NotReadableError':
+    case 'TrackStartError':
+      return '摄像头被其他应用占用，请关闭占用程序后重试。'
+    case 'OverconstrainedError':
+      return '当前摄像头不支持所需分辨率，请更换设备后重试。'
+    default:
+      return '无法访问摄像头，请检查设备与权限设置。'
+  }
+}
+
+function AR({ refreshUser, user }) {
+  const { show } = useToast()
+
+  const [mode, setMode] = useState('landmark') // landmark | qr
+  const [stage, setStage] = useState('idle') // idle | loading | scanning | matched | unlocking | unlocked | error
+  const [landmarks, setLandmarks] = useState([])
+  const [candidates, setCandidates] = useState([])
+  const [matched, setMatched] = useState(null)
+  const [modelStatus, setModelStatus] = useState({ message: '' })
+  const [error, setError] = useState('')
+  const [unlockError, setUnlockError] = useState('')
+  const [reward, setReward] = useState(null)
+  const [cameraReady, setCameraReady] = useState(false)
+  const [coords, setCoords] = useState(null)
+  const [heading, setHeading] = useState(null)
+  const [show3D, setShow3D] = useState(true)
+  const [chestOpened, setChestOpened] = useState(false)
+  const [rewardVisible, setRewardVisible] = useState(false)
+  const [guideOpen, setGuideOpen] = useState(false)
+  const rewardTimerRef = useRef(null)
+
+  function clearRewardTimer() {
+    if (rewardTimerRef.current) {
+      clearTimeout(rewardTimerRef.current)
+      rewardTimerRef.current = null
+    }
+  }
+
+  function resetChestState() {
+    clearRewardTimer()
+    setChestOpened(false)
+    setRewardVisible(false)
+  }
+
+  useEffect(
+    () => () => {
+      clearRewardTimer()
+    },
+    []
+  )
+
+  const videoRef = useRef(null)
+  const canvasRef = useRef(null)
+  const qrCanvasRef = useRef(null)
+  const streamRef = useRef(null)
+  const scanTimerRef = useRef(null)
+  const qrTimerRef = useRef(null)
+  const matcherRef = useRef(null)
+  const hitsRef = useRef(0)
+  const hitTreasureRef = useRef(null)
+  const processingRef = useRef(false)
+  const stageRef = useRef('idle')
+
+  useEffect(() => {
+    stageRef.current = stage
+  }, [stage])
+
+  useEffect(() => {
+    api.treasures
+      .landmarks()
+      .then((data) => setLandmarks(Array.isArray(data) ? data : []))
+      .catch(() => setLandmarks([]))
+
+    let watchId = null
+    if (navigator.geolocation) {
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+        () => {},
+        { enableHighAccuracy: true, maximumAge: 10000, timeout: 8000 }
+      )
+    }
+
+    const onOrient = (e) => {
+      let h = null
+      if (typeof e.webkitCompassHeading === 'number') h = e.webkitCompassHeading
+      else if (typeof e.alpha === 'number') h = (360 - e.alpha) % 360
+      if (h !== null && !Number.isNaN(h)) setHeading(h)
+    }
+    window.addEventListener('deviceorientationabsolute', onOrient, true)
+    window.addEventListener('deviceorientation', onOrient, true)
+
+    return () => {
+      if (watchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(watchId)
+      window.removeEventListener('deviceorientationabsolute', onOrient, true)
+      window.removeEventListener('deviceorientation', onOrient, true)
+      stopLoop()
+      stopQRLoop()
+      stopTracks()
+      if (matcherRef.current) {
+        matcherRef.current.dispose()
+        matcherRef.current = null
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // 页面切到后台时暂停识别，回到前台后自动恢复，降低耗电
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.hidden) {
+        stopLoop()
+        stopQRLoop()
+      } else if (stageRef.current === 'scanning') {
+        if (mode === 'landmark') startLoop()
+        else startQRLoop()
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode])
+
+  function stopLoop() {
+    if (scanTimerRef.current) {
+      clearInterval(scanTimerRef.current)
+      scanTimerRef.current = null
+    }
+    processingRef.current = false
+  }
+
+  function stopQRLoop() {
+    if (qrTimerRef.current) {
+      clearInterval(qrTimerRef.current)
+      qrTimerRef.current = null
+    }
+  }
+
+  function stopTracks() {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop())
+      streamRef.current = null
+    }
+    if (videoRef.current) videoRef.current.srcObject = null
+    setCameraReady(false)
+  }
+
+  async function ensureCamera() {
+    if (streamRef.current) {
+      const live = streamRef.current.getTracks().some((t) => t.readyState === 'live')
+      if (live) return
+      stopTracks()
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw new Error('insecure')
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: { ideal: 'environment' },
+        width: { ideal: 1280 },
+        height: { ideal: 720 }
+      },
+      audio: false
+    })
+    streamRef.current = stream
+    if (videoRef.current) {
+      videoRef.current.srcObject = stream
+      await videoRef.current.play().catch(() => {})
+    }
+    setCameraReady(true)
+  }
+
+  async function startAR() {
+    setError('')
+    setUnlockError('')
+    setMatched(null)
+    setCandidates([])
+    setReward(null)
+    resetChestState()
+    hitsRef.current = 0
+    hitTreasureRef.current = null
+    setStage('loading')
+    setModelStatus({ message: '正在启动摄像头…' })
+
+    try {
+      await ensureCamera()
+    } catch (err) {
+      setStage('error')
+      setError(describeCameraError(err))
+      return
+    }
+
+    try {
+      if (!matcherRef.current) {
+        const matcher = new LandmarkMatcher(landmarks)
+        const result = await matcher.prepare((p) => {
+          if (p.phase === 'model') {
+            setModelStatus({ message: p.message })
+          } else {
+            setModelStatus({
+              message: `准备地标参考图 ${p.done}/${p.total}`,
+              progress: Math.round((p.done / p.total) * 100)
+            })
+          }
+        })
+        matcherRef.current = matcher
+        if (result.ready === 0) {
+          setStage('error')
+          setError('暂无可用地标参考图。请管理员在后台上传地标照片，或先使用扫码模式。')
+          return
+        }
+      }
+      stageRef.current = 'scanning'
+      setStage('scanning')
+      startLoop()
+    } catch (err) {
+      setStage('error')
+      setError('识别模型加载失败，请检查网络连接，或改用扫码模式。')
+    }
+  }
+
+  function startLoop() {
+    stopLoop()
+    const tick = async () => {
+      if (stageRef.current !== 'scanning') return
+      if (processingRef.current) return
+      const video = videoRef.current
+      const canvas = canvasRef.current
+      if (!video || !canvas || !matcherRef.current || video.readyState < 2) return
+      processingRef.current = true
+      try {
+        centerCropToCanvas(video, canvas)
+        const result = await matcherRef.current.matchCanvas(canvas)
+        if (!result || stageRef.current !== 'scanning') return
+        setCandidates(result.top3 || [])
+        const best = result.best
+        if (best && best.score >= best.treasure.threshold) {
+          // 连续命中必须是同一个宝藏，避免不同地标交替误判
+          if (hitTreasureRef.current === best.treasure._id) {
+            hitsRef.current += 1
+          } else {
+            hitTreasureRef.current = best.treasure._id
+            hitsRef.current = 1
+          }
+          if (hitsRef.current >= STABLE_HITS) confirmMatch(best)
+        } else {
+          hitsRef.current = 0
+          hitTreasureRef.current = null
+        }
+      } catch (err) {
+        // 单帧识别失败不中断扫描
+      } finally {
+        processingRef.current = false
+      }
+    }
+    scanTimerRef.current = window.setInterval(tick, SCAN_INTERVAL)
+    tick()
+  }
+
+  function confirmMatch(best) {
+    stopLoop()
+    hitsRef.current = 0
+    hitTreasureRef.current = null
+    stageRef.current = 'matched'
+    setStage('matched')
+    setShow3D(true)
+    setMatched({ treasure: best.treasure, score: best.score, via: 'landmark' })
+  }
+
+  async function startQR() {
+    setError('')
+    setUnlockError('')
+    setMatched(null)
+    setCandidates([])
+    setReward(null)
+    resetChestState()
+    hitTreasureRef.current = null
+    setStage('loading')
+    setModelStatus({ message: '正在启动摄像头…' })
+    try {
+      await ensureCamera()
+    } catch (err) {
+      setStage('error')
+      setError(describeCameraError(err))
+      return
+    }
+    stageRef.current = 'scanning'
+    setStage('scanning')
+    startQRLoop()
+  }
+
+  function startQRLoop() {
+    stopQRLoop()
+    qrTimerRef.current = window.setInterval(() => {
+      if (stageRef.current !== 'scanning') return
+      const video = videoRef.current
+      const canvas = qrCanvasRef.current
+      if (!video || !canvas || video.readyState < 2) return
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height)
+      const code = jsQR(imageData.data, canvas.width, canvas.height)
+      if (code && code.data) {
+        stopQRLoop()
+        handleQRDetected(code.data)
+      }
+    }, 160)
+  }
+
+  async function handleQRDetected(markerId) {
+    try {
+      const treasure = await api.treasures.get(markerId)
+      stageRef.current = 'matched'
+      setStage('matched')
+      setShow3D(true)
+      setMatched({ treasure, score: null, via: 'qr' })
+    } catch (err) {
+      show('未找到该二维码对应的宝藏，请重试', 'error')
+      if (stageRef.current === 'scanning') startQRLoop()
+    }
+  }
+
+  async function handleUnlock() {
+    if (!matched || !matched.treasure) return
+    if (stageRef.current === 'unlocking') return
+    setUnlockError('')
+    stageRef.current = 'unlocking'
+    setStage('unlocking')
+    try {
+      const res = await api.treasures.unlock(matched.treasure._id, coords || undefined)
+      try {
+        if (refreshUser) await refreshUser()
+      } catch (err) {
+        // 用户信息刷新失败不影响解锁结果
+      }
+      if (res.alreadyUnlocked) {
+        stageRef.current = 'unlocked'
+        setStage('unlocked')
+        setChestOpened(true)
+        show('该宝藏已领取过，本次不重复计分', 'info')
+        return
+      }
+      setReward({
+        points: matched.treasure.rewardPoints || 0,
+        name: matched.treasure.name,
+        achievements: res.newAchievements || []
+      })
+      stageRef.current = 'unlocked'
+      setStage('unlocked')
+      // 先播放开箱动画，约 1 秒后再弹出奖励结算，避免遮挡
+      setChestOpened(true)
+      clearRewardTimer()
+      rewardTimerRef.current = setTimeout(() => setRewardVisible(true), 1000)
+    } catch (err) {
+      let message = err.message || '解锁失败'
+      if (err.code === 'OUT_OF_RANGE' && err.data) {
+        message = `距离过远：当前约 ${formatDistance(err.data.distance)}，需进入 ${err.data.radius} 米范围内`
+      } else if (err.code === 'LOCATION_REQUIRED') {
+        message = '领取需要定位：请允许浏览器获取位置后重试'
+      }
+      setUnlockError(message)
+      stageRef.current = 'matched'
+      setStage('matched')
+    }
+  }
+
+  function resetToScan() {
+    setGuideOpen(false)
+    resetChestState()
+    setMatched(null)
+    setUnlockError('')
+    setCandidates([])
+    hitsRef.current = 0
+    hitTreasureRef.current = null
+    if (mode === 'landmark') {
+      if (!streamRef.current) {
+        startAR()
+        return
+      }
+      stageRef.current = 'scanning'
+      setStage('scanning')
+      startLoop()
+    } else {
+      if (!streamRef.current) {
+        startQR()
+        return
+      }
+      stageRef.current = 'scanning'
+      setStage('scanning')
+      startQRLoop()
+    }
+  }
+
+  function stopAllAndIdle() {
+    setGuideOpen(false)
+    resetChestState()
+    stopLoop()
+    stopQRLoop()
+    stopTracks()
+    setMatched(null)
+    setCandidates([])
+    setUnlockError('')
+    hitsRef.current = 0
+    hitTreasureRef.current = null
+    stageRef.current = 'idle'
+    setStage('idle')
+  }
+
+  function switchMode(next) {
+    if (next === mode) return
+    stopLoop()
+    stopQRLoop()
+    setMode(next)
+    setMatched(null)
+    setCandidates([])
+    setUnlockError('')
+    if (next === 'qr') startQR()
+    else startAR()
+  }
+
+  const nearby = useMemo(() => {
+    if (!coords) return []
+    return landmarks
+      .filter((l) => l.location && typeof l.location.lat === 'number' && typeof l.location.lng === 'number')
+      .map((l) => {
+        const d = distanceMeters(coords, l.location)
+        const b = bearing(coords, l.location)
+        return { ...l, distance: d, bearing: b }
+      })
+      .filter((l) => l.distance !== null)
+      .sort((a, b) => a.distance - b.distance)
+  }, [coords, landmarks])
+
+  const nearest = nearby[0]
+  const relative = nearest && heading !== null ? ((nearest.bearing - heading + 540) % 360) - 180 : null
+  const arrowLeft = relative !== null ? Math.min(94, Math.max(6, 50 + relative / 4)) : 50
+
+  const treasure = matched && matched.treasure ? matched.treasure : null
+  const matchedDistance =
+    coords && treasure && treasure.location ? distanceMeters(coords, treasure.location) : null
+  const outOfRange =
+    treasure &&
+    treasure.requireLocation &&
+    matchedDistance !== null &&
+    matchedDistance > (treasure.radius || 80)
+  const needsLocation =
+    !!treasure &&
+    treasure.requireLocation &&
+    treasure.location &&
+    typeof treasure.location.lat === 'number' &&
+    matchedDistance === null
+  const alreadyClaimed =
+    !!treasure &&
+    Array.isArray(user && user.unlockedTreasures) &&
+    user.unlockedTreasures.some((id) => String(id) === String(treasure._id))
+
+  const showInfo = treasure && ['matched', 'unlocking', 'unlocked'].includes(stage)
+
+  const statusText =
+    stage === 'loading'
+      ? '正在初始化…'
+      : stage === 'scanning'
+        ? mode === 'landmark'
+          ? 'AI 识别中'
+          : '二维码识别中'
+        : stage === 'matched'
+          ? '已识别地标'
+          : stage === 'unlocking'
+            ? '正在解锁…'
+            : stage === 'unlocked'
+              ? '已解锁'
+              : stage === 'error'
+                ? '初始化失败'
+                : 'AR 待启动'
+
+  return (
+    <div className="page ar-page" style={{ paddingBottom: 0 }}>
+      <div className="ar-stage">
+        <video
+          ref={videoRef}
+          className={`ar-video ${cameraReady ? 'live' : ''}`}
+          autoPlay
+          playsInline
+          muted
+        />
+        <canvas ref={canvasRef} className="ar-canvas" width={224} height={224} />
+        <canvas ref={qrCanvasRef} className="ar-canvas" width={640} height={480} />
+
+        {(stage === 'scanning' || stage === 'matched') && <div className="ar-scrim" />}
+
+        <div className="ar-topbar">
+          <div className="ar-status">
+            <span className="ar-dot" />
+            {statusText}
+          </div>
+          <div className="ar-top-actions">
+            {showInfo && (
+              <button className="ar-retry" onClick={() => setShow3D((v) => !v)}>
+                {show3D ? '隐藏 3D' : '显示 3D'}
+              </button>
+            )}
+            {(stage === 'scanning' || stage === 'matched') && (
+              <button className="ar-retry" onClick={resetToScan}>
+                重新扫描
+              </button>
+            )}
+          </div>
+        </div>
+
+        {mode === 'landmark' && stage === 'scanning' && candidates.length > 0 && (
+          <div className="ar-candidates">
+            {candidates.map((c, i) => {
+              const pct = Math.max(0, Math.min(100, Math.round(c.score * 100)))
+              const visible = c.score >= MIN_VISIBLE_SCORE
+              if (!visible) return null
+              return (
+                <div key={c.id || i} className={`candidate ${i === 0 ? 'top' : ''}`}>
+                  <span className="candidate-name">{c.name}</span>
+                  <span className="candidate-bar">
+                    <i style={{ width: `${pct}%` }} />
+                  </span>
+                  <span className="candidate-score">{pct}%</span>
+                </div>
+              )
+            })}
+          </div>
+        )}
+
+        {(stage === 'scanning' || stage === 'matched') && (
+          <div className={`ar-reticle ${stage === 'matched' ? 'matched' : ''}`}>
+            <span className="ar-corner tl" />
+            <span className="ar-corner tr" />
+            <span className="ar-corner bl" />
+            <span className="ar-corner br" />
+            <span className="ar-scanline" />
+          </div>
+        )}
+
+        {stage === 'scanning' && nearest && (
+          <div className="ar-compass">
+            <div className="compass-track">
+              <span>W</span>
+              <span>N</span>
+              <span>E</span>
+              <span>S</span>
+              <span className="compass-needle" />
+              <span className="compass-arrow" style={{ left: `${arrowLeft}%` }}>
+                ▲
+              </span>
+            </div>
+            <div className="row between" style={{ fontSize: '11px', color: 'var(--muted)' }}>
+              <span>最近地标：{nearest.name}</span>
+              <span>{formatDistance(nearest.distance)}</span>
+            </div>
+          </div>
+        )}
+
+        {stage === 'scanning' && (
+          <div className="ar-bottom">
+            <div className="ar-hint">
+              {mode === 'landmark'
+                ? '将校园地标准确放入取景框，保持稳定即可识别'
+                : '将二维码放入取景框内'}
+            </div>
+            <div className="ar-actions">
+              <button className="btn btn-secondary" onClick={stopAllAndIdle}>
+                停止
+              </button>
+              <button
+                className="btn btn-primary"
+                onClick={() => switchMode(mode === 'landmark' ? 'qr' : 'landmark')}
+              >
+                <Icon name={mode === 'landmark' ? 'qr' : 'scan'} size={18} />
+                {mode === 'landmark' ? '扫码模式' : 'AI识别'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {(stage === 'idle' || stage === 'loading' || stage === 'error') && (
+          <div className="ar-unavailable">
+            {stage === 'loading' ? (
+              <div className="spinner" style={{ marginBottom: '18px' }} />
+            ) : (
+              <div className="empty-icon">
+                <Icon name={stage === 'error' ? 'alert' : 'camera'} size={30} />
+              </div>
+            )}
+            <h3>{stage === 'error' ? '暂时无法识别' : stage === 'loading' ? '正在准备 AR' : 'AI 地标识别'}</h3>
+            <p>
+              {stage === 'error'
+                ? error
+                : stage === 'loading'
+                  ? modelStatus.message || '加载识别模型中…'
+                  : '对准校园地标，系统将识别并叠加宝藏信息。也可以切换到扫码模式。'}
+            </p>
+
+            {stage === 'loading' && modelStatus.progress != null && (
+              <div className="progress" style={{ width: '220px', marginTop: '16px' }}>
+                <div className="progress-bar" style={{ width: `${modelStatus.progress}%` }} />
+              </div>
+            )}
+
+            {stage !== 'loading' && (
+              <>
+                <div className="ar-mode-switch">
+                  <button
+                    className={mode === 'landmark' ? 'active' : ''}
+                    onClick={() => setMode('landmark')}
+                  >
+                    AI 地标识别
+                  </button>
+                  <button className={mode === 'qr' ? 'active' : ''} onClick={() => setMode('qr')}>
+                    扫码模式
+                  </button>
+                </div>
+                <button
+                  className="btn btn-primary mt-16"
+                  style={{ maxWidth: '260px' }}
+                  onClick={mode === 'landmark' ? startAR : startQR}
+                >
+                  <Icon name={mode === 'landmark' ? 'scan' : 'qr'} size={18} />
+                  {mode === 'landmark' ? '启动 AR 识别' : '启动扫码'}
+                </button>
+              </>
+            )}
+          </div>
+        )}
+
+        {showInfo && show3D && treasure && (
+          <Suspense fallback={null}>
+            <ARModelViewer className="ar-model" modelUrl={treasure.modelUrl} open={chestOpened} />
+          </Suspense>
+        )}
+
+        {showInfo && (
+          <div className="ar-info">
+            <div className="ar-info-title">
+              <h3>{treasure.name}</h3>
+              {matched.score != null && (
+                <span className="badge badge-success">置信度 {Math.round(matched.score * 100)}%</span>
+              )}
+            </div>
+            {treasure.description && <div className="ar-info-desc">{treasure.description}</div>}
+            {treasure.storyFragment && <div className="ar-story">{treasure.storyFragment}</div>}
+
+            <div className="ar-info-meta">
+              <span className="chip">
+                <Icon name="star" size={14} /> 难度 {treasure.difficulty || 1}
+              </span>
+              <span className="chip">
+                <Icon name="gift" size={14} /> +{treasure.rewardPoints} 积分
+              </span>
+              {matchedDistance !== null && (
+                <span className="chip">
+                  <Icon name="location" size={14} /> {formatDistance(matchedDistance)}
+                </span>
+              )}
+            </div>
+
+            <button className="ai-guide-entry mb-12" onClick={() => setGuideOpen(true)}>
+              <Icon name="sparkles" size={16} />
+              {treasure.aiPersona && treasure.aiPersona.name
+                ? `和${treasure.aiPersona.name}聊聊`
+                : '问问 AI 向导'}
+            </button>
+
+            {alreadyClaimed && stage === 'matched' && (
+              <div className="badge badge-success" style={{ marginBottom: '12px' }}>
+                <Icon name="check" size={14} /> 已领取过，本次不再计分，可再次开箱查看
+              </div>
+            )}
+            {outOfRange && !alreadyClaimed && stage !== 'unlocked' && (
+              <div className="error" style={{ marginBottom: '12px' }}>
+                距离超过 {treasure.radius || 80} 米（当前约 {formatDistance(matchedDistance)}），请靠近宝藏点后再领取。
+              </div>
+            )}
+            {needsLocation && !alreadyClaimed && stage !== 'unlocked' && stage !== 'unlocking' && (
+              <div className="error" style={{ marginBottom: '12px' }}>
+                该宝藏需要定位才能领取，请允许浏览器获取位置后重试。
+              </div>
+            )}
+            {unlockError && (
+              <div className="error" style={{ marginBottom: '12px' }}>
+                {unlockError}
+              </div>
+            )}
+
+            {stage === 'unlocked' ? (
+              <>
+                <div className="ar-unlocked">
+                  <Icon name="check" size={18} /> 已解锁此宝藏
+                </div>
+                <button className="btn btn-secondary mt-12" onClick={resetToScan}>
+                  继续寻宝
+                </button>
+              </>
+            ) : (
+              <div className="ar-actions">
+                <button
+                  className="btn btn-secondary"
+                  onClick={resetToScan}
+                  disabled={stage === 'unlocking'}
+                >
+                  重新扫描
+                </button>
+                <button
+                  className="btn btn-success"
+                  onClick={handleUnlock}
+                  disabled={
+                    stage === 'unlocking' || (!alreadyClaimed && (outOfRange || needsLocation))
+                  }
+                >
+                  {stage === 'unlocking'
+                    ? '解锁中…'
+                    : needsLocation && !alreadyClaimed
+                      ? '等待定位…'
+                      : alreadyClaimed
+                        ? '再次开箱'
+                        : '领取宝藏'}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <RewardModal
+        open={rewardVisible}
+        title="寻宝成功"
+        treasureName={reward ? reward.name : ''}
+        points={reward ? reward.points : 0}
+        achievements={reward ? reward.achievements : []}
+        onClose={() => {
+          setRewardVisible(false)
+          setReward(null)
+        }}
+      />
+
+      <AIGuide open={guideOpen} treasure={treasure} onClose={() => setGuideOpen(false)} />
+    </div>
+  )
+}
+
+export default AR

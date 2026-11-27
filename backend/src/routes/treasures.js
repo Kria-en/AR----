@@ -1,0 +1,151 @@
+const express = require('express');
+const Treasure = require('../models/Treasure');
+const User = require('../models/User');
+const { distanceMeters } = require('../utils/geo');
+const { evaluateAchievements } = require('../utils/achievements');
+const { auth, requireAdmin } = require('../middleware/auth');
+const router = express.Router();
+
+// 列表接口保持轻量，排除体积较大的地标参考图
+router.get('/', async (req, res) => {
+  try {
+    const treasures = await Treasure.find({ isActive: true }).select('-landmarkImage');
+    res.json(treasures);
+  } catch (error) {
+    res.status(500).json({ error: '获取宝藏列表失败' });
+  }
+});
+
+// AR 识别专用：返回用于构建参考向量库的字段（含 landmarkImage）
+// 注意：必须定义在 /:id 之前，避免被动态路由吞掉
+router.get('/landmarks', async (req, res) => {
+  try {
+    const landmarks = await Treasure.find({ isActive: true }).select(
+      'name markerId description image landmarkImage modelUrl rewardPoints difficulty recognitionThreshold location radius requireLocation aiPersona'
+    );
+    res.json(landmarks);
+  } catch (error) {
+    res.status(500).json({ error: '获取地标数据失败' });
+  }
+});
+
+router.get('/:id', async (req, res) => {
+  try {
+    let treasure = null;
+
+    if (req.params.id.length === 24) {
+      treasure = await Treasure.findById(req.params.id);
+    }
+
+    if (!treasure) {
+      treasure = await Treasure.findOne({ markerId: req.params.id });
+    }
+
+    if (!treasure) return res.status(404).json({ error: '宝藏不存在' });
+    res.json(treasure);
+  } catch (error) {
+    res.status(500).json({ error: '获取宝藏失败' });
+  }
+});
+
+router.post('/:id/unlock', auth, async (req, res) => {
+  try {
+    const treasure = await Treasure.findById(req.params.id);
+    if (!treasure) return res.status(404).json({ error: '宝藏不存在', code: 'NOT_FOUND' });
+
+    const hasUnlocked = req.user.unlockedTreasures.some(
+      (tid) => tid.toString() === treasure._id.toString()
+    );
+    // 重复领取按幂等处理，避免前端把已领取当成失败
+    if (hasUnlocked) {
+      return res.json({
+        message: '该宝藏已领取过',
+        alreadyUnlocked: true,
+        points: req.user.points,
+        distance: null,
+        newAchievements: []
+      });
+    }
+
+    // 强制定位的宝藏必须携带坐标，避免绕过距离校验
+    let distance = null;
+    const { lat, lng } = req.body || {};
+    if (
+      treasure.requireLocation &&
+      treasure.location &&
+      typeof treasure.location.lat === 'number' &&
+      typeof treasure.location.lng === 'number'
+    ) {
+      if (typeof lat !== 'number' || typeof lng !== 'number') {
+        return res.status(400).json({
+          error: '需要开启定位后才能领取',
+          code: 'LOCATION_REQUIRED'
+        });
+      }
+      distance = distanceMeters(treasure.location, { lat, lng });
+      const radius = treasure.radius || 80;
+      if (distance !== null && distance > radius) {
+        return res.status(400).json({
+          error: '距离过远，请靠近宝藏点后再解锁',
+          code: 'OUT_OF_RANGE',
+          distance: Math.round(distance),
+          radius
+        });
+      }
+    }
+
+    req.user.unlockedTreasures.push(treasure._id);
+    req.user.points += treasure.rewardPoints;
+
+    const totalTreasures = await Treasure.countDocuments({ isActive: true });
+    const newAchievements = evaluateAchievements(req.user, { totalTreasures });
+    await req.user.save();
+
+    const io = req.app.get('io');
+    if (io) io.emit('leaderboard:update');
+
+    res.json({
+      message: '解锁成功',
+      alreadyUnlocked: false,
+      points: req.user.points,
+      distance: distance === null ? null : Math.round(distance),
+      newAchievements
+    });
+  } catch (error) {
+    res.status(500).json({ error: '解锁失败' });
+  }
+});
+
+router.post('/', auth, requireAdmin, async (req, res) => {
+  try {
+    const treasure = new Treasure(req.body);
+    await treasure.save();
+    res.json(treasure);
+  } catch (error) {
+    res.status(500).json({ error: '创建宝藏失败' });
+  }
+});
+
+router.put('/:id', auth, requireAdmin, async (req, res) => {
+  try {
+    const treasure = await Treasure.findByIdAndUpdate(req.params.id, req.body, {
+      new: true
+    });
+    if (!treasure) return res.status(404).json({ error: '宝藏不存在' });
+    res.json(treasure);
+  } catch (error) {
+    res.status(500).json({ error: '更新宝藏失败' });
+  }
+});
+
+router.delete('/:id', auth, requireAdmin, async (req, res) => {
+  try {
+    const treasure = await Treasure.findByIdAndDelete(req.params.id);
+    if (!treasure) return res.status(404).json({ error: '宝藏不存在' });
+    res.json({ message: '删除成功' });
+  } catch (error) {
+    res.status(500).json({ error: '删除宝藏失败' });
+  }
+});
+
+module.exports = router;
