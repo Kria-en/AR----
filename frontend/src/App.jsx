@@ -14,6 +14,7 @@ import NavBar from './components/NavBar'
 import { ToastProvider } from './components/Toast'
 import { SchoolProvider } from './context/SchoolContext'
 import { api } from './services/api'
+import { isAdminUser } from './services/roles'
 
 function Shell({ user, children }) {
   const location = useLocation()
@@ -75,7 +76,7 @@ function App() {
             <Routes>
               <Route path="/login" element={user ? <Navigate to="/" /> : <Login setUser={setUser} />} />
               <Route path="/register" element={user ? <Navigate to="/" /> : <Register />} />
-              <Route path="/" element={user ? <Home user={user} /> : <Navigate to="/login" />} />
+              <Route path="/" element={user ? <Home user={user} refreshUser={refreshUser} /> : <Navigate to="/login" />} />
               <Route path="/map" element={user ? <Map user={user} /> : <Navigate to="/login" />} />
               <Route
                 path="/ar"
@@ -84,7 +85,16 @@ function App() {
               <Route path="/tasks" element={user ? <Tasks user={user} setUser={setUser} /> : <Navigate to="/login" />} />
               <Route path="/leaderboard" element={user ? <Leaderboard /> : <Navigate to="/login" />} />
               <Route path="/profile" element={user ? <Profile user={user} setUser={setUser} /> : <Navigate to="/login" />} />
-              <Route path="/admin" element={user ? <Admin /> : <Navigate to="/login" />} />
+              <Route
+                path="/admin"
+                element={
+                  user ? (
+                    isAdminUser(user) ? <Admin user={user} /> : <Navigate to="/" />
+                  ) : (
+                    <Navigate to="/login" />
+                  )
+                }
+              />
               <Route path="/ar-preview" element={<ARPreview />} />
             </Routes>
           </Shell>

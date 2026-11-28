@@ -34,10 +34,6 @@ function AdminAIPanel({ onApplied }) {
 
   const selected = landmarks.find((item) => item._id === treasureId)
 
-  function patchPersona(patch) {
-    setDraft((current) => ({ ...current, persona: { ...current.persona, ...patch } }))
-  }
-
   function patchTask(index, patch) {
     setDraft((current) => ({
       ...current,
@@ -72,7 +68,7 @@ function AdminAIPanel({ onApplied }) {
         latencyMs: result.latencyMs || 0
       })
       if (result.warning) show(result.warning, 'error')
-      else if (result.provider === 'mock') show('已使用本地预置内容（未配置 AI Key）', 'info')
+      else if (result.provider === 'mock') show('已使用本地模板（未配置 AI Key）', 'info')
       else show('生成完成，请检查后采纳', 'success')
     } catch (err) {
       show(err.message || '生成失败', 'error')
@@ -102,7 +98,7 @@ function AdminAIPanel({ onApplied }) {
     ? '检查 AI 状态…'
     : status.configured
       ? `AI 在线 · ${status.model}`
-      : '模拟模式（未配置 AI_API_KEY）'
+      : '本地模板（未配置 AI_API_KEY）'
 
   const statusTone = !status ? 'badge-muted' : status.configured ? 'badge-success' : 'badge-warn'
 
@@ -111,13 +107,13 @@ function AdminAIPanel({ onApplied }) {
       <div className="card">
         <div className="row between mb-8">
           <h3 className="card-title" style={{ marginBottom: 0 }}>
-            <Icon name="sparkles" size={17} /> AI 内容工坊
+            <Icon name="sparkles" size={17} /> AI 出题助手
           </h3>
           <span className={`badge ${statusTone}`}>{statusText}</span>
         </div>
         <p className="muted" style={{ fontSize: '12.5px', lineHeight: 1.7, marginBottom: '14px' }}>
-          选择一处地标，让 AI 生成它的角色人格、故事碎片和 3 道题。生成结果是草稿，检查并微调后再采纳入库；
-          采纳只替换「AI 生成」的任务，手工任务不会被动到。
+          选择一处地标，生成故事碎片和 3 道题（选择 / 填空 / 发现）。结果是草稿，检查并改到能对上现场后再采纳入库；
+          采纳只替换「AI 生成」的题目，手工题不会被动到。
         </p>
 
         <div className="input-group">
@@ -132,9 +128,9 @@ function AdminAIPanel({ onApplied }) {
           </select>
         </div>
 
-        {selected && selected.aiPersona && selected.aiPersona.name && (
+        {selected && (
           <p className="muted mb-8" style={{ fontSize: '12px' }}>
-            已有 AI 人格：{selected.aiPersona.name} · 重新生成会覆盖当前人格与 AI 任务
+            重新生成会替换该地标已有的 AI 题，手工题保留。
           </p>
         )}
 
@@ -157,7 +153,7 @@ function AdminAIPanel({ onApplied }) {
         {generating && (
           <div className="row gap-8 muted mt-12" style={{ fontSize: '13px' }}>
             <div className="spinner" style={{ width: 18, height: 18, borderWidth: 2 }} />
-            正在构思角色与题目，通常需要 5–15 秒…
+            正在构思故事与题目，通常需要 5–15 秒…
           </div>
         )}
 
@@ -169,7 +165,7 @@ function AdminAIPanel({ onApplied }) {
 
         {draft && (
           <p className="muted mt-12" style={{ fontSize: '12px' }}>
-            来源：{meta.provider === 'llm' ? '云端模型' : '本地预置'}
+            来源：{meta.provider === 'llm' ? '云端模型' : '本地模板'}
             {meta.latencyMs ? ` · 耗时 ${(meta.latencyMs / 1000).toFixed(1)}s` : ''}
           </p>
         )}
@@ -177,54 +173,6 @@ function AdminAIPanel({ onApplied }) {
 
       {draft && (
         <>
-          <div className="card">
-            <h3 className="card-title">角色人格</h3>
-            <div className="grid-2">
-              <div className="input-group">
-                <label>角色名</label>
-                <input
-                  type="text"
-                  value={draft.persona.name}
-                  onChange={(e) => patchPersona({ name: e.target.value })}
-                />
-              </div>
-              <div className="input-group">
-                <label>身份</label>
-                <input
-                  type="text"
-                  value={draft.persona.title}
-                  onChange={(e) => patchPersona({ title: e.target.value })}
-                />
-              </div>
-            </div>
-            <div className="input-group">
-              <label>语气</label>
-              <input
-                type="text"
-                value={draft.persona.tone}
-                onChange={(e) => patchPersona({ tone: e.target.value })}
-              />
-            </div>
-            <div className="input-group">
-              <label>初次见面的话</label>
-              <textarea
-                rows={2}
-                value={draft.persona.greeting}
-                onChange={(e) => patchPersona({ greeting: e.target.value })}
-              />
-            </div>
-            <div className="input-group">
-              <label>冷知识（每行一条，3–5 条）</label>
-              <textarea
-                rows={4}
-                value={(draft.persona.knowledge || []).join('\n')}
-                onChange={(e) =>
-                  patchPersona({ knowledge: e.target.value.split('\n').filter((line) => line.trim()) })
-                }
-              />
-            </div>
-          </div>
-
           <div className="card">
             <h3 className="card-title">故事碎片</h3>
             <textarea
@@ -309,8 +257,8 @@ function AdminAIPanel({ onApplied }) {
             <Icon name="check" size={17} /> 已入库
           </h3>
           <p className="muted" style={{ fontSize: '13px', lineHeight: 1.7 }}>
-            已为「{applied.treasure?.name}」写入 AI 人格与 {applied.created} 道新任务（替换 {applied.replaced} 道旧 AI 任务）。
-            玩家现在在 AR 命中该地标后就能和 {applied.treasure?.aiPersona?.name || 'AI 角色'} 对话，并在任务中心看到新题。
+            已为「{applied.treasure?.name}」写入故事碎片与 {applied.created} 道新任务（替换 {applied.replaced} 道旧 AI 题）。
+            玩家现在能在任务中心看到这些题目。
           </p>
         </div>
       )}

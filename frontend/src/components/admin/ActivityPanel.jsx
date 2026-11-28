@@ -18,9 +18,20 @@ function defaultForm() {
     id: '',
     name: '',
     description: '',
+    type: 'solo',
+    bannerText: '',
+    themeColor: '#f5b544',
     startAt: toInputValue(start),
     endAt: toInputValue(end),
     rewardMultiplier: 2,
+    bonusPoints: 0,
+    scope: 'all',
+    treasureIds: [],
+    maxRewardsPerUser: 0,
+    audience: 'all',
+    checkinEnabled: false,
+    checkinPoints: 0,
+    teamSize: 0,
     isActive: true
   }
 }
@@ -30,6 +41,7 @@ function ActivityPanel() {
   const { show } = useToast()
   const { currentSchool } = useSchool()
   const [list, setList] = useState([])
+  const [treasures, setTreasures] = useState([])
   const [loading, setLoading] = useState(true)
   const [form, setForm] = useState(defaultForm)
   const [showForm, setShowForm] = useState(false)
@@ -38,8 +50,9 @@ function ActivityPanel() {
 
   const load = async () => {
     try {
-      const data = await api.activities.list()
+      const [data, treasureList] = await Promise.all([api.activities.list(), api.treasures.list()])
       setList(Array.isArray(data) ? data : [])
+      setTreasures(Array.isArray(treasureList) ? treasureList : [])
     } catch (err) {
       show(err.message || '加载活动失败', 'error')
     } finally {
@@ -63,9 +76,20 @@ function ActivityPanel() {
       id: activity._id,
       name: activity.name || '',
       description: activity.description || '',
+      type: activity.type === 'team' ? 'team' : 'solo',
+      bannerText: activity.bannerText || '',
+      themeColor: activity.themeColor || '#f5b544',
       startAt: toInputValue(activity.startAt),
       endAt: toInputValue(activity.endAt),
       rewardMultiplier: activity.rewardMultiplier || 1,
+      bonusPoints: activity.bonusPoints || 0,
+      scope: activity.scope === 'treasures' ? 'treasures' : 'all',
+      treasureIds: (activity.treasureIds || []).map(String),
+      maxRewardsPerUser: activity.maxRewardsPerUser || 0,
+      audience: activity.audience === 'new' ? 'new' : 'all',
+      checkinEnabled: Boolean(activity.checkinEnabled),
+      checkinPoints: activity.checkinPoints || 0,
+      teamSize: activity.teamSize || 0,
       isActive: activity.isActive !== false
     })
     setShowForm(true)
@@ -76,9 +100,20 @@ function ActivityPanel() {
     const payload = {
       name: form.name,
       description: form.description,
+      type: form.type,
+      bannerText: form.bannerText,
+      themeColor: form.themeColor,
       startAt: new Date(form.startAt).toISOString(),
       endAt: new Date(form.endAt).toISOString(),
       rewardMultiplier: Number(form.rewardMultiplier),
+      bonusPoints: Number(form.bonusPoints),
+      scope: form.scope,
+      treasureIds: form.scope === 'treasures' ? form.treasureIds : [],
+      maxRewardsPerUser: Number(form.maxRewardsPerUser),
+      audience: form.audience,
+      checkinEnabled: form.checkinEnabled,
+      checkinPoints: Number(form.checkinPoints),
+      teamSize: Number(form.teamSize),
       isActive: form.isActive
     }
     setSaving(true)
@@ -144,6 +179,48 @@ function ActivityPanel() {
             </div>
             <div className="field-row">
               <div className="input-group">
+                <label>首页横幅文案</label>
+                <input
+                  type="text"
+                  value={form.bannerText}
+                  onChange={(e) => setForm({ ...form, bannerText: e.target.value })}
+                  placeholder="留空则显示活动说明"
+                />
+              </div>
+              <div className="input-group">
+                <label>主题色</label>
+                <input
+                  type="color"
+                  value={form.themeColor}
+                  onChange={(e) => setForm({ ...form, themeColor: e.target.value })}
+                  style={{ height: '42px', padding: '4px' }}
+                />
+              </div>
+            </div>
+            <div className="field-row">
+              <div className="input-group">
+                <label>活动类型</label>
+                <select
+                  value={form.type}
+                  onChange={(e) => setForm({ ...form, type: e.target.value })}
+                >
+                  <option value="solo">普通积分活动</option>
+                  <option value="team">多人组队寻宝</option>
+                </select>
+              </div>
+              <div className="input-group">
+                <label>参与人群</label>
+                <select
+                  value={form.audience}
+                  onChange={(e) => setForm({ ...form, audience: e.target.value })}
+                >
+                  <option value="all">所有用户</option>
+                  <option value="new">仅新用户（未解锁/未答题）</option>
+                </select>
+              </div>
+            </div>
+            <div className="field-row">
+              <div className="input-group">
                 <label>开始时间</label>
                 <input
                   type="datetime-local"
@@ -174,6 +251,98 @@ function ActivityPanel() {
                   onChange={(e) => setForm({ ...form, rewardMultiplier: e.target.value })}
                 />
               </div>
+              <div className="input-group">
+                <label>额外固定积分（0-200）</label>
+                <input
+                  type="number"
+                  min="0"
+                  max="200"
+                  value={form.bonusPoints}
+                  onChange={(e) => setForm({ ...form, bonusPoints: e.target.value })}
+                />
+              </div>
+            </div>
+            <div className="field-row">
+              <div className="input-group">
+                <label>奖励适用范围</label>
+                <select
+                  value={form.scope}
+                  onChange={(e) => setForm({ ...form, scope: e.target.value })}
+                >
+                  <option value="all">全部宝藏</option>
+                  <option value="treasures">仅指定宝藏</option>
+                </select>
+              </div>
+              <div className="input-group">
+                <label>每人最多奖励次数（0 不限）</label>
+                <input
+                  type="number"
+                  min="0"
+                  max="999"
+                  value={form.maxRewardsPerUser}
+                  onChange={(e) => setForm({ ...form, maxRewardsPerUser: e.target.value })}
+                />
+              </div>
+            </div>
+            {form.scope === 'treasures' && (
+              <div className="input-group">
+                <label>适用宝藏（可多选）</label>
+                <select
+                  multiple
+                  size={Math.min(6, Math.max(3, treasures.length))}
+                  value={form.treasureIds}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      treasureIds: Array.from(e.target.selectedOptions).map((option) => option.value)
+                    })
+                  }
+                >
+                  {treasures.map((treasure) => (
+                    <option key={treasure._id} value={treasure._id}>
+                      {treasure.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <div className="field-row">
+              <div className="input-group">
+                <label>每日签到</label>
+                <label className="switch">
+                  <input
+                    type="checkbox"
+                    checked={form.checkinEnabled}
+                    onChange={(e) => setForm({ ...form, checkinEnabled: e.target.checked })}
+                  />
+                  <span>{form.checkinEnabled ? '开启' : '关闭'}</span>
+                </label>
+              </div>
+              <div className="input-group">
+                <label>签到积分（0-100）</label>
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  value={form.checkinPoints}
+                  onChange={(e) => setForm({ ...form, checkinPoints: e.target.value })}
+                  disabled={!form.checkinEnabled}
+                />
+              </div>
+            </div>
+            <div className="field-row">
+              {form.type === 'team' && (
+                <div className="input-group">
+                  <label>队伍人数上限（0 不限）</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="20"
+                    value={form.teamSize}
+                    onChange={(e) => setForm({ ...form, teamSize: e.target.value })}
+                  />
+                </div>
+              )}
               <div className="input-group">
                 <label>状态</label>
                 <label className="switch">
@@ -222,7 +391,20 @@ function ActivityPanel() {
                     )}
                   </div>
                   <div className="admin-meta">
-                    倍率 x{activity.rewardMultiplier} · {new Date(activity.startAt).toLocaleString()} ~{' '}
+                    {activity.type === 'team' ? '组队' : '积分'} · 倍率 x{activity.rewardMultiplier}
+                    {activity.bonusPoints > 0 ? ` +${activity.bonusPoints}` : ''} ·{' '}
+                    {activity.scope === 'treasures'
+                      ? `指定 ${activity.treasureIds?.length || 0} 个宝藏`
+                      : '全部宝藏'}
+                    {activity.maxRewardsPerUser > 0
+                      ? ` · 每人限 ${activity.maxRewardsPerUser} 次`
+                      : ''}
+                    {activity.checkinEnabled ? ` · 签到 +${activity.checkinPoints}` : ''}
+                    {activity.type === 'team' && activity.teamSize > 0
+                      ? ` · 队伍上限 ${activity.teamSize}`
+                      : ''}
+                    <br />
+                    {new Date(activity.startAt).toLocaleString()} ~{' '}
                     {new Date(activity.endAt).toLocaleString()}
                     {activity.description ? ` · ${activity.description}` : ''}
                   </div>

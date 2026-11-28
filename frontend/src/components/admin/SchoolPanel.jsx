@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../../services/api'
 import { useSchool } from '../../context/SchoolContext'
 import AMapPicker from '../AMapPicker'
+import SchoolImportPanel from './SchoolImportPanel'
 import Icon from '../Icon'
 import { useToast } from '../Toast'
 
@@ -9,11 +10,10 @@ const emptyForm = {
   id: '',
   name: '',
   code: '',
+  address: '',
   lat: 39.908823,
   lng: 116.39747,
   zoom: 16,
-  amapKey: '',
-  amapSecurityCode: '',
   isActive: true
 }
 
@@ -26,11 +26,34 @@ function SchoolPanel() {
   const [form, setForm] = useState(emptyForm)
   const [showForm, setShowForm] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [adminForm, setAdminForm] = useState(null)
+  const [adminSaving, setAdminSaving] = useState(false)
+  const [mapKeyForm, setMapKeyForm] = useState({
+    amapKey: '',
+    amapSecurityCode: '',
+    webServiceKey: ''
+  })
+  const [mapKeySaving, setMapKeySaving] = useState(false)
+  const [showImport, setShowImport] = useState(false)
+  const [geocoding, setGeocoding] = useState(false)
+  const [superAdmins, setSuperAdmins] = useState([])
+  const [superForm, setSuperForm] = useState(null)
+  const [superSaving, setSuperSaving] = useState(false)
 
   const load = async () => {
     try {
-      const data = await api.schools.list({ all: true })
+      const [data, mapKey, admins] = await Promise.all([
+        api.schools.list({ all: true, withAdmins: true }),
+        api.system.getMapKey(),
+        api.admins.list()
+      ])
       setList(Array.isArray(data) ? data : [])
+      setMapKeyForm({
+        amapKey: mapKey.amapKey || '',
+        amapSecurityCode: mapKey.amapSecurityCode || '',
+        webServiceKey: mapKey.webServiceKey || ''
+      })
+      setSuperAdmins(Array.isArray(admins) ? admins : [])
     } catch (err) {
       show(err.message || '加载校区失败', 'error')
     } finally {
@@ -57,11 +80,10 @@ function SchoolPanel() {
       id: school._id,
       name: school.name || '',
       code: school.code || '',
+      address: school.address || '',
       lat: school.center?.lat ?? emptyForm.lat,
       lng: school.center?.lng ?? emptyForm.lng,
       zoom: school.zoom || 16,
-      amapKey: school.amapKey || '',
-      amapSecurityCode: school.amapSecurityCode || '',
       isActive: school.isActive !== false
     })
     setShowForm(true)
@@ -72,10 +94,9 @@ function SchoolPanel() {
     const payload = {
       name: form.name,
       code: form.code,
+      address: form.address,
       center: { lat: Number(form.lat), lng: Number(form.lng) },
       zoom: Number(form.zoom),
-      amapKey: form.amapKey,
-      amapSecurityCode: form.amapSecurityCode,
       isActive: form.isActive
     }
     setSaving(true)
@@ -104,8 +125,6 @@ function SchoolPanel() {
         name: school.name,
         center: school.center,
         zoom: school.zoom,
-        amapKey: school.amapKey,
-        amapSecurityCode: school.amapSecurityCode,
         isActive: !school.isActive
       })
       await load()
@@ -116,12 +135,225 @@ function SchoolPanel() {
     }
   }
 
+  const handleDeleteSchool = async (school) => {
+    try {
+      await api.schools.remove(school._id)
+    } catch (err) {
+      if (err.code === 'SCHOOL_NOT_EMPTY' && err.data && err.data.counts) {
+        const counts = err.data.counts
+        const ok = window.confirm(
+          `「${school.name}」下仍有 ${counts.treasures} 个宝藏、${counts.tasks} 个任务、` +
+            `${counts.activities} 个活动、${counts.users} 个用户。\n\n` +
+            '删除会同时清理这些内容和活动记录，用户会迁移到其他校区，且不可恢复。确定删除？'
+        )
+        if (!ok) return
+        try {
+          await api.schools.remove(school._id, true)
+        } catch (forceErr) {
+          show(forceErr.message || '删除校区失败', 'error')
+          return
+        }
+      } else {
+        show(err.message || '删除校区失败', 'error')
+        return
+      }
+    }
+    show('校区已删除', 'success')
+    await load()
+    await refresh()
+  }
+
+  const handleSaveMapKey = async () => {
+    setMapKeySaving(true)
+    try {
+      await api.system.saveMapKey(mapKeyForm)
+      show('平台默认地图 Key 已保存', 'success')
+      await load()
+      await refresh()
+    } catch (err) {
+      show(err.message || '保存地图 Key 失败', 'error')
+    } finally {
+      setMapKeySaving(false)
+    }
+  }
+
+  const startSuperCreate = () => {
+    setSuperForm({ id: '', username: '', nickname: '', password: '' })
+  }
+
+  const startSuperEdit = (admin) => {
+    setSuperForm({
+      id: admin._id,
+      username: admin.username,
+      nickname: admin.nickname,
+      password: ''
+    })
+  }
+
+  const handleSuperSubmit = async (e) => {
+    e.preventDefault()
+    if (!superForm) return
+    setSuperSaving(true)
+    try {
+      if (superForm.id) {
+        await api.admins.update(superForm.id, {
+          username: superForm.username,
+          nickname: superForm.nickname,
+          password: superForm.password
+        })
+        show('超级管理员已更新', 'success')
+      } else {
+        await api.admins.create({
+          username: superForm.username,
+          nickname: superForm.nickname,
+          password: superForm.password
+        })
+        show('超级管理员已创建', 'success')
+      }
+      setSuperForm(null)
+      await load()
+    } catch (err) {
+      show(err.message || '保存超级管理员失败', 'error')
+    } finally {
+      setSuperSaving(false)
+    }
+  }
+
+  const handleSuperDelete = async (admin) => {
+    if (!window.confirm(`确定删除超级管理员「${admin.username}」？`)) return
+    try {
+      await api.admins.remove(admin._id)
+      show('超级管理员已删除', 'success')
+      await load()
+    } catch (err) {
+      show(err.message || '删除失败', 'error')
+    }
+  }
+
+
+  const startAdmin = (school) => {
+    setAdminForm({
+      schoolId: school._id,
+      schoolName: school.name,
+      isNew: !school.admin,
+      username: school.admin?.username || '',
+      nickname: school.admin?.nickname || '',
+      password: ''
+    })
+  }
+
+  const handleAdminSubmit = async (e) => {
+    e.preventDefault()
+    if (!adminForm) return
+    setAdminSaving(true)
+    try {
+      const result = await api.schools.setAdmin(adminForm.schoolId, {
+        username: adminForm.username,
+        nickname: adminForm.nickname,
+        password: adminForm.password
+      })
+      show(result.created ? '校区管理员已创建' : '校区管理员已更新', 'success')
+      setAdminForm(null)
+      await load()
+    } catch (err) {
+      show(err.message || '保存管理员失败', 'error')
+    } finally {
+      setAdminSaving(false)
+    }
+  }
+
+  const handleGeocode = async () => {
+    const address = String(form.address || '').trim()
+    if (!address) {
+      show('请先填写学校地址', 'error')
+      return
+    }
+    setGeocoding(true)
+    try {
+      const geo = await api.system.geocode(address)
+      setForm((prev) => ({
+        ...prev,
+        lat: geo.lat,
+        lng: geo.lng,
+        address: geo.address || prev.address
+      }))
+      show('已根据地址定位，可在地图上微调', 'success')
+    } catch (err) {
+      show(err.message || '地址解析失败', 'error')
+    } finally {
+      setGeocoding(false)
+    }
+  }
+
+  const effectiveMapKey = mapKeyForm.amapKey
+  const effectiveSecurityCode = mapKeyForm.amapSecurityCode
+
   return (
     <>
       <div className="admin-head">
         <h3 style={{ fontSize: '16px' }}>校区管理</h3>
-        <button className="btn btn-primary btn-sm" onClick={startCreate}>
-          <Icon name="plus" size={16} /> 新增校区
+        <div style={{ display: 'flex', gap: '8px' }}>
+          <button
+            className="btn btn-secondary btn-sm"
+            onClick={() => setShowImport((value) => !value)}
+          >
+            <Icon name="upload" size={16} /> 批量导入
+          </button>
+          <button className="btn btn-primary btn-sm" onClick={startCreate}>
+            <Icon name="plus" size={16} /> 新增校区
+          </button>
+        </div>
+      </div>
+
+      {showImport && (
+        <SchoolImportPanel
+          onImported={async () => {
+            await load()
+            await refresh()
+          }}
+        />
+      )}
+
+      <div className="card">
+        <h3 className="card-title">平台统一高德地图 Key</h3>
+        <p className="upload-hint mb-16">
+          前端地图与后端地理编码各用一个平台 Key，所有学校共用，学校无需单独申请；配置一次即可。
+        </p>
+        <div className="field-row">
+          <div className="input-group">
+            <label>前端 JS Key（Web端 JS API）</label>
+            <input
+              type="text"
+              value={mapKeyForm.amapKey}
+              onChange={(e) => setMapKeyForm({ ...mapKeyForm, amapKey: e.target.value })}
+              placeholder="留空表示未配置"
+            />
+          </div>
+          <div className="input-group">
+            <label>安全密钥 securityJsCode</label>
+            <input
+              type="text"
+              value={mapKeyForm.amapSecurityCode}
+              onChange={(e) =>
+                setMapKeyForm({ ...mapKeyForm, amapSecurityCode: e.target.value })
+              }
+              placeholder="留空表示未配置"
+            />
+          </div>
+        </div>
+        <div className="input-group">
+          <label>Web 服务 Key（仅后端地理编码使用）</label>
+          <input
+            type="text"
+            value={mapKeyForm.webServiceKey}
+            onChange={(e) =>
+              setMapKeyForm({ ...mapKeyForm, webServiceKey: e.target.value })
+            }
+            placeholder="高德控制台选择「Web服务」平台，留空则无法按地址自动定位"
+          />
+        </div>
+        <button className="btn btn-primary btn-sm" onClick={handleSaveMapKey} disabled={mapKeySaving}>
+          {mapKeySaving ? '保存中…' : '保存平台 Key'}
         </button>
       </div>
 
@@ -150,6 +382,29 @@ function SchoolPanel() {
                   required
                 />
               </div>
+            </div>
+
+            <div className="input-group">
+              <label>学校地址</label>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <input
+                  type="text"
+                  value={form.address}
+                  onChange={(e) => setForm({ ...form, address: e.target.value })}
+                  placeholder="如 江西省南昌市某某路 1 号"
+                />
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={handleGeocode}
+                  disabled={geocoding}
+                >
+                  {geocoding ? '定位中…' : '按地址定位'}
+                </button>
+              </div>
+              <span className="upload-hint">
+                有地址即可自动定位；也可以直接在地图上点选或手填经纬度。
+              </span>
             </div>
 
             <div className="field-row">
@@ -186,12 +441,12 @@ function SchoolPanel() {
               />
             </div>
 
-            {form.amapKey && (
+            {effectiveMapKey && (
               <div className="input-group">
                 <label>地图选点（点击设置校园中心）</label>
                 <AMapPicker
-                  amapKey={form.amapKey}
-                  securityCode={form.amapSecurityCode}
+                  amapKey={effectiveMapKey}
+                  securityCode={effectiveSecurityCode}
                   center={{ lat: Number(form.lat), lng: Number(form.lng) }}
                   zoom={Number(form.zoom) || 16}
                   value={{ lat: Number(form.lat), lng: Number(form.lng) }}
@@ -200,25 +455,6 @@ function SchoolPanel() {
                 />
               </div>
             )}
-
-            <div className="input-group">
-              <label>高德 Web 端 Key</label>
-              <input
-                type="text"
-                value={form.amapKey}
-                onChange={(e) => setForm({ ...form, amapKey: e.target.value })}
-                placeholder="填写后此处会显示地图选点"
-              />
-            </div>
-
-            <div className="input-group">
-              <label>安全密钥 securityJsCode</label>
-              <input
-                type="text"
-                value={form.amapSecurityCode}
-                onChange={(e) => setForm({ ...form, amapSecurityCode: e.target.value })}
-              />
-            </div>
 
             <div className="input-group">
               <label className="switch">
@@ -243,6 +479,58 @@ function SchoolPanel() {
         </div>
       )}
 
+      {adminForm && (
+        <div className="card">
+          <h3 className="card-title">校区管理员 · {adminForm.schoolName}</h3>
+          <p className="upload-hint mb-16">
+            每个校区一个管理员账号，登录后只能管理本校区；修改时密码留空表示不修改。
+          </p>
+          <form onSubmit={handleAdminSubmit}>
+            <div className="field-row">
+              <div className="input-group">
+                <label>管理员用户名 *</label>
+                <input
+                  type="text"
+                  value={adminForm.username}
+                  onChange={(e) => setAdminForm({ ...adminForm, username: e.target.value })}
+                  placeholder="如 xx-campus-admin"
+                  required
+                />
+              </div>
+              <div className="input-group">
+                <label>管理员昵称 *</label>
+                <input
+                  type="text"
+                  value={adminForm.nickname}
+                  onChange={(e) => setAdminForm({ ...adminForm, nickname: e.target.value })}
+                  placeholder="如 东校区管理员"
+                  required
+                />
+              </div>
+            </div>
+            <div className="input-group">
+              <label>{adminForm.isNew ? '初始密码 *' : '重置密码（留空则不修改）'}</label>
+              <input
+                type="password"
+                value={adminForm.password}
+                onChange={(e) => setAdminForm({ ...adminForm, password: e.target.value })}
+                placeholder="至少 6 位"
+                autoComplete="new-password"
+                required={adminForm.isNew}
+              />
+            </div>
+            <div className="grid-2">
+              <button type="button" className="btn btn-secondary" onClick={() => setAdminForm(null)}>
+                取消
+              </button>
+              <button type="submit" className="btn btn-success" disabled={adminSaving}>
+                {adminSaving ? '保存中…' : '保存管理员'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {loading ? (
         <div className="card muted">加载中…</div>
       ) : (
@@ -255,12 +543,29 @@ function SchoolPanel() {
                   {!school.isActive && <span className="badge badge-muted" style={{ marginLeft: 8 }}>已停用</span>}
                 </div>
                 <div className="admin-meta">
-                  编码 {school.code} · 中心 {school.center?.lat?.toFixed(4)}, {school.center?.lng?.toFixed(4)} · 缩放 {school.zoom}
+                  编码 {school.code} · 中心 {school.center?.lat?.toFixed(4)},{' '}
+                  {school.center?.lng?.toFixed(4)} · 缩放 {school.zoom}
+                  {school.address ? (
+                    <>
+                      <br />
+                      地址：{school.address}
+                    </>
+                  ) : null}
                   <br />
-                  高德 Key：{school.amapKey ? '已配置' : '未配置'}
+                  高德 Key：
+                  {school.hasPlatformKey
+                    ? '平台统一 Key'
+                    : school.hasOwnAmapKey
+                      ? '历史校区 Key'
+                      : '未配置'}{' '}
+                  · 管理员：
+                  {school.admin ? `${school.admin.username}（${school.admin.nickname}）` : '未设置'}
                 </div>
               </div>
               <div className="admin-item-actions">
+                <button className="btn btn-secondary btn-sm" onClick={() => startAdmin(school)}>
+                  管理员
+                </button>
                 <button className="btn btn-secondary btn-sm" onClick={() => startEdit(school)}>
                   编辑
                 </button>
@@ -270,11 +575,105 @@ function SchoolPanel() {
                 >
                   {school.isActive ? '停用' : '启用'}
                 </button>
+                <button
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => handleDeleteSchool(school)}
+                >
+                  删除
+                </button>
               </div>
             </div>
           </div>
         ))
       )}
+
+      <div className="card" style={{ marginTop: '16px' }}>
+        <div className="admin-head" style={{ marginBottom: '12px' }}>
+          <h3 className="card-title" style={{ margin: 0 }}>
+            超级管理员
+          </h3>
+          <button className="btn btn-primary btn-sm" onClick={startSuperCreate}>
+            <Icon name="plus" size={16} /> 新增
+          </button>
+        </div>
+        <p className="upload-hint mb-16">
+          超级管理员可跨校区管理、创建校区、分配校区管理员。至少保留一个，且不能删除当前登录账号。
+        </p>
+
+        {superForm && (
+          <form onSubmit={handleSuperSubmit} style={{ marginBottom: '16px' }}>
+            <div className="field-row">
+              <div className="input-group">
+                <label>用户名 *</label>
+                <input
+                  type="text"
+                  value={superForm.username}
+                  onChange={(e) => setSuperForm({ ...superForm, username: e.target.value })}
+                  placeholder="3-32 位"
+                  required
+                />
+              </div>
+              <div className="input-group">
+                <label>昵称 *</label>
+                <input
+                  type="text"
+                  value={superForm.nickname}
+                  onChange={(e) => setSuperForm({ ...superForm, nickname: e.target.value })}
+                  required
+                />
+              </div>
+            </div>
+            <div className="input-group">
+              <label>{superForm.id ? '重置密码（留空不修改）' : '初始密码 *'}</label>
+              <input
+                type="password"
+                value={superForm.password}
+                onChange={(e) => setSuperForm({ ...superForm, password: e.target.value })}
+                placeholder="至少 6 位"
+                autoComplete="new-password"
+                required={!superForm.id}
+              />
+            </div>
+            <div className="grid-2">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setSuperForm(null)}
+              >
+                取消
+              </button>
+              <button type="submit" className="btn btn-success" disabled={superSaving}>
+                {superSaving ? '保存中…' : '保存'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {superAdmins.map((admin) => (
+          <div key={admin._id} className="admin-item">
+            <div className="admin-item-main">
+              <div className="admin-item-title">
+                {admin.nickname}
+                <span className="muted"> @{admin.username}</span>
+              </div>
+            </div>
+            <div className="admin-item-actions">
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={() => startSuperEdit(admin)}
+              >
+                编辑
+              </button>
+              <button
+                className="btn btn-ghost btn-sm"
+                onClick={() => handleSuperDelete(admin)}
+              >
+                删除
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
     </>
   )
 }

@@ -1,4 +1,5 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
+import { io } from 'socket.io-client'
 import { api } from '../services/api'
 import { useSchool } from '../context/SchoolContext'
 import { distanceMeters, formatDistance } from '../services/geo'
@@ -9,21 +10,39 @@ import ProgressRing from '../components/ProgressRing'
 import AIGuide from '../components/AIGuide'
 import Skeleton from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
+import { useToast } from '../components/Toast'
 
-function Map() {
+function Map({ user }) {
+  const { show } = useToast()
   const { currentSchool } = useSchool()
   const [treasures, setTreasures] = useState([])
   const [unlockedTreasures, setUnlockedTreasures] = useState([])
   const [coords, setCoords] = useState(null)
+  const [locating, setLocating] = useState(false)
+  const [locateError, setLocateError] = useState('')
+  const [locateTick, setLocateTick] = useState(0)
   const [loading, setLoading] = useState(true)
   const [guideTreasure, setGuideTreasure] = useState(null)
+  const [teamActivity, setTeamActivity] = useState(null)
+  const [team, setTeam] = useState(null)
+  const [teammates, setTeammates] = useState([])
+  const [teamName, setTeamName] = useState('')
+  const [joinCode, setJoinCode] = useState('')
+  const [teamBusy, setTeamBusy] = useState(false)
+  const socketRef = useRef(null)
+  const lastLocationRef = useRef(0)
   const schoolKey = currentSchool ? currentSchool._id : ''
 
   useEffect(() => {
     let watchId = null
     if (navigator.geolocation) {
       watchId = navigator.geolocation.watchPosition(
-        (pos) => setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+        (pos) =>
+          setCoords({
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            accuracy: pos.coords.accuracy
+          }),
         () => {},
         { enableHighAccuracy: true, maximumAge: 15000, timeout: 8000 }
       )
@@ -35,8 +54,27 @@ function Map() {
 
   useEffect(() => {
     loadData()
+    loadTeam()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [schoolKey])
+
+  const loadTeam = async () => {
+    try {
+      const list = await api.activities.active()
+      const activity = (Array.isArray(list) ? list : []).find((item) => item.type === 'team')
+      setTeamActivity(activity || null)
+      if (activity) {
+        const data = await api.teams.current(activity._id)
+        setTeam(data.team || null)
+      } else {
+        setTeam(null)
+        setTeammates([])
+      }
+    } catch (err) {
+      setTeamActivity(null)
+      setTeam(null)
+    }
+  }
 
   const loadData = async () => {
     try {
@@ -55,6 +93,133 @@ function Map() {
     () => (coords ? wgs84ToGcj02(coords.lat, coords.lng) : null),
     [coords]
   )
+
+  // 主动定位：拿一次高精度位置并让地图居中到当前位置
+  const locateMe = () => {
+    if (!navigator.geolocation) {
+      setLocateError('当前浏览器不支持定位')
+      return
+    }
+    setLocating(true)
+    setLocateError('')
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setCoords({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracy: pos.coords.accuracy
+        })
+        setLocateTick((tick) => tick + 1)
+        setLocating(false)
+      },
+      (err) => {
+        setLocating(false)
+        setLocateError(
+          err && err.code === 1
+            ? '定位权限被拒绝，请在浏览器地址栏允许本站获取位置'
+            : '定位失败，请确认系统定位已开启后重试'
+        )
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    )
+  }
+
+  const handleCreateTeam = async () => {
+    if (!teamActivity) return
+    setTeamBusy(true)
+    try {
+      const data = await api.teams.create({
+        activityId: teamActivity._id,
+        name: teamName.trim()
+      })
+      setTeam(data.team)
+      setTeamName('')
+      show('队伍创建成功，把队伍码发给同学吧', 'success')
+    } catch (err) {
+      show(err.message || '创建队伍失败', 'error')
+    } finally {
+      setTeamBusy(false)
+    }
+  }
+
+  const handleJoinTeam = async () => {
+    if (!joinCode.trim()) {
+      show('请输入队伍码', 'error')
+      return
+    }
+    setTeamBusy(true)
+    try {
+      const data = await api.teams.join(joinCode.trim().toUpperCase())
+      setTeam(data.team)
+      setJoinCode('')
+      show('已加入队伍', 'success')
+    } catch (err) {
+      show(err.message || '加入队伍失败', 'error')
+    } finally {
+      setTeamBusy(false)
+    }
+  }
+
+  const handleLeaveTeam = async () => {
+    if (!team) return
+    setTeamBusy(true)
+    try {
+      await api.teams.leave(team._id)
+      setTeam(null)
+      setTeammates([])
+      show('已退出队伍', 'success')
+    } catch (err) {
+      show(err.message || '退出队伍失败', 'error')
+    } finally {
+      setTeamBusy(false)
+    }
+  }
+
+  // 加入队伍后建立实时连接，接收队员位置
+  useEffect(() => {
+    if (!team || !team._id) {
+      setTeammates([])
+      return undefined
+    }
+    const socket = io()
+    socketRef.current = socket
+    const token = localStorage.getItem('token')
+
+    const upsert = (entry) =>
+      setTeammates((prev) => [
+        ...prev.filter((member) => String(member.userId) !== String(entry.userId)),
+        entry
+      ])
+
+    socket.on('team:members', (payload) => setTeammates(payload?.members || []))
+    socket.on('team:location', upsert)
+    socket.on('team:left', ({ userId }) =>
+      setTeammates((prev) => prev.filter((member) => String(member.userId) !== String(userId)))
+    )
+    socket.emit('team:join', { token, teamId: team._id })
+
+    return () => {
+      socket.disconnect()
+      socketRef.current = null
+    }
+  }, [team?._id])
+
+  // 节流上报自己的位置，供同队成员在地图上看到
+  useEffect(() => {
+    const socket = socketRef.current
+    if (!socket || !coordsGcj) return
+    const now = Date.now()
+    if (now - lastLocationRef.current < 4000) return
+    lastLocationRef.current = now
+    socket.emit('team:location', {
+      lat: coordsGcj.lat,
+      lng: coordsGcj.lng,
+      accuracy: coords ? coords.accuracy : null
+    })
+  }, [coordsGcj, coords?.accuracy])
+
+  const selfId = String(user?._id || user?.id || '')
+  const otherTeammates = teammates.filter((member) => String(member.userId) !== selfId)
 
   const isUnlocked = (treasureId) =>
     unlockedTreasures.some((id) => id.toString() === treasureId.toString())
@@ -75,9 +240,20 @@ function Map() {
         <div className="card">
           <div className="row between mb-8" style={{ alignItems: 'center' }}>
             <strong style={{ fontSize: '15px' }}>{currentSchool.name || '我的校园'}</strong>
-            <span className="muted" style={{ fontSize: '12px' }}>
-              高德地图
-            </span>
+            <div className="row" style={{ gap: '8px', alignItems: 'center' }}>
+              <span className="muted" style={{ fontSize: '12px' }}>
+                高德地图
+              </span>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={locateMe}
+                disabled={locating}
+              >
+                <Icon name="location" size={13} />
+                {locating ? '定位中…' : '定位'}
+              </button>
+            </div>
           </div>
           <CampusMap
             amapKey={currentSchool.amapKey}
@@ -87,9 +263,16 @@ function Map() {
             treasures={treasures}
             unlockedIds={unlockedTreasures}
             userCoords={coordsGcj}
+            focusSignal={locateTick}
+            teammates={otherTeammates}
             onSelectTreasure={setGuideTreasure}
             height={320}
           />
+          {locateError && (
+            <p style={{ fontSize: '12px', color: 'var(--danger)', marginTop: '8px' }}>
+              {locateError}
+            </p>
+          )}
         </div>
       ) : (
         <div className="card campus-map-empty">
@@ -100,6 +283,98 @@ function Map() {
               管理员可在后台「校区管理」中填写高德地图 Key 与校园中心，保存后即可显示真实底图。
             </p>
           </div>
+        </div>
+      )}
+
+      {teamActivity && (
+        <div className="card team-card">
+          <div className="row between" style={{ alignItems: 'center' }}>
+            <strong style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <Icon name="location" size={15} />
+              {teamActivity.name}
+            </strong>
+            <span className="badge badge-primary">组队寻宝</span>
+          </div>
+          {teamActivity.bannerText && (
+            <p className="muted team-hint">{teamActivity.bannerText}</p>
+          )}
+
+          {!team ? (
+            <>
+              <div className="team-join-row">
+                <input
+                  type="text"
+                  value={teamName}
+                  onChange={(e) => setTeamName(e.target.value)}
+                  placeholder="队伍名称（可选）"
+                  maxLength={30}
+                />
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={teamBusy}
+                  onClick={handleCreateTeam}
+                >
+                  创建队伍
+                </button>
+              </div>
+              <div className="team-join-row">
+                <input
+                  type="text"
+                  value={joinCode}
+                  onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                  placeholder="输入队伍码加入"
+                  maxLength={6}
+                />
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={teamBusy}
+                  onClick={handleJoinTeam}
+                >
+                  加入队伍
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="team-code-row">
+                <span className="muted">队伍码</span>
+                <strong className="team-code">{team.code}</strong>
+                <span className="muted">
+                  {team.members.length} 人
+                  {team.maxMembers > 0 ? ` / ${team.maxMembers}` : ''}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  disabled={teamBusy}
+                  onClick={handleLeaveTeam}
+                >
+                  退出
+                </button>
+              </div>
+              <div className="team-members">
+                {team.members.map((member) => {
+                  const located = teammates.some(
+                    (item) => String(item.userId) === String(member.id)
+                  )
+                  return (
+                    <span
+                      key={member.id}
+                      className={`team-member ${located ? 'located' : ''}`}
+                    >
+                      {member.nickname}
+                      {located ? ' · 已共享位置' : ''}
+                    </span>
+                  )
+                })}
+              </div>
+              <p className="muted team-hint">
+                地图会实时显示队友位置；需要允许定位并保持页面打开。
+              </p>
+            </>
+          )}
         </div>
       )}
 
@@ -118,7 +393,9 @@ function Map() {
           </div>
           <div className="home-stat-row">
             <span className="muted">定位</span>
-            <span className="badge badge-success">{coords ? '已开启' : '未开启'}</span>
+            <span className={`badge ${coords ? 'badge-success' : 'badge-warn'}`}>
+              {locating ? '定位中…' : coords ? '已开启' : '未开启'}
+            </span>
           </div>
         </div>
       </div>

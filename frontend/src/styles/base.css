@@ -16,10 +16,7 @@ body {
   font-family: var(--font);
   color: var(--text);
   background-color: var(--bg);
-  background-image:
-    radial-gradient(1200px 800px at 8% -10%, rgba(124, 92, 255, 0.22), transparent 60%),
-    radial-gradient(900px 700px at 110% 8%, rgba(34, 211, 238, 0.14), transparent 55%),
-    radial-gradient(800px 600px at 50% 120%, rgba(91, 140, 255, 0.12), transparent 60%);
+  background-image: radial-gradient(1100px 620px at 50% -12%, rgba(201, 168, 106, 0.06), transparent 62%);
   background-attachment: fixed;
   min-height: 100vh;
   overflow-x: hidden;
@@ -65,7 +62,7 @@ h5 {
 }
 
 ::selection {
-  background: rgba(124, 92, 255, 0.4);
+  background: rgba(201, 168, 106, 0.32);
 }
 
 ::-webkit-scrollbar {
@@ -73,7 +70,7 @@ h5 {
   height: 8px;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(236, 228, 210, 0.14);
   border-radius: 999px;
 }
 ::-webkit-scrollbar-track {
@@ -93,8 +90,8 @@ h5 {
 }
 
 .page {
-  padding: 24px 20px 32px;
-  animation: pageIn 0.45s var(--ease) both;
+  padding: 22px 18px 32px;
+  animation: pageIn 0.35s var(--ease) both;
 }
 
 @keyframes pageIn {
@@ -127,10 +124,10 @@ h5 {
 @keyframes pulseGlow {
   0%,
   100% {
-    box-shadow: 0 0 0 0 rgba(124, 92, 255, 0.45);
+    box-shadow: 0 0 0 0 rgba(201, 168, 106, 0.4);
   }
   50% {
-    box-shadow: 0 0 0 14px rgba(124, 92, 255, 0);
+    box-shadow: 0 0 0 12px rgba(201, 168, 106, 0);
   }
 }
 

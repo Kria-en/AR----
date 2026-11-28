@@ -13,6 +13,8 @@ function CampusMap({
   treasures = [],
   unlockedIds = [],
   userCoords = null,
+  focusSignal = 0,
+  teammates = [],
   onSelectTreasure,
   height = 320
 }) {
@@ -20,6 +22,8 @@ function CampusMap({
   const mapRef = useRef(null)
   const markersRef = useRef([])
   const onSelectRef = useRef(onSelectTreasure)
+  const autoCenteredRef = useRef(false)
+  const lastFocusRef = useRef(0)
   const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
 
@@ -49,6 +53,8 @@ function CampusMap({
           // 控件加载失败不影响地图主体
         }
         mapRef.current = map
+        autoCenteredRef.current = false
+        lastFocusRef.current = 0
         setReady(true)
       })
       .catch(() => {
@@ -117,11 +123,49 @@ function CampusMap({
       markersRef.current.push(marker)
     }
 
+    // 同队队员位置
+    teammates.forEach((mate) => {
+      if (typeof mate.lat !== 'number' || typeof mate.lng !== 'number') return
+      const dot = document.createElement('div')
+      dot.className = 'campus-mate-dot'
+      const label = document.createElement('em')
+      label.textContent = mate.nickname || '队友'
+      dot.append(label)
+      const marker = new AMap.Marker({
+        position: [mate.lng, mate.lat],
+        content: dot,
+        offset: new AMap.Pixel(-10, -10),
+        zIndex: 125,
+        title: mate.nickname || '队友'
+      })
+      marker.setMap(map)
+      markersRef.current.push(marker)
+    })
+
     return () => {
       markersRef.current.forEach((marker) => marker.setMap(null))
       markersRef.current = []
     }
-  }, [ready, treasures, unlockedIds, userCoords])
+  }, [ready, treasures, unlockedIds, userCoords, teammates])
+
+  // 首次获得定位时自动居中；点击“定位”按钮时通过 focusSignal 再次居中
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !ready || !userCoords) return
+    if (typeof userCoords.lat !== 'number' || typeof userCoords.lng !== 'number') return
+    const target = [userCoords.lng, userCoords.lat]
+    const triggered = focusSignal > 0 && focusSignal !== lastFocusRef.current
+    if (triggered) {
+      lastFocusRef.current = focusSignal
+      map.setZoomAndCenter(17, target)
+      autoCenteredRef.current = true
+      return
+    }
+    if (!autoCenteredRef.current) {
+      autoCenteredRef.current = true
+      map.setZoomAndCenter(17, target)
+    }
+  }, [ready, userCoords, focusSignal])
 
   return (
     <div className="campus-map" style={{ height }}>

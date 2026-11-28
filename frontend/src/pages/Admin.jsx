@@ -12,6 +12,7 @@ import StatsPanel from '../components/admin/StatsPanel'
 import ImportPanel from '../components/admin/ImportPanel'
 import ActivityPanel from '../components/admin/ActivityPanel'
 import { useSchool } from '../context/SchoolContext'
+import { isSuperAdmin } from '../services/roles'
 import { useToast } from '../components/Toast'
 
 const emptyTreasure = {
@@ -77,9 +78,10 @@ async function compressImage(file, max = 640, quality = 0.82) {
   return canvas.toDataURL('image/jpeg', quality)
 }
 
-function Admin() {
+function Admin({ user }) {
   const { show } = useToast()
   const { currentSchool, schools, setSchool } = useSchool()
+  const superAdmin = isSuperAdmin(user)
   const schoolKey = currentSchool ? currentSchool._id : ''
   const [treasures, setTreasures] = useState([])
   const [tasks, setTasks] = useState([])
@@ -369,14 +371,18 @@ function Admin() {
 
       {schools.length > 0 && (
         <div className="admin-school-switch">
-          <span className="muted">当前管理校区</span>
-          <select value={schoolKey} onChange={(e) => setSchool(e.target.value)}>
-            {schools.map((school) => (
-              <option key={school._id} value={school._id}>
-                {school.name}
-              </option>
-            ))}
-          </select>
+          <span className="muted">{superAdmin ? '当前管理校区' : '管理校区'}</span>
+          {superAdmin ? (
+            <select value={schoolKey} onChange={(e) => setSchool(e.target.value)}>
+              {schools.map((school) => (
+                <option key={school._id} value={school._id}>
+                  {school.name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <strong>{currentSchool ? currentSchool.name : '未分配校区'}</strong>
+          )}
         </div>
       )}
 
@@ -391,14 +397,16 @@ function Admin() {
           识别测试
         </button>
         <button className={`tab ${activeTab === 'ai' ? 'active' : ''}`} onClick={() => setActiveTab('ai')}>
-          AI 工坊
+          AI 出题
         </button>
         <button className={`tab ${activeTab === 'stats' ? 'active' : ''}`} onClick={() => setActiveTab('stats')}>
           数据看板
         </button>
-        <button className={`tab ${activeTab === 'schools' ? 'active' : ''}`} onClick={() => setActiveTab('schools')}>
-          校区管理
-        </button>
+        {superAdmin && (
+          <button className={`tab ${activeTab === 'schools' ? 'active' : ''}`} onClick={() => setActiveTab('schools')}>
+            校区管理
+          </button>
+        )}
         <button className={`tab ${activeTab === 'import' ? 'active' : ''}`} onClick={() => setActiveTab('import')}>
           内容导入
         </button>
@@ -882,11 +890,11 @@ function Admin() {
         </>
       )}
 
-      {activeTab === 'stats' && <StatsPanel />}
+      {activeTab === 'stats' && <StatsPanel isSuperAdmin={superAdmin} />}
 
-      {activeTab === 'schools' && <SchoolPanel />}
+      {superAdmin && activeTab === 'schools' && <SchoolPanel />}
 
-      {activeTab === 'import' && <ImportPanel />}
+      {activeTab === 'import' && <ImportPanel isSuperAdmin={superAdmin} />}
 
       {activeTab === 'activity' && <ActivityPanel />}
 

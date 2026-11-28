@@ -17,7 +17,7 @@
 | 能力 | 说明 |
 |------|------|
 | 视觉地标识别 | 浏览器本地跑 MobileNet 提取特征，余弦相似度检索；不依赖云端、不上传照片 |
-| AI 内容工坊 | 管理员选一处地标，一键生成「角色人格 + 冷知识 + 故事碎片 + 3 道题」，可编辑后入库 |
+| AI 出题助手 | 管理员选一处地标，一键生成「故事碎片 + 3 道题（选择/填空/发现）」，可编辑后入库 |
 | AI 语义判题 | 填空/发现题由 LLM 判断语义等价（同义改写、错别字、中文数字都算对），置信度不足自动回退规则判题 |
 | AI 寻宝向导 | 每处地标一个角色，按人格与玩家进度对话、给渐进提示，支持浏览器语音朗读 |
 | 3D 开箱 | three.js 加载 GLB 宝箱，开盖动画 + 光柱 + 粒子；加载失败回退程序化水晶 |
@@ -98,7 +98,7 @@ node scripts/initDb.js          # 重置为 5 个示例宝藏 + 3 道示例题
 ├── frontend/
 │   ├── src/
 │   │   ├── components/AIGuide.jsx   # AI 向导抽屉（Portal + 打字机 + TTS）
-│   │   ├── components/AdminAIPanel.jsx # AI 内容工坊
+│   │   ├── components/AdminAIPanel.jsx # AI 出题助手
 │   │   ├── components/CampusMap.jsx # 高德真实校园地图
 │   │   ├── components/AMapPicker.jsx # 后台地图选点
 │   │   ├── components/admin/         # 校区/看板/导入/活动面板
@@ -143,8 +143,8 @@ AI_TIMEOUT_MS=20000
 | 火山方舟（豆包） | `https://ark.cn-beijing.volces.com/api/v3` | 控制台的接入点 ID |
 | 通义千问 | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `qwen-plus` |
 
-未配置 Key 时自动进入 mock 模式：生成、判题、对话全部使用本地预置内容，
-后台「AI 工坊」会显示「模拟模式」徽章。
+未配置 Key 时自动进入本地模板模式：生成使用本地模板，判题与对话使用预置内容，
+后台「AI 出题」会显示「本地模板」徽章。
 
 ## 五、接口
 
@@ -154,7 +154,7 @@ AI_TIMEOUT_MS=20000
 |------|------|------|------|
 | `/api/ai/status` | GET | 登录 | 返回 `{configured, mock, model, vision}` |
 | `/api/ai/generate` | POST | 管理员 | 入参 `{treasureId}`，返回可编辑草稿 |
-| `/api/ai/apply` | POST | 管理员 | 入参 `{treasureId, draft}`，写入人格/故事并替换 AI 题目 |
+| `/api/ai/apply` | POST | 管理员 | 入参 `{treasureId, draft}`，写入故事碎片并替换 AI 题目 |
 | `/api/ai/guide` | POST | 登录 | 入参 `{treasureId, question, history}`，返回角色回复 |
 | `/api/ai/identify` | POST | 登录 | 入参 `{image, candidates}`，需配置视觉模型，否则 501 |
 
@@ -193,10 +193,21 @@ AI_TIMEOUT_MS=20000
 ### 真实校园地图（高德）
 
 - 使用高德 JS API 2.0，运行时动态注入脚本，不新增 npm 依赖；
-- Key 与安全密钥由管理员在后台「校区管理」中保存到后端，地图页通过校区接口读取；
-- 申请 Web 端 JS API Key 时，需把 `localhost` 与部署域名加入域名白名单；缺少安全密钥会报 `INVALID_USER_SCODE`；
+- 采用**平台统一 Key**：前端 JS Key（Web端 JS API）与后端 Web 服务 Key 各一个，在后台「校区管理」配置一次，全部学校共用，学校管理员无需申请；
+- 申请 JS Key 时，需把 `localhost` 与部署域名加入域名白名单；缺少安全密钥会报 `INVALID_USER_SCODE`；
+- 地址转坐标由后端使用 Web 服务 Key 调用高德 REST 完成，Key 不下发前端；
 - 系统内坐标统一为 **GCJ-02（高德坐标系）**；浏览器 GPS 为 WGS-84，前端经 `services/coord.js` 转换后再展示、比较与上报；
 - 未配置 Key 时地图页保留宝藏列表与定位，仅显示配置提示，不白屏。
+
+### 批量接入学校
+
+在「后台管理 → 校区管理 → 批量导入」上传 CSV，可一次创建学校、定位与管理员：
+
+- 列：`name,code,address,lat,lng,zoom,adminUsername,adminNickname,adminPassword`；
+- `name`、`code` 必填；`address` 与 `lat/lng` 至少填一组；
+- 有地址但没有坐标时，后端自动地理编码；地理编码失败的行会在结果中标记，不影响其他行；
+- 管理员账号可留空，系统按学校编码自动生成；初始密码只在导入结果中展示一次，请及时复制或导出；
+- 单次最多 200 所学校，按行独立成功/失败，导入完成会刷新校区列表。
 
 ### 多校区与迁移
 
@@ -309,7 +320,7 @@ npm test                       # 坐标转换/距离计算单元测试
 
 ### v3.0.0 · AI 原生叙事
 
-- 新增 AI 内容工坊（生成/预览/编辑/入库）
+- 新增 AI 出题助手（生成故事与题目、预览、编辑、入库）
 - 新增 AI 语义判题与反馈、解析
 - 新增地标 AI 角色与向导对话（打字机、TTS）
 - 新增统一鉴权与管理员权限校验（修复任意登录用户可改数据的漏洞）

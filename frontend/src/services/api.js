@@ -81,18 +81,51 @@ export const api = {
     delete: (id) => request(`/tasks/${id}`, { method: 'DELETE' })
   },
   schools: {
-    list: (params) => request(`/schools${params && params.all ? '?all=1' : ''}`),
+    list: (params = {}) => {
+      const query = []
+      if (params.all) query.push('all=1')
+      if (params.withAdmins) query.push('withAdmins=1')
+      return request(`/schools${query.length ? `?${query.join('&')}` : ''}`)
+    },
     get: (id) => request(`/schools/${id}`),
     create: (data) => request('/schools', { method: 'POST', body: JSON.stringify(data) }),
+    import: (rows) =>
+      request('/schools/import', { method: 'POST', body: JSON.stringify({ rows }) }),
     update: (id, data) => request(`/schools/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
-    deactivate: (id) => request(`/schools/${id}`, { method: 'DELETE' })
+    deactivate: (id) => request(`/schools/${id}`, { method: 'DELETE' }),
+    remove: (id, force = false) =>
+      request(`/schools/${id}${force ? '?force=1' : ''}`, { method: 'DELETE' }),
+    getAdmin: (id) => request(`/schools/${id}/admin`),
+    setAdmin: (id, data) =>
+      request(`/schools/${id}/admin`, { method: 'PUT', body: JSON.stringify(data) })
+  },
+  system: {
+    getMapKey: () => request('/system/map-key'),
+    saveMapKey: (data) =>
+      request('/system/map-key', { method: 'PUT', body: JSON.stringify(data) }),
+    geocode: (address) =>
+      request('/system/geocode', { method: 'POST', body: JSON.stringify({ address }) })
+  },
+  admins: {
+    list: () => request('/admins'),
+    create: (data) => request('/admins', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id, data) =>
+      request(`/admins/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    remove: (id) => request(`/admins/${id}`, { method: 'DELETE' })
   },
   activities: {
     active: () => request('/activities/active'),
     list: () => request('/activities'),
     create: (data) => request('/activities', { method: 'POST', body: JSON.stringify(data) }),
     update: (id, data) => request(`/activities/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
-    delete: (id) => request(`/activities/${id}`, { method: 'DELETE' })
+    delete: (id) => request(`/activities/${id}`, { method: 'DELETE' }),
+    checkin: (id) => request(`/activities/${id}/checkin`, { method: 'POST' })
+  },
+  teams: {
+    current: (activityId) => request(`/teams/current?activityId=${activityId}`),
+    create: (data) => request('/teams', { method: 'POST', body: JSON.stringify(data) }),
+    join: (code) => request('/teams/join', { method: 'POST', body: JSON.stringify({ code }) }),
+    leave: (teamId) => request('/teams/leave', { method: 'POST', body: JSON.stringify({ teamId }) })
   },
   admin: {
     stats: (days = 7, schoolId) =>

@@ -15,7 +15,7 @@ function Overview({ label, value, tone }) {
 }
 
 // 运营看板：概览、近 N 天趋势、热门地标与活跃用户
-function StatsPanel() {
+function StatsPanel({ isSuperAdmin = false }) {
   const { currentSchool } = useSchool()
   const [days, setDays] = useState(7)
   const [allSchools, setAllSchools] = useState(false)
@@ -58,8 +58,13 @@ function StatsPanel() {
             <option value={30}>近 30 天</option>
           </select>
           <label className="switch">
-            <input type="checkbox" checked={allSchools} onChange={(e) => setAllSchools(e.target.checked)} />
-            <span>全部校区</span>
+            <input
+              type="checkbox"
+              checked={isSuperAdmin ? allSchools : false}
+              disabled={!isSuperAdmin}
+              onChange={(e) => setAllSchools(e.target.checked)}
+            />
+            <span>{isSuperAdmin ? '全部校区' : '本校数据'}</span>
           </label>
         </div>
       </div>

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../services/api'
 import { useSchool } from '../context/SchoolContext'
+import { useToast } from '../components/Toast'
 import AIGuide from '../components/AIGuide'
 import Icon from '../components/Icon'
 import ProgressRing from '../components/ProgressRing'
@@ -15,10 +16,12 @@ const QUICK_LINKS = [
   { to: '/leaderboard', icon: 'trophy', tone: 'tone-blue', label: '排行榜', sub: '查看全校排名' }
 ]
 
-function Home({ user }) {
+function Home({ user, refreshUser }) {
+  const { show } = useToast()
   const { currentSchool, schools } = useSchool()
   const [treasures, setTreasures] = useState([])
-  const [activity, setActivity] = useState(null)
+  const [activities, setActivities] = useState([])
+  const [checkinBusy, setCheckinBusy] = useState('')
   const [loading, setLoading] = useState(true)
   const [guideTreasure, setGuideTreasure] = useState(null)
   const schoolKey = currentSchool ? currentSchool._id : ''
@@ -43,9 +46,22 @@ function Home({ user }) {
   const loadActivity = async () => {
     try {
       const data = await api.activities.active()
-      setActivity(data)
+      setActivities(Array.isArray(data) ? data : [])
     } catch (err) {
-      setActivity(null)
+      setActivities([])
+    }
+  }
+
+  const handleCheckin = async (activity) => {
+    setCheckinBusy(activity._id)
+    try {
+      const result = await api.activities.checkin(activity._id)
+      show(`签到成功，积分 +${result.awardedPoints}`, 'success')
+      await Promise.all([loadActivity(), refreshUser ? refreshUser() : null])
+    } catch (err) {
+      show(err.message || '签到失败', 'error')
+    } finally {
+      setCheckinBusy('')
     }
   }
 
@@ -68,17 +84,62 @@ function Home({ user }) {
         )}
       </div>
 
-      {activity && (
-        <div className="activity-banner">
-          <div className="activity-badge">活动</div>
+      {activities.map((activity) => (
+        <div
+          key={activity._id}
+          className="activity-banner"
+          style={{ borderColor: activity.themeColor || undefined }}
+        >
+          <div
+            className="activity-badge"
+            style={{
+              background: activity.themeColor || undefined,
+              color: activity.themeColor ? '#1a1408' : undefined
+            }}
+          >
+            {activity.type === 'team' ? '组队' : '活动'}
+          </div>
           <div className="grow">
             <div className="activity-title">{activity.name}</div>
             <div className="activity-sub">
-              积分 x{activity.rewardMultiplier} · 截止 {new Date(activity.endAt).toLocaleString()}
+              {activity.bannerText ||
+                activity.description ||
+                `积分 x${activity.rewardMultiplier}`}
             </div>
+            <div className="activity-sub">
+              积分 x{activity.rewardMultiplier}
+              {activity.bonusPoints > 0 ? ` · 额外 +${activity.bonusPoints}` : ''}
+              {activity.scope === 'treasures' ? ' · 指定宝藏' : ''}
+              {activity.audience === 'new' ? ' · 仅新用户' : ''}
+              {' · 截止 '}
+              {new Date(activity.endAt).toLocaleString()}
+            </div>
+            {activity.type === 'team' && (
+              <Link
+                to="/map"
+                className="btn btn-secondary btn-sm"
+                style={{ marginTop: '8px' }}
+              >
+                去组队寻宝
+              </Link>
+            )}
           </div>
+          {activity.checkinEnabled && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={activity.checkedInToday || checkinBusy === activity._id}
+              onClick={() => handleCheckin(activity)}
+            >
+              {activity.checkedInToday
+                ? '已签到'
+                : checkinBusy === activity._id
+                  ? '签到中…'
+                  : `签到 +${activity.checkinPoints}`}
+            </button>
+          )}
         </div>
-      )}
+      ))}
 
       <div className="home-stat-card">
         <div className="home-stat-ring">

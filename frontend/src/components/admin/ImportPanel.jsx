@@ -33,7 +33,7 @@ const TEMPLATE = {
 }
 
 // 内容导入与跨校区复制
-function ImportPanel() {
+function ImportPanel({ isSuperAdmin = false }) {
   const { show } = useToast()
   const { schools, currentSchool } = useSchool()
   const [text, setText] = useState(JSON.stringify(TEMPLATE, null, 2))
@@ -183,42 +183,44 @@ function ImportPanel() {
         </div>
       )}
 
-      <div className="card">
-        <h3 className="card-title">从其他校区复制内容</h3>
-        <p className="upload-hint mb-16">
-          将源校区的宝藏与任务复制到目标校区；已存在的 MarkerID 会自动跳过，冲突时追加 -copy 后缀。
-        </p>
-        <div className="field-row">
-          <div className="input-group">
-            <label>源校区</label>
-            <select value={sourceId} onChange={(e) => setSourceId(e.target.value)}>
-              <option value="">请选择</option>
-              {schools.map((school) => (
-                <option key={school._id} value={school._id}>
-                  {school.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="input-group">
-            <label>目标校区</label>
-            <select value={targetId} onChange={(e) => setTargetId(e.target.value)}>
-              <option value="">请选择</option>
-              {schools
-                .filter((school) => String(school._id) !== String(sourceId))
-                .map((school) => (
+      {isSuperAdmin && (
+        <div className="card">
+          <h3 className="card-title">从其他校区复制内容</h3>
+          <p className="upload-hint mb-16">
+            将源校区的宝藏与任务复制到目标校区；已存在的 MarkerID 会自动跳过，冲突时追加 -copy 后缀。
+          </p>
+          <div className="field-row">
+            <div className="input-group">
+              <label>源校区</label>
+              <select value={sourceId} onChange={(e) => setSourceId(e.target.value)}>
+                <option value="">请选择</option>
+                {schools.map((school) => (
                   <option key={school._id} value={school._id}>
                     {school.name}
-                    {currentSchool && String(school._id) === String(currentSchool._id) ? '（当前）' : ''}
                   </option>
                 ))}
-            </select>
+              </select>
+            </div>
+            <div className="input-group">
+              <label>目标校区</label>
+              <select value={targetId} onChange={(e) => setTargetId(e.target.value)}>
+                <option value="">请选择</option>
+                {schools
+                  .filter((school) => String(school._id) !== String(sourceId))
+                  .map((school) => (
+                    <option key={school._id} value={school._id}>
+                      {school.name}
+                      {currentSchool && String(school._id) === String(currentSchool._id) ? '（当前）' : ''}
+                    </option>
+                  ))}
+              </select>
+            </div>
           </div>
+          <button className="btn btn-primary" onClick={handleCopy} disabled={busy}>
+            开始复制
+          </button>
         </div>
-        <button className="btn btn-primary" onClick={handleCopy} disabled={busy}>
-          开始复制
-        </button>
-      </div>
+      )}
     </>
   )
 }

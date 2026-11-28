@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../services/api'
+import { isAdminUser } from '../services/roles'
 import { useSchool } from '../context/SchoolContext'
 import Icon from '../components/Icon'
 import EmptyState from '../components/EmptyState'
@@ -11,13 +12,16 @@ function Profile({ user, setUser }) {
   const { schools, currentSchool, setSchool } = useSchool()
   const [editing, setEditing] = useState(false)
   const [achievementList, setAchievementList] = useState([])
+  const [collapsedGroups, setCollapsedGroups] = useState({})
+  const toggleGroup = (name) =>
+    setCollapsedGroups((prev) => ({ ...prev, [name]: !prev[name] }))
   const [formData, setFormData] = useState({
     nickname: user.nickname,
     studentId: user.studentId || ''
   })
   const navigate = useNavigate()
 
-  const isAdmin = user.username === 'admin'
+  const isAdmin = isAdminUser(user)
 
   // 拉取全部成就及进度；接口异常时回退到已解锁成就
   useEffect(() => {
@@ -70,7 +74,10 @@ function Profile({ user, setUser }) {
   const handleLogout = () => {
     localStorage.removeItem('token')
     localStorage.removeItem('user')
-    navigate('/login')
+    localStorage.removeItem('schoolId')
+    // 同步清空全局登录态，路由会立即跳转到登录页
+    setUser(null)
+    navigate('/login', { replace: true })
   }
 
   return (
@@ -88,7 +95,7 @@ function Profile({ user, setUser }) {
         {user.studentId && <div className="profile-uid">学号：{user.studentId}</div>}
       </div>
 
-      {schools.length > 1 && (
+      {!isAdmin && schools.length > 1 && (
         <div className="card">
           <div className="input-group" style={{ marginBottom: 0 }}>
             <label>所属校区</label>
@@ -177,26 +184,59 @@ function Profile({ user, setUser }) {
         {achievements.length === 0 ? (
           <EmptyState icon="award" title="暂无成就" text="解锁宝藏和完成任务即可获得成就" />
         ) : (
-          <div className="achievement-grid">
-            {achievements.map((a) => (
-              <div key={a.id} className={`achievement ${a.unlocked ? '' : 'locked'}`}>
-                <div className="achievement-icon">
-                  <Icon name={a.unlocked ? 'award' : 'lock'} size={19} />
-                </div>
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div className="achievement-name">{a.name}</div>
-                  <div className="achievement-desc">{a.description}</div>
-                  {!a.unlocked && a.target > 0 && (
-                    <>
-                      <div className="progress" style={{ height: '5px', marginTop: '6px' }}>
-                        <div className="progress-bar" style={{ width: `${a.percent}%` }} />
+          <div className="achievement-groups">
+            {Object.entries(
+              achievements.reduce((groups, item) => {
+                const key = item.categoryName || '其他'
+                if (!groups[key]) groups[key] = []
+                groups[key].push(item)
+                return groups
+              }, {})
+            ).map(([category, items]) => (
+              <div key={category} className="achievement-group">
+                <button
+                  type="button"
+                  className="achievement-group-title"
+                  onClick={() => toggleGroup(category)}
+                  aria-expanded={!collapsedGroups[category]}
+                >
+                  <span>
+                    {collapsedGroups[category] ? '▸' : '▾'} {category}
+                  </span>
+                  <span className="muted">
+                    {items.filter((item) => item.unlocked).length}/{items.length}
+                  </span>
+                </button>
+                {!collapsedGroups[category] && (
+                  <div className="achievement-grid">
+                  {items.map((a) => (
+                    <div key={a.id} className={`achievement ${a.unlocked ? '' : 'locked'}`}>
+                      <div className="achievement-icon">
+                        <Icon name={a.unlocked ? 'award' : 'lock'} size={19} />
                       </div>
-                      <div className="achievement-desc" style={{ marginTop: '3px' }}>
-                        {a.current}/{a.target}
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div className="achievement-name">
+                          {a.name}
+                          {a.rewardPoints > 0 && (
+                            <span className="achievement-reward">+{a.rewardPoints}</span>
+                          )}
+                        </div>
+                        <div className="achievement-desc">{a.description}</div>
+                        {!a.unlocked && a.target > 0 && (
+                          <>
+                            <div className="progress" style={{ height: '5px', marginTop: '6px' }}>
+                              <div className="progress-bar" style={{ width: `${a.percent}%` }} />
+                            </div>
+                            <div className="achievement-desc" style={{ marginTop: '3px' }}>
+                              {a.current}/{a.target}
+                            </div>
+                          </>
+                        )}
                       </div>
-                    </>
-                  )}
+                    </div>
+                  ))}
                 </div>
+                )}
               </div>
             ))}
           </div>
