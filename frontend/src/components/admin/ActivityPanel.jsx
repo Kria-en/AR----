@@ -32,6 +32,7 @@ function defaultForm() {
     checkinEnabled: false,
     checkinPoints: 0,
     teamSize: 0,
+    notify: false,
     isActive: true
   }
 }
@@ -90,6 +91,7 @@ function ActivityPanel() {
       checkinEnabled: Boolean(activity.checkinEnabled),
       checkinPoints: activity.checkinPoints || 0,
       teamSize: activity.teamSize || 0,
+      notify: false,
       isActive: activity.isActive !== false
     })
     setShowForm(true)
@@ -114,6 +116,7 @@ function ActivityPanel() {
       checkinEnabled: form.checkinEnabled,
       checkinPoints: Number(form.checkinPoints),
       teamSize: Number(form.teamSize),
+      notify: !form.id && Boolean(form.notify),
       isActive: form.isActive
     }
     setSaving(true)
@@ -354,6 +357,19 @@ function ActivityPanel() {
                   <span>{form.isActive ? '启用' : '停用'}</span>
                 </label>
               </div>
+              {!form.id && (
+                <div className="input-group">
+                  <label>同步通知</label>
+                  <label className="switch">
+                    <input
+                      type="checkbox"
+                      checked={form.notify}
+                      onChange={(e) => setForm({ ...form, notify: e.target.checked })}
+                    />
+                    <span>{form.notify ? '发布站内通知' : '不通知'}</span>
+                  </label>
+                </div>
+              )}
             </div>
             <div className="grid-2">
               <button type="button" className="btn btn-secondary" onClick={() => setShowForm(false)}>

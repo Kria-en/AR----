@@ -28,6 +28,8 @@ function normalizeRow(row = {}, index = 0) {
   const adminUsername = text(row.adminUsername, 32);
   const adminNickname = text(row.adminNickname, 32);
   const adminPassword = String(row.adminPassword || '');
+  // 可选：从模板校区克隆内容（模板校区的 code）
+  const templateCode = text(row.templateCode, 32).toLowerCase();
 
   if (!name) return { ok: false, line, name, code, error: '缺少学校名称' };
   if (!CODE_RE.test(code)) {
@@ -80,7 +82,8 @@ function normalizeRow(row = {}, index = 0) {
       zoom,
       adminUsername,
       adminNickname,
-      adminPassword
+      adminPassword,
+      templateCode
     }
   };
 }

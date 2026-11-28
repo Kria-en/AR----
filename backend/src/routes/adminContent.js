@@ -226,19 +226,8 @@ router.post('/import', auth, requireAdmin, requireSchool, async (req, res) => {
   }
 });
 
-// 生成目标校区内不冲突的 markerId
-async function uniqueMarkerId(schoolId, base) {
-  let candidate = base;
-  let index = 0;
-  // 上限保护，避免异常数据导致死循环
-  while (index < 50) {
-    const exists = await Treasure.exists({ schoolId, markerId: candidate });
-    if (!exists) return candidate;
-    index += 1;
-    candidate = index === 1 ? `${base}-copy` : `${base}-copy${index}`;
-  }
-  return `${base}-copy-${Date.now()}`;
-}
+// 校区内容复制：实现抽到 services/schoolContent.js，便于建校时复用
+const { copySchoolContent } = require('../services/schoolContent');
 
 router.post('/schools/:sourceId/copy-content', auth, requireSuperAdmin, async (req, res) => {
   try {
@@ -259,70 +248,7 @@ router.post('/schools/:sourceId/copy-content', auth, requireSuperAdmin, async (r
       return res.status(404).json({ error: '源校区或目标校区不存在', code: 'NOT_FOUND' });
     }
 
-    const sourceTreasures = await Treasure.find({ schoolId: source._id });
-    const result = {
-      treasures: { created: 0, skipped: 0 },
-      tasks: { created: 0, skipped: 0 }
-    };
-    const idMap = new Map();
-
-    for (const item of sourceTreasures) {
-      const existing = await Treasure.findOne({
-        schoolId: target._id,
-        markerId: item.markerId
-      }).select('_id');
-      if (existing) {
-        idMap.set(String(item._id), existing._id);
-        result.treasures.skipped += 1;
-        continue;
-      }
-
-      const markerId = await uniqueMarkerId(target._id, item.markerId);
-      const data = item.toObject();
-      delete data._id;
-      const copy = await Treasure.create({
-        ...data,
-        schoolId: target._id,
-        markerId,
-        createdAt: new Date()
-      });
-      idMap.set(String(item._id), copy._id);
-      result.treasures.created += 1;
-    }
-
-    const sourceIds = Array.from(idMap.keys());
-    const sourceTasks = await Task.find({
-      schoolId: source._id,
-      treasure: { $in: sourceIds }
-    });
-
-    for (const task of sourceTasks) {
-      const targetTreasureId = idMap.get(String(task.treasure));
-      if (!targetTreasureId) continue;
-
-      const existing = await Task.findOne({
-        schoolId: target._id,
-        treasure: targetTreasureId,
-        question: task.question
-      }).select('_id');
-      if (existing) {
-        result.tasks.skipped += 1;
-        continue;
-      }
-
-      await Task.create({
-        ...(() => {
-          const data = task.toObject();
-          delete data._id;
-          return data;
-        })(),
-        schoolId: target._id,
-        treasure: targetTreasureId,
-        createdAt: new Date()
-      });
-      result.tasks.created += 1;
-    }
-
+    const result = await copySchoolContent(source._id, target._id);
     res.json({ source: source.name, target: target.name, ...result });
   } catch (error) {
     console.error('[admin] 复制内容失败:', error);

@@ -1,6 +1,7 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const School = require('../models/School');
+const SchoolApplication = require('../models/SchoolApplication');
 const User = require('../models/User');
 const Treasure = require('../models/Treasure');
 const Task = require('../models/Task');
@@ -11,13 +12,45 @@ const SystemConfig = require('../models/SystemConfig');
 const { auth, optionalAuth, isAdminUser, isSuperAdmin, requireSuperAdmin } = require('../middleware/auth');
 const { sanitizeCampusConfig, DEFAULT_CENTER, DEFAULT_NAME } = require('../services/campusConfig');
 const { normalizeRow, generatePassword, buildAdminUsername } = require('../services/schoolImport');
+const { normalizeApplication } = require('../services/schoolApplication');
+const { generateInviteCode } = require('../services/invite');
+const { copySchoolContent } = require('../services/schoolContent');
 const { geocodeAddress } = require('../services/geocode');
 const { invalidateSchoolCache } = require('../middleware/school');
+const { createRateLimiter } = require('../utils/rateLimit');
 const router = express.Router();
 
 const PUBLIC_FIELDS =
-  '_id name code address center zoom amapKey amapSecurityCode isActive createdAt';
+  '_id name code address center zoom amapKey amapSecurityCode inviteCode isTemplate isActive createdAt';
 const CODE_RE = /^[a-z0-9_-]{2,32}$/;
+
+// 公开申请限流：每 IP 每小时最多 5 次
+const applyLimiter = createRateLimiter({ windowMs: 60 * 60 * 1000, max: 5 });
+
+// 生成未被占用的邀请码
+async function uniqueInviteCode() {
+  for (let i = 0; i < 20; i += 1) {
+    const code = generateInviteCode();
+    if (!(await School.exists({ inviteCode: code }))) return code;
+  }
+  return `${generateInviteCode(6)}${String(Date.now()).slice(-2)}`;
+}
+
+// 按模板校区解析（id 或 code）
+async function findTemplate({ templateId, templateCode }) {
+  let template = null;
+  if (templateId && mongoose.isValidObjectId(templateId)) {
+    template = await School.findOne({ _id: templateId, isTemplate: true, isActive: true });
+  }
+  if (!template && templateCode) {
+    template = await School.findOne({
+      code: String(templateCode).trim().toLowerCase(),
+      isTemplate: true,
+      isActive: true
+    });
+  }
+  return template;
+}
 
 async function readMapFallback() {
   const config = await SystemConfig.findOne({ key: 'default' }).lean();
@@ -27,7 +60,7 @@ async function readMapFallback() {
   };
 }
 
-function serialize(school, fallback = {}) {
+function serialize(school, fallback = {}, options = {}) {
   return {
     _id: school._id,
     name: school.name || DEFAULT_NAME,
@@ -44,7 +77,29 @@ function serialize(school, fallback = {}) {
     hasPlatformKey: Boolean(fallback.amapKey),
     hasOwnAmapKey: Boolean(school.amapKey),
     isActive: school.isActive !== false,
-    createdAt: school.createdAt
+    createdAt: school.createdAt,
+    // 邀请码与模板标记只对管理员可见，避免公开接口泄露
+    ...(options.includeInvite ? { inviteCode: school.inviteCode || '' } : {}),
+    ...(options.includeTemplate ? { isTemplate: Boolean(school.isTemplate) } : {})
+  };
+}
+
+function serializeApplication(item) {
+  return {
+    _id: item._id,
+    applicationNo: String(item._id).slice(-8).toUpperCase(),
+    name: item.name,
+    code: item.code,
+    address: item.address || '',
+    contactName: item.contactName,
+    contactPhone: item.contactPhone,
+    contactEmail: item.contactEmail || '',
+    expectedUsers: item.expectedUsers || 0,
+    status: item.status,
+    reviewNote: item.reviewNote || '',
+    reviewedAt: item.reviewedAt,
+    createdSchoolId: item.createdSchoolId,
+    createdAt: item.createdAt
   };
 }
 
@@ -64,7 +119,10 @@ router.get('/', optionalAuth, async (req, res) => {
 
     const schools = await School.find(query).select(PUBLIC_FIELDS).sort({ createdAt: 1 }).lean();
     const fallback = await readMapFallback();
-    const result = schools.map((school) => serialize(school, fallback));
+    const adminView = isAdminUser(req.user);
+    const result = schools.map((school) =>
+      serialize(school, fallback, { includeInvite: adminView, includeTemplate: adminView })
+    );
 
     // 超级管理员在后台校区列表里直接带出各校区管理员账号
     if (superAdmin && req.query.withAdmins === '1' && result.length > 0) {
@@ -89,6 +147,149 @@ router.get('/', optionalAuth, async (req, res) => {
   }
 });
 
+// 公开申请开通学校：限流 5 次/小时/IP，编码已占用直接 409
+router.post('/apply', async (req, res) => {
+  try {
+    const key = req.ip || (req.connection && req.connection.remoteAddress) || 'unknown';
+    if (!applyLimiter(key)) {
+      return res.status(429).json({ error: '申请过于频繁，请稍后再试', code: 'RATE_LIMITED' });
+    }
+
+    const result = normalizeApplication(req.body);
+    if (!result.ok) return res.status(400).json({ error: result.message, code: result.code });
+
+    const [schoolExists, pending] = await Promise.all([
+      School.exists({ code: result.value.code }),
+      SchoolApplication.exists({ code: result.value.code, status: 'pending' })
+    ]);
+    if (schoolExists) {
+      return res.status(409).json({ error: '该学校编码已被使用', code: 'SCHOOL_CODE_EXISTS' });
+    }
+    if (pending) {
+      return res.status(409).json({ error: '该学校已有待审核的申请', code: 'APPLICATION_PENDING' });
+    }
+
+    const application = await SchoolApplication.create(result.value);
+    res.json(serializeApplication(application));
+  } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({ error: '该学校编码已被使用', code: 'SCHOOL_CODE_EXISTS' });
+    }
+    res.status(500).json({ error: '提交申请失败' });
+  }
+});
+
+// 申请列表：仅超级管理员，可按 status 过滤
+router.get('/applications', auth, requireSuperAdmin, async (req, res) => {
+  try {
+    const query = {};
+    const status = String(req.query.status || '').trim();
+    if (['pending', 'approved', 'rejected'].includes(status)) query.status = status;
+
+    const items = await SchoolApplication.find(query)
+      .sort({ createdAt: -1 })
+      .limit(200)
+      .lean();
+    res.json(items.map(serializeApplication));
+  } catch (error) {
+    res.status(500).json({ error: '获取申请列表失败' });
+  }
+});
+
+// 审核通过：建校区 + 管理员，初始密码只在本次返回
+router.post('/applications/:id/approve', auth, requireSuperAdmin, async (req, res) => {
+  let school = null;
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(404).json({ error: '申请不存在', code: 'NOT_FOUND' });
+    }
+    const application = await SchoolApplication.findById(req.params.id);
+    if (!application) return res.status(404).json({ error: '申请不存在', code: 'NOT_FOUND' });
+    if (application.status !== 'pending') {
+      return res.status(409).json({ error: '该申请已处理', code: 'ALREADY_REVIEWED' });
+    }
+    if (await School.exists({ code: application.code })) {
+      return res.status(409).json({ error: '该学校编码已被使用', code: 'SCHOOL_CODE_EXISTS' });
+    }
+
+    // 通过地址自动定位，失败时退回默认中心
+    let center = { ...DEFAULT_CENTER };
+    let address = application.address;
+    if (address) {
+      try {
+        const geo = await geocodeAddress(address);
+        center = { lat: geo.lat, lng: geo.lng };
+        address = geo.address || address;
+      } catch (error) {
+        // 地理编码失败不阻塞审核
+      }
+    }
+
+    school = await School.create({
+      name: application.name,
+      code: application.code,
+      address,
+      center,
+      zoom: 16,
+      inviteCode: await uniqueInviteCode()
+    });
+
+    const username = await uniqueAdminUsername(buildAdminUsername(application.code));
+    const password = generatePassword();
+    await User.create({
+      username,
+      passwordHash: password,
+      nickname: `${application.name}管理员`.slice(0, 32),
+      role: 'admin',
+      isAdmin: true,
+      schoolId: school._id
+    });
+
+    application.status = 'approved';
+    application.reviewerId = req.user._id;
+    application.reviewedAt = new Date();
+    application.createdSchoolId = school._id;
+    await application.save();
+    invalidateSchoolCache();
+
+    res.json({
+      application: serializeApplication(application),
+      school: serialize(school, await readMapFallback(), {
+        includeInvite: true,
+        includeTemplate: true
+      }),
+      admin: { username, password }
+    });
+  } catch (error) {
+    if (school) await School.deleteOne({ _id: school._id }).catch(() => {});
+    console.error('[schools] 审核通过失败:', error);
+    res.status(500).json({ error: '审核通过失败' });
+  }
+});
+
+// 审核驳回：记录审核备注
+router.post('/applications/:id/reject', auth, requireSuperAdmin, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(404).json({ error: '申请不存在', code: 'NOT_FOUND' });
+    }
+    const application = await SchoolApplication.findById(req.params.id);
+    if (!application) return res.status(404).json({ error: '申请不存在', code: 'NOT_FOUND' });
+    if (application.status !== 'pending') {
+      return res.status(409).json({ error: '该申请已处理', code: 'ALREADY_REVIEWED' });
+    }
+
+    application.status = 'rejected';
+    application.reviewerId = req.user._id;
+    application.reviewedAt = new Date();
+    application.reviewNote = String(req.body?.reviewNote || '').slice(0, 200);
+    await application.save();
+    res.json(serializeApplication(application));
+  } catch (error) {
+    res.status(500).json({ error: '驳回申请失败' });
+  }
+});
+
 router.get('/:id', optionalAuth, async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
@@ -106,7 +307,9 @@ router.get('/:id', optionalAuth, async (req, res) => {
 
     const school = await School.findById(req.params.id).lean();
     if (!school) return res.status(404).json({ error: '校区不存在', code: 'NOT_FOUND' });
-    res.json(serialize(school, await readMapFallback()));
+    res.json(
+      serialize(school, await readMapFallback(), { includeInvite: true, includeTemplate: true })
+    );
   } catch (error) {
     res.status(500).json({ error: '获取校区失败' });
   }
@@ -147,9 +350,31 @@ router.post('/', auth, requireSuperAdmin, async (req, res) => {
     const result = buildPayload(body);
     if (!result.ok) return res.status(400).json({ error: result.message, code: result.code });
 
-    const school = await School.create({ ...result.value, code });
+    const wantsTemplate = body.templateId || body.templateCode;
+    const template = wantsTemplate
+      ? await findTemplate({ templateId: body.templateId, templateCode: body.templateCode })
+      : null;
+    if (wantsTemplate && !template) {
+      return res.status(400).json({ error: '模板校区不存在或未标记为模板', code: 'TEMPLATE_NOT_FOUND' });
+    }
+
+    const school = await School.create({
+      ...result.value,
+      code,
+      inviteCode: await uniqueInviteCode(),
+      ...(body.isTemplate !== undefined ? { isTemplate: Boolean(body.isTemplate) } : {})
+    });
+
+    let copied = null;
+    if (template) {
+      copied = await copySchoolContent(template._id, school._id);
+    }
+
     invalidateSchoolCache();
-    res.json(serialize(school));
+    res.json({
+      ...serialize(school, {}, { includeInvite: true, includeTemplate: true }),
+      copied
+    });
   } catch (error) {
     if (error.code === 11000) {
       return res.status(409).json({ error: '校区编码已存在', code: 'SCHOOL_CODE_EXISTS' });
@@ -245,8 +470,16 @@ router.post('/import', auth, requireSuperAdmin, async (req, res) => {
           code: row.code,
           address,
           center: { lat, lng },
-          zoom: row.zoom
+          zoom: row.zoom,
+          inviteCode: await uniqueInviteCode()
         });
+
+        // 可选：按模板校区初始化内容
+        let copied = null;
+        if (row.templateCode) {
+          const template = await findTemplate({ templateCode: row.templateCode });
+          if (template) copied = await copySchoolContent(template._id, school._id);
+        }
 
         let username = row.adminUsername;
         if (username) {
@@ -276,6 +509,8 @@ router.post('/import', auth, requireSuperAdmin, async (req, res) => {
           schoolId: school._id,
           adminUsername: username,
           adminPassword: password,
+          templateCode: row.templateCode || '',
+          copied,
           error: null
         });
       } catch (error) {
@@ -318,39 +553,96 @@ async function uniqueAdminUsername(base) {
   return candidate;
 }
 
-router.put('/:id', auth, requireSuperAdmin, async (req, res) => {
+// 更新校区：超管可改全部字段；校区管理员仅可改自己校区的名称/地址/中心/缩放
+router.put('/:id', auth, async (req, res) => {
   try {
-    const body = req.body || {};
+    if (!isAdminUser(req.user)) {
+      return res.status(403).json({ error: '需要管理员权限', code: 'FORBIDDEN' });
+    }
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(404).json({ error: '校区不存在', code: 'NOT_FOUND' });
     }
+    const superAdmin = isSuperAdmin(req.user);
+    if (!superAdmin && String(req.user.schoolId || '') !== String(req.params.id)) {
+      return res.status(403).json({ error: '只能维护自己管理的校区', code: 'FORBIDDEN' });
+    }
+
     const school = await School.findById(req.params.id);
     if (!school) return res.status(404).json({ error: '校区不存在', code: 'NOT_FOUND' });
 
-    const result = buildPayload({ ...body, name: body.name ?? school.name });
+    const body = req.body || {};
+    // 校区管理员只取白名单字段，其余字段一律忽略
+    const result = buildPayload({
+      name: body.name ?? school.name,
+      address: body.address !== undefined ? body.address : school.address,
+      center: body.center ?? school.center,
+      zoom: body.zoom ?? school.zoom
+    });
     if (!result.ok) return res.status(400).json({ error: result.message, code: result.code });
 
-    if (body.code !== undefined) {
-      const code = String(body.code || '').trim().toLowerCase();
-      if (!CODE_RE.test(code)) {
-        return res.status(400).json({
-          error: '校区编码需为 2-32 位小写字母、数字、下划线或连字符',
-          code: 'INVALID_CODE'
-        });
+    school.name = result.value.name;
+    school.address = result.value.address !== undefined ? result.value.address : school.address;
+    school.center = result.value.center;
+    school.zoom = result.value.zoom;
+
+    if (superAdmin) {
+      if (body.code !== undefined) {
+        const code = String(body.code || '').trim().toLowerCase();
+        if (!CODE_RE.test(code)) {
+          return res.status(400).json({
+            error: '校区编码需为 2-32 位小写字母、数字、下划线或连字符',
+            code: 'INVALID_CODE'
+          });
+        }
+        school.code = code;
       }
-      school.code = code;
+      if (body.isActive !== undefined) school.isActive = Boolean(body.isActive);
+      if (body.isTemplate !== undefined) school.isTemplate = Boolean(body.isTemplate);
+      if (body.amapKey !== undefined) school.amapKey = String(body.amapKey || '').trim();
+      if (body.amapSecurityCode !== undefined) {
+        school.amapSecurityCode = String(body.amapSecurityCode || '').trim();
+      }
     }
 
-    Object.assign(school, result.value);
-    if (body.isActive !== undefined) school.isActive = Boolean(body.isActive);
     await school.save();
     invalidateSchoolCache();
-    res.json(serialize(school));
+    res.json(
+      serialize(school, await readMapFallback(), {
+        includeInvite: true,
+        includeTemplate: true
+      })
+    );
   } catch (error) {
     if (error.code === 11000) {
       return res.status(409).json({ error: '校区编码已存在', code: 'SCHOOL_CODE_EXISTS' });
     }
     res.status(500).json({ error: '更新校区失败' });
+  }
+});
+
+// 重置邀请码：超管任意校区，校区管理员仅自己校区
+router.post('/:id/invite-code/reset', auth, async (req, res) => {
+  try {
+    if (!isAdminUser(req.user)) {
+      return res.status(403).json({ error: '需要管理员权限', code: 'FORBIDDEN' });
+    }
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(404).json({ error: '校区不存在', code: 'NOT_FOUND' });
+    }
+    const superAdmin = isSuperAdmin(req.user);
+    if (!superAdmin && String(req.user.schoolId || '') !== String(req.params.id)) {
+      return res.status(403).json({ error: '只能维护自己管理的校区', code: 'FORBIDDEN' });
+    }
+
+    const school = await School.findById(req.params.id);
+    if (!school) return res.status(404).json({ error: '校区不存在', code: 'NOT_FOUND' });
+
+    school.inviteCode = await uniqueInviteCode();
+    await school.save();
+    invalidateSchoolCache();
+    res.json({ inviteCode: school.inviteCode });
+  } catch (error) {
+    res.status(500).json({ error: '重置邀请码失败' });
   }
 });
 

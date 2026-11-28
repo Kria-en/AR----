@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
+import { api } from '../services/api'
 import Icon from './Icon'
 
 const navItems = [
@@ -12,6 +14,25 @@ const navItems = [
 function NavBar() {
   const navigate = useNavigate()
   const location = useLocation()
+  const [unread, setUnread] = useState(0)
+
+  // 通知未读数：进入页面时刷新，之后每分钟轮询一次
+  useEffect(() => {
+    let active = true
+    const load = () =>
+      api.notifications
+        .list()
+        .then((data) => {
+          if (active) setUnread(data && data.unreadCount ? data.unreadCount : 0)
+        })
+        .catch(() => {})
+    load()
+    const timer = setInterval(load, 60000)
+    return () => {
+      active = false
+      clearInterval(timer)
+    }
+  }, [location.pathname])
 
   const activeTab = (() => {
     const path = location.pathname
@@ -25,6 +46,14 @@ function NavBar() {
 
   return (
     <nav className="nav-bar">
+      <button
+        className={`nav-bell ${location.pathname.startsWith('/notifications') ? 'active' : ''}`}
+        onClick={() => navigate('/notifications')}
+        aria-label="通知"
+      >
+        <Icon name="bell" size={20} />
+        {unread > 0 && <span className="nav-bell-dot">{unread > 99 ? '99+' : unread}</span>}
+      </button>
       {navItems.map((item) => {
         const active = activeTab === item.id
         if (item.fab) {

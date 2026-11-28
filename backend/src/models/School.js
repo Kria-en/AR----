@@ -12,6 +12,10 @@ const schoolSchema = new mongoose.Schema({
   zoom: { type: Number, default: 16 },
   amapKey: { type: String, default: '' },
   amapSecurityCode: { type: String, default: '' },
+  // 邀请码：学生凭码注册自动归入该校，6-8 位大写字母数字，可重置
+  inviteCode: { type: String, uppercase: true, trim: true, unique: true, sparse: true, index: true },
+  // 模板校区：仅超管可标记，新建校区时可一键克隆其宝藏与任务
+  isTemplate: { type: Boolean, default: false },
   isActive: { type: Boolean, default: true },
   createdAt: { type: Date, default: Date.now }
 });

@@ -167,16 +167,22 @@ AI_TIMEOUT_MS=20000
 | 接口 | 方法 | 权限 | 说明 |
 |------|------|------|------|
 | `/api/schools` | GET | 公开 | 启用校区列表（含高德 Key）；管理员可加 `?all=1` 查看停用校区 |
-| `/api/schools` | POST | 管理员 | 新增校区 |
-| `/api/schools/:id` | PUT / DELETE | 管理员 | 更新 / 停用（软删，禁止停用最后一个启用校区） |
+| `/api/schools` | POST | 超管 | 新增校区（可带 `templateId` 一键克隆模板内容） |
+| `/api/schools/:id` | PUT / DELETE | 管理员 | 更新；超管全字段，校区管理员仅名称/地址/中心/缩放；删除仅超管 |
+| `/api/schools/apply` | POST | 公开 | 学校自助入驻申请（限流 5 次/小时/IP） |
+| `/api/schools/applications` | GET | 超管 | 入驻申请列表，支持 `?status=pending|approved|rejected` |
+| `/api/schools/applications/:id/approve` | POST | 超管 | 审核通过：建校区 + 管理员，返回一次性初始密码 |
+| `/api/schools/applications/:id/reject` | POST | 超管 | 驳回并记录审核备注 |
+| `/api/schools/:id/invite-code/reset` | POST | 管理员 | 重置学校邀请码（超管任意校区，校区管理员限本校） |
 | `/api/users/me/school` | PUT | 登录 | 切换所属校区 |
 | `/api/activities/active` | GET | 公开 | 当前校区进行中的活动 |
-| `/api/activities` | GET / POST / PUT / DELETE | 管理员 | 活动配置（时间窗 + 积分倍率） |
+| `/api/activities` | GET / POST / PUT / DELETE | 管理员 | 活动配置（时间窗 + 积分倍率）；创建时可传 `notify` 同步站内通知 |
 | `/api/admin/stats` | GET | 管理员 | 运营看板，支持 `?days=7&schoolId=all` |
+| `/api/admin/export` | GET | 管理员 | CSV 报表导出：`?type=users|events|leaderboard&days=&schoolId=` |
 | `/api/admin/import/preview`、`/api/admin/import` | POST | 管理员 | JSON 批量导入预览 / 执行（`mode=upsert|create`） |
-| `/api/admin/schools/:sourceId/copy-content` | POST | 管理员 | 把源校区宝藏与任务复制到目标校区 |
+| `/api/admin/schools/:sourceId/copy-content` | POST | 超管 | 把源校区宝藏与任务复制到目标校区 |
 
-> 业务接口统一通过请求头 `X-School-Id` 指定校区；注册时使用 body 中的 `schoolId`。
+> 业务接口统一通过请求头 `X-School-Id` 指定校区；注册时使用 body 中的 `schoolId` 或 `inviteCode`。
 
 ### 其他
 
@@ -186,6 +192,8 @@ AI_TIMEOUT_MS=20000
 | `/api/auth/logout` | POST | 登出并吊销当前账号的全部 token（`tokenVersion` 自增） |
 | `/api/auth/refresh` | POST | 剩余有效期不足 1 天时续签 |
 | `/api/admin/audit` | GET | 管理员操作记录（超管跨校，校区管理员限本校） |
+| `/api/notifications` | GET / POST | 登录 | 本人通知列表（含未读数）/ 管理员发布本校通知 |
+| `/api/notifications/:id/read` | POST | 登录 | 标记单条通知已读 |
 | `/api/users/me`、`/api/users/me/achievements` | GET | 当前用户 / 成就进度 |
 | `/api/treasures` | GET | 宝藏列表（不含参考图） |
 | `/api/treasures/landmarks` | GET | AR 用：含参考图、阈值、坐标、AI 人格 |
@@ -210,11 +218,20 @@ AI_TIMEOUT_MS=20000
 
 在「后台管理 → 校区管理 → 批量导入」上传 CSV，可一次创建学校、定位与管理员：
 
-- 列：`name,code,address,lat,lng,zoom,adminUsername,adminNickname,adminPassword`；
+- 列：`name,code,address,lat,lng,zoom,adminUsername,adminNickname,adminPassword,templateCode`；
 - `name`、`code` 必填；`address` 与 `lat/lng` 至少填一组；
+- `templateCode` 选填，指定已标记为模板的校区编码，建校后自动复制其宝藏与任务；
 - 有地址但没有坐标时，后端自动地理编码；地理编码失败的行会在结果中标记，不影响其他行；
 - 管理员账号可留空，系统按学校编码自动生成；初始密码只在导入结果中展示一次，请及时复制或导出；
 - 单次最多 200 所学校，按行独立成功/失败，导入完成会刷新校区列表。
+
+### 学校自助入驻与邀请码
+
+- 登录页「申请开通学校」→ `/apply` 公开表单，提交后获得受理编号；
+- 超管在「后台管理 → 入驻申请」审核：通过时自动建校区、地理编码、生成管理员账号，初始密码仅展示一次；
+- 每个校区有 6-8 位邀请码；学生注册时填写邀请码即自动归入对应学校，校区管理员可重置邀请码；
+- 校区管理员可在「校区管理」维护自己校区的名称、地址、中心与缩放，看不到平台 Key、批量导入与超级管理员配置；
+- 导出：看板支持按事件/用户/排行榜导出 CSV（带 BOM，Excel 打开无乱码），校区管理可直接导出用户报表。
 
 ### 多校区与迁移
 

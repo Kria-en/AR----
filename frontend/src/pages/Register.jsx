@@ -10,7 +10,8 @@ function Register() {
     confirmPassword: '',
     nickname: '',
     studentId: '',
-    schoolId: ''
+    schoolId: '',
+    inviteCode: ''
   })
   const [schools, setSchools] = useState([])
   const [error, setError] = useState('')
@@ -113,6 +114,20 @@ function Register() {
               </select>
             </div>
           )}
+          <div className="input-group">
+            <label>学校邀请码（选填）</label>
+            <input
+              type="text"
+              name="inviteCode"
+              value={formData.inviteCode}
+              onChange={handleChange}
+              placeholder="填写后自动加入对应学校"
+              autoComplete="off"
+            />
+            {formData.inviteCode && (
+              <span className="upload-hint">邀请码优先于上方校区选择，请注意核对。</span>
+            )}
+          </div>
           <div className="input-group">
             <label>密码</label>
             <input

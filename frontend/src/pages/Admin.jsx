@@ -5,6 +5,7 @@ import SchoolPanel from '../components/admin/SchoolPanel'
 import StatsPanel from '../components/admin/StatsPanel'
 import ImportPanel from '../components/admin/ImportPanel'
 import ActivityPanel from '../components/admin/ActivityPanel'
+import ApplicationsPanel from '../components/admin/ApplicationsPanel'
 import TreasurePanel from './admin/TreasurePanel'
 import TaskPanel from './admin/TaskPanel'
 import RecognitionTestPanel from './admin/RecognitionTestPanel'
@@ -17,7 +18,8 @@ const TABS = [
   { key: 'test', label: '识别测试' },
   { key: 'ai', label: 'AI 出题' },
   { key: 'stats', label: '数据看板' },
-  { key: 'schools', label: '校区管理', superOnly: true },
+  { key: 'schools', label: '校区管理' },
+  { key: 'applications', label: '入驻申请', superOnly: true },
   { key: 'import', label: '内容导入' },
   { key: 'activity', label: '活动配置' }
 ]
@@ -101,7 +103,9 @@ function Admin({ user }) {
 
       {activeTab === 'stats' && <StatsPanel isSuperAdmin={superAdmin} />}
 
-      {superAdmin && activeTab === 'schools' && <SchoolPanel />}
+      {activeTab === 'schools' && <SchoolPanel isSuperAdmin={superAdmin} />}
+
+      {superAdmin && activeTab === 'applications' && <ApplicationsPanel />}
 
       {activeTab === 'import' && <ImportPanel isSuperAdmin={superAdmin} />}
 

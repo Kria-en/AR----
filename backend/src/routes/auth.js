@@ -3,6 +3,7 @@ const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const School = require('../models/School');
 const { getDefaultSchool } = require('../middleware/school');
+const { normalizeInviteCode } = require('../services/invite');
 const { auth } = require('../middleware/auth');
 const { createRateLimiter } = require('../utils/rateLimit');
 const router = express.Router();
@@ -51,9 +52,16 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ error: '用户名已存在', code: 'USERNAME_EXISTS' });
     }
 
-    // 校区：显式选择优先，未选择时落到默认校区
+    // 校区：邀请码优先，其次显式选择，最后落到默认校区
     let schoolId = null;
-    if (body.schoolId) {
+    const inviteCode = normalizeInviteCode(body.inviteCode);
+    if (inviteCode) {
+      const school = await School.findOne({ inviteCode, isActive: true });
+      if (!school) {
+        return res.status(400).json({ error: '邀请码无效，请向学校管理员确认', code: 'INVALID_INVITE_CODE' });
+      }
+      schoolId = school._id;
+    } else if (body.schoolId) {
       const school = await School.findOne({ _id: body.schoolId, isActive: true });
       if (!school) {
         return res.status(400).json({ error: '校区不存在或已停用', code: 'INVALID_SCHOOL' });

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../services/api'
 import { useSchool } from '../../context/SchoolContext'
+import { downloadFromApi } from '../../utils/download'
+import { useToast } from '../Toast'
 import Skeleton from '../Skeleton'
 
 const AUDIT_ACTIONS = { create: '新增', update: '修改', delete: '删除' }
@@ -29,12 +31,15 @@ function Overview({ label, value, tone }) {
 // 运营看板：概览、近 N 天趋势、热门地标与活跃用户
 function StatsPanel({ isSuperAdmin = false }) {
   const { currentSchool } = useSchool()
+  const { show } = useToast()
   const [days, setDays] = useState(7)
   const [allSchools, setAllSchools] = useState(false)
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [auditLogs, setAuditLogs] = useState([])
+  const [exportType, setExportType] = useState('events')
+  const [exporting, setExporting] = useState(false)
   const schoolKey = currentSchool ? currentSchool._id : ''
 
   const load = useCallback(async () => {
@@ -62,6 +67,24 @@ function StatsPanel({ isSuperAdmin = false }) {
       .catch(() => setAuditLogs([]))
   }, [days, allSchools, schoolKey])
 
+  const handleExport = async () => {
+    setExporting(true)
+    try {
+      const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '')
+      const labels = { events: '事件', users: '用户', leaderboard: '排行榜' }
+      const scope = isSuperAdmin && allSchools ? '&schoolId=all' : ''
+      await downloadFromApi(
+        `/admin/export?type=${exportType}&days=${days}${scope}`,
+        `校园${labels[exportType]}-${stamp}.csv`
+      )
+      show('已开始下载报表', 'success')
+    } catch (err) {
+      show(err.message || '导出失败', 'error')
+    } finally {
+      setExporting(false)
+    }
+  }
+
   if (loading) return <Skeleton rows={4} />
   if (error) return <div className="card error">{error}</div>
   if (!data) return null
@@ -87,6 +110,14 @@ function StatsPanel({ isSuperAdmin = false }) {
             />
             <span>{isSuperAdmin ? '全部校区' : '本校数据'}</span>
           </label>
+          <select value={exportType} onChange={(e) => setExportType(e.target.value)}>
+            <option value="events">事件明细</option>
+            <option value="users">用户</option>
+            <option value="leaderboard">排行榜</option>
+          </select>
+          <button className="btn btn-secondary btn-sm" onClick={handleExport} disabled={exporting}>
+            {exporting ? '导出中…' : '导出 CSV'}
+          </button>
         </div>
       </div>
 

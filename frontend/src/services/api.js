@@ -106,7 +106,19 @@ export const api = {
       request(`/schools/${id}${force ? '?force=1' : ''}`, { method: 'DELETE' }),
     getAdmin: (id) => request(`/schools/${id}/admin`),
     setAdmin: (id, data) =>
-      request(`/schools/${id}/admin`, { method: 'PUT', body: JSON.stringify(data) })
+      request(`/schools/${id}/admin`, { method: 'PUT', body: JSON.stringify(data) }),
+    apply: (data) => request('/schools/apply', { method: 'POST', body: JSON.stringify(data) }),
+    applications: (status) =>
+      request(`/schools/applications${status ? `?status=${status}` : ''}`),
+    approveApplication: (id) =>
+      request(`/schools/applications/${id}/approve`, { method: 'POST' }),
+    rejectApplication: (id, reviewNote) =>
+      request(`/schools/applications/${id}/reject`, {
+        method: 'POST',
+        body: JSON.stringify({ reviewNote })
+      }),
+    resetInviteCode: (id) =>
+      request(`/schools/${id}/invite-code/reset`, { method: 'POST' })
   },
   system: {
     getMapKey: () => request('/system/map-key'),
@@ -154,6 +166,11 @@ export const api = {
   leaderboard: {
     list: () => request('/leaderboard'),
     rank: () => request('/leaderboard/rank')
+  },
+  notifications: {
+    list: () => request('/notifications'),
+    read: (id) => request(`/notifications/${id}/read`, { method: 'POST' }),
+    create: (data) => request('/notifications', { method: 'POST', body: JSON.stringify(data) })
   },
   ai: {
     status: () => request('/ai/status'),

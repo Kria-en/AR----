@@ -2,6 +2,8 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-route
 import { useState, useEffect } from 'react'
 import Login from './pages/Login'
 import Register from './pages/Register'
+import Apply from './pages/Apply'
+import Notifications from './pages/Notifications'
 import Home from './pages/Home'
 import Map from './pages/Map'
 import AR from './pages/AR'
@@ -76,6 +78,7 @@ function App() {
             <Routes>
               <Route path="/login" element={user ? <Navigate to="/" /> : <Login setUser={setUser} />} />
               <Route path="/register" element={user ? <Navigate to="/" /> : <Register />} />
+              <Route path="/apply" element={<Apply />} />
               <Route path="/" element={user ? <Home user={user} refreshUser={refreshUser} /> : <Navigate to="/login" />} />
               <Route path="/map" element={user ? <Map user={user} /> : <Navigate to="/login" />} />
               <Route
@@ -84,6 +87,10 @@ function App() {
               />
               <Route path="/tasks" element={user ? <Tasks user={user} setUser={setUser} /> : <Navigate to="/login" />} />
               <Route path="/leaderboard" element={user ? <Leaderboard /> : <Navigate to="/login" />} />
+              <Route
+                path="/notifications"
+                element={user ? <Notifications /> : <Navigate to="/login" />}
+              />
               <Route path="/profile" element={user ? <Profile user={user} setUser={setUser} /> : <Navigate to="/login" />} />
               <Route
                 path="/admin"

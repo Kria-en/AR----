@@ -2,6 +2,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const Activity = require('../models/Activity');
 const EventLog = require('../models/EventLog');
+const Notification = require('../models/Notification');
 const Treasure = require('../models/Treasure');
 const { auth, requireAdmin, optionalAuth } = require('../middleware/auth');
 const { requireSchool, schoolScope } = require('../middleware/school');
@@ -137,6 +138,19 @@ router.post('/', auth, requireAdmin, requireSchool, async (req, res) => {
     if (!result.ok) return res.status(400).json({ error: result.message, code: result.code });
 
     const activity = await Activity.create({ ...result.value, schoolId: req.schoolId });
+
+    // 勾选「同步发布通知」时，写入一条本校活动通知
+    if (req.body && req.body.notify) {
+      Notification.create({
+        schoolId: req.schoolId,
+        title: activity.name,
+        content: activity.bannerText || activity.description || '新的校园活动已上线',
+        type: 'activity',
+        link: '/',
+        createdBy: req.user._id
+      }).catch((err) => console.warn('[notify] 活动通知写入失败:', err.message));
+    }
+
     res.json(activity);
   } catch (error) {
     res.status(500).json({ error: '创建活动失败' });

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../../services/api'
 import { useSchool } from '../../context/SchoolContext'
+import { downloadFromApi } from '../../utils/download'
 import AMapPicker from '../AMapPicker'
 import SchoolImportPanel from './SchoolImportPanel'
 import Icon from '../Icon'
@@ -14,11 +15,13 @@ const emptyForm = {
   lat: 39.908823,
   lng: 116.39747,
   zoom: 16,
-  isActive: true
+  isActive: true,
+  isTemplate: false,
+  templateId: ''
 }
 
-// 校区管理：多校区的增删改与地图配置
-function SchoolPanel() {
+// 校区管理：超管可增删改全部；校区管理员只维护自己校区的名称/地址/中心
+function SchoolPanel({ isSuperAdmin = false }) {
   const { show } = useToast()
   const { refresh, currentSchool } = useSchool()
   const [list, setList] = useState([])
@@ -42,18 +45,24 @@ function SchoolPanel() {
 
   const load = async () => {
     try {
-      const [data, mapKey, admins] = await Promise.all([
-        api.schools.list({ all: true, withAdmins: true }),
-        api.system.getMapKey(),
-        api.admins.list()
-      ])
-      setList(Array.isArray(data) ? data : [])
-      setMapKeyForm({
-        amapKey: mapKey.amapKey || '',
-        amapSecurityCode: mapKey.amapSecurityCode || '',
-        webServiceKey: mapKey.webServiceKey || ''
-      })
-      setSuperAdmins(Array.isArray(admins) ? admins : [])
+      if (isSuperAdmin) {
+        const [data, mapKey, admins] = await Promise.all([
+          api.schools.list({ all: true, withAdmins: true }),
+          api.system.getMapKey(),
+          api.admins.list()
+        ])
+        setList(Array.isArray(data) ? data : [])
+        setMapKeyForm({
+          amapKey: mapKey.amapKey || '',
+          amapSecurityCode: mapKey.amapSecurityCode || '',
+          webServiceKey: mapKey.webServiceKey || ''
+        })
+        setSuperAdmins(Array.isArray(admins) ? admins : [])
+      } else {
+        // 校区管理员只拿自己的校区，且不调超管专属接口
+        const data = await api.schools.list()
+        setList(Array.isArray(data) ? data : [])
+      }
     } catch (err) {
       show(err.message || '加载校区失败', 'error')
     } finally {
@@ -84,7 +93,9 @@ function SchoolPanel() {
       lat: school.center?.lat ?? emptyForm.lat,
       lng: school.center?.lng ?? emptyForm.lng,
       zoom: school.zoom || 16,
-      isActive: school.isActive !== false
+      isActive: school.isActive !== false,
+      isTemplate: Boolean(school.isTemplate),
+      templateId: ''
     })
     setShowForm(true)
   }
@@ -93,11 +104,16 @@ function SchoolPanel() {
     e.preventDefault()
     const payload = {
       name: form.name,
-      code: form.code,
       address: form.address,
       center: { lat: Number(form.lat), lng: Number(form.lng) },
-      zoom: Number(form.zoom),
-      isActive: form.isActive
+      zoom: Number(form.zoom)
+    }
+    // 超管专属字段：编码、启停、模板标记、建校时按模板克隆
+    if (isSuperAdmin) {
+      payload.code = form.code
+      payload.isActive = form.isActive
+      payload.isTemplate = form.isTemplate
+      if (!form.id && form.templateId) payload.templateId = form.templateId
     }
     setSaving(true)
     try {
@@ -105,8 +121,14 @@ function SchoolPanel() {
         await api.schools.update(form.id, payload)
         show('校区已更新', 'success')
       } else {
-        await api.schools.create(payload)
-        show('校区已创建', 'success')
+        const created = await api.schools.create(payload)
+        const copied = created && created.copied
+        show(
+          copied
+            ? `校区已创建，已复制 ${copied.treasures.created} 个宝藏与 ${copied.tasks.created} 个任务`
+            : '校区已创建',
+          'success'
+        )
       }
       setShowForm(false)
       setForm(emptyForm)
@@ -174,6 +196,40 @@ function SchoolPanel() {
       show(err.message || '保存地图 Key 失败', 'error')
     } finally {
       setMapKeySaving(false)
+    }
+  }
+
+  const handleCopyInvite = async (school) => {
+    if (!school.inviteCode) {
+      show('该校区还没有邀请码，请先重置生成', 'error')
+      return
+    }
+    try {
+      await navigator.clipboard.writeText(school.inviteCode)
+      show('邀请码已复制', 'success')
+    } catch (err) {
+      show('复制失败，请手动选择文本', 'error')
+    }
+  }
+
+  const handleResetInvite = async (school) => {
+    if (!window.confirm(`重置「${school.name}」的邀请码？旧邀请码将立即失效。`)) return
+    try {
+      const data = await api.schools.resetInviteCode(school._id)
+      show(`新邀请码：${data.inviteCode}`, 'success')
+      await load()
+    } catch (err) {
+      show(err.message || '重置邀请码失败', 'error')
+    }
+  }
+
+  const handleExportUsers = async () => {
+    try {
+      const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '')
+      await downloadFromApi(`/admin/export?type=users`, `校园用户-${stamp}.csv`)
+      show('已开始下载用户报表', 'success')
+    } catch (err) {
+      show(err.message || '导出失败', 'error')
     }
   }
 
@@ -293,19 +349,26 @@ function SchoolPanel() {
       <div className="admin-head">
         <h3 style={{ fontSize: '16px' }}>校区管理</h3>
         <div style={{ display: 'flex', gap: '8px' }}>
-          <button
-            className="btn btn-secondary btn-sm"
-            onClick={() => setShowImport((value) => !value)}
-          >
-            <Icon name="upload" size={16} /> 批量导入
+          <button className="btn btn-secondary btn-sm" onClick={handleExportUsers}>
+            <Icon name="download" size={16} /> 导出用户
           </button>
-          <button className="btn btn-primary btn-sm" onClick={startCreate}>
-            <Icon name="plus" size={16} /> 新增校区
-          </button>
+          {isSuperAdmin && (
+            <button
+              className="btn btn-secondary btn-sm"
+              onClick={() => setShowImport((value) => !value)}
+            >
+              <Icon name="upload" size={16} /> 批量导入
+            </button>
+          )}
+          {isSuperAdmin && (
+            <button className="btn btn-primary btn-sm" onClick={startCreate}>
+              <Icon name="plus" size={16} /> 新增校区
+            </button>
+          )}
         </div>
       </div>
 
-      {showImport && (
+      {isSuperAdmin && showImport && (
         <SchoolImportPanel
           onImported={async () => {
             await load()
@@ -314,48 +377,50 @@ function SchoolPanel() {
         />
       )}
 
-      <div className="card">
-        <h3 className="card-title">平台统一高德地图 Key</h3>
-        <p className="upload-hint mb-16">
-          前端地图与后端地理编码各用一个平台 Key，所有学校共用，学校无需单独申请；配置一次即可。
-        </p>
-        <div className="field-row">
-          <div className="input-group">
-            <label>前端 JS Key（Web端 JS API）</label>
-            <input
-              type="text"
-              value={mapKeyForm.amapKey}
-              onChange={(e) => setMapKeyForm({ ...mapKeyForm, amapKey: e.target.value })}
-              placeholder="留空表示未配置"
-            />
+      {isSuperAdmin && (
+        <div className="card">
+          <h3 className="card-title">平台统一高德地图 Key</h3>
+          <p className="upload-hint mb-16">
+            前端地图与后端地理编码各用一个平台 Key，所有学校共用，学校无需单独申请；配置一次即可。
+          </p>
+          <div className="field-row">
+            <div className="input-group">
+              <label>前端 JS Key（Web端 JS API）</label>
+              <input
+                type="text"
+                value={mapKeyForm.amapKey}
+                onChange={(e) => setMapKeyForm({ ...mapKeyForm, amapKey: e.target.value })}
+                placeholder="留空表示未配置"
+              />
+            </div>
+            <div className="input-group">
+              <label>安全密钥 securityJsCode</label>
+              <input
+                type="text"
+                value={mapKeyForm.amapSecurityCode}
+                onChange={(e) =>
+                  setMapKeyForm({ ...mapKeyForm, amapSecurityCode: e.target.value })
+                }
+                placeholder="留空表示未配置"
+              />
+            </div>
           </div>
           <div className="input-group">
-            <label>安全密钥 securityJsCode</label>
+            <label>Web 服务 Key（仅后端地理编码使用）</label>
             <input
               type="text"
-              value={mapKeyForm.amapSecurityCode}
+              value={mapKeyForm.webServiceKey}
               onChange={(e) =>
-                setMapKeyForm({ ...mapKeyForm, amapSecurityCode: e.target.value })
+                setMapKeyForm({ ...mapKeyForm, webServiceKey: e.target.value })
               }
-              placeholder="留空表示未配置"
+              placeholder="高德控制台选择「Web服务」平台，留空则无法按地址自动定位"
             />
           </div>
+          <button className="btn btn-primary btn-sm" onClick={handleSaveMapKey} disabled={mapKeySaving}>
+            {mapKeySaving ? '保存中…' : '保存平台 Key'}
+          </button>
         </div>
-        <div className="input-group">
-          <label>Web 服务 Key（仅后端地理编码使用）</label>
-          <input
-            type="text"
-            value={mapKeyForm.webServiceKey}
-            onChange={(e) =>
-              setMapKeyForm({ ...mapKeyForm, webServiceKey: e.target.value })
-            }
-            placeholder="高德控制台选择「Web服务」平台，留空则无法按地址自动定位"
-          />
-        </div>
-        <button className="btn btn-primary btn-sm" onClick={handleSaveMapKey} disabled={mapKeySaving}>
-          {mapKeySaving ? '保存中…' : '保存平台 Key'}
-        </button>
-      </div>
+      )}
 
       {showForm && (
         <div className="card">
@@ -372,17 +437,39 @@ function SchoolPanel() {
                   required
                 />
               </div>
-              <div className="input-group">
-                <label>校区编码 *</label>
-                <input
-                  type="text"
-                  value={form.code}
-                  onChange={(e) => setForm({ ...form, code: e.target.value })}
-                  placeholder="如 east-campus"
-                  required
-                />
-              </div>
+              {isSuperAdmin && (
+                <div className="input-group">
+                  <label>校区编码 *</label>
+                  <input
+                    type="text"
+                    value={form.code}
+                    onChange={(e) => setForm({ ...form, code: e.target.value })}
+                    placeholder="如 east-campus"
+                    required
+                  />
+                </div>
+              )}
             </div>
+
+            {isSuperAdmin && !form.id && list.some((item) => item.isTemplate) && (
+              <div className="input-group">
+                <label>从模板校区复制内容（选填）</label>
+                <select
+                  value={form.templateId}
+                  onChange={(e) => setForm({ ...form, templateId: e.target.value })}
+                >
+                  <option value="">不复制，创建空白校区</option>
+                  {list
+                    .filter((item) => item.isTemplate)
+                    .map((item) => (
+                      <option key={item._id} value={item._id}>
+                        {item.name}（{item.code}）
+                      </option>
+                    ))}
+                </select>
+                <span className="upload-hint">会复制模板校区的宝藏（含参考图）与任务，不复制用户与活动。</span>
+              </div>
+            )}
 
             <div className="input-group">
               <label>学校地址</label>
@@ -456,16 +543,32 @@ function SchoolPanel() {
               </div>
             )}
 
-            <div className="input-group">
-              <label className="switch">
-                <input
-                  type="checkbox"
-                  checked={form.isActive}
-                  onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
-                />
-                <span>{form.isActive ? '启用' : '停用'}</span>
-              </label>
-            </div>
+            {isSuperAdmin && (
+              <div className="input-group">
+                <label className="switch">
+                  <input
+                    type="checkbox"
+                    checked={form.isActive}
+                    onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
+                  />
+                  <span>{form.isActive ? '启用' : '停用'}</span>
+                </label>
+              </div>
+            )}
+
+            {isSuperAdmin && (
+              <div className="input-group">
+                <label className="switch">
+                  <input
+                    type="checkbox"
+                    checked={form.isTemplate}
+                    onChange={(e) => setForm({ ...form, isTemplate: e.target.checked })}
+                  />
+                  <span>{form.isTemplate ? '作为模板校区' : '普通校区'}</span>
+                </label>
+                <span className="upload-hint">模板校区会出现在新建校区的「复制内容」下拉中。</span>
+              </div>
+            )}
 
             <div className="grid-2">
               <button type="button" className="btn btn-secondary" onClick={() => setShowForm(false)}>
@@ -540,6 +643,9 @@ function SchoolPanel() {
               <div className="grow">
                 <div style={{ fontWeight: 700, fontSize: '15px' }}>
                   {school.name}
+                  {school.isTemplate && (
+                    <span className="badge badge-primary" style={{ marginLeft: 8 }}>模板</span>
+                  )}
                   {!school.isActive && <span className="badge badge-muted" style={{ marginLeft: 8 }}>已停用</span>}
                 </div>
                 <div className="admin-meta">
@@ -552,41 +658,67 @@ function SchoolPanel() {
                     </>
                   ) : null}
                   <br />
+                  邀请码：
+                  {school.inviteCode ? (
+                    <span className="invite-code">{school.inviteCode}</span>
+                  ) : (
+                    '未生成'
+                  )}
+                  {' · '}
                   高德 Key：
                   {school.hasPlatformKey
                     ? '平台统一 Key'
                     : school.hasOwnAmapKey
                       ? '历史校区 Key'
-                      : '未配置'}{' '}
-                  · 管理员：
-                  {school.admin ? `${school.admin.username}（${school.admin.nickname}）` : '未设置'}
+                      : '未配置'}
+                  {isSuperAdmin && (
+                    <>
+                      {' '}· 管理员：
+                      {school.admin ? `${school.admin.username}（${school.admin.nickname}）` : '未设置'}
+                    </>
+                  )}
                 </div>
               </div>
               <div className="admin-item-actions">
-                <button className="btn btn-secondary btn-sm" onClick={() => startAdmin(school)}>
-                  管理员
+                {school.inviteCode && (
+                  <button className="btn btn-secondary btn-sm" onClick={() => handleCopyInvite(school)}>
+                    复制邀请码
+                  </button>
+                )}
+                <button className="btn btn-secondary btn-sm" onClick={() => handleResetInvite(school)}>
+                  重置邀请码
                 </button>
+                {isSuperAdmin && (
+                  <button className="btn btn-secondary btn-sm" onClick={() => startAdmin(school)}>
+                    管理员
+                  </button>
+                )}
                 <button className="btn btn-secondary btn-sm" onClick={() => startEdit(school)}>
                   编辑
                 </button>
-                <button
-                  className={`btn ${school.isActive ? 'btn-danger' : 'btn-primary'} btn-sm`}
-                  onClick={() => toggleActive(school)}
-                >
-                  {school.isActive ? '停用' : '启用'}
-                </button>
-                <button
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => handleDeleteSchool(school)}
-                >
-                  删除
-                </button>
+                {isSuperAdmin && (
+                  <>
+                    <button
+                      className={`btn ${school.isActive ? 'btn-danger' : 'btn-primary'} btn-sm`}
+                      onClick={() => toggleActive(school)}
+                    >
+                      {school.isActive ? '停用' : '启用'}
+                    </button>
+                    <button
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => handleDeleteSchool(school)}
+                    >
+                      删除
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           </div>
         ))
       )}
 
+      {isSuperAdmin && (
       <div className="card" style={{ marginTop: '16px' }}>
         <div className="admin-head" style={{ marginBottom: '12px' }}>
           <h3 className="card-title" style={{ margin: 0 }}>
@@ -674,6 +806,7 @@ function SchoolPanel() {
           </div>
         ))}
       </div>
+      )}
     </>
   )
 }

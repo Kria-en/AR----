@@ -36,6 +36,7 @@ const aiRoutes = require('./routes/ai');
 const teamRoutes = require('./routes/teams');
 const systemRoutes = require('./routes/system');
 const adminRoutes = require('./routes/admins');
+const notificationRoutes = require('./routes/notifications');
 
 const config = assertConfig();
 
@@ -110,6 +111,7 @@ app.use('/api/ai', aiRoutes);
 app.use('/api/teams', teamRoutes);
 app.use('/api/system', systemRoutes);
 app.use('/api/admins', adminRoutes);
+app.use('/api/notifications', notificationRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

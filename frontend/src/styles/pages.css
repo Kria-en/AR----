@@ -707,6 +707,12 @@
   margin-top: 6px;
   line-height: 1.6;
 }
+.invite-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 1px;
+  color: var(--primary);
+  padding: 0 4px;
+}
 .test-result {
   margin-top: 12px;
   padding: 12px;
