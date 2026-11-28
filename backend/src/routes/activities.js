@@ -7,6 +7,7 @@ const { auth, requireAdmin, optionalAuth } = require('../middleware/auth');
 const { requireSchool, schoolScope } = require('../middleware/school');
 const { listActiveActivities } = require('../services/activity');
 const { evaluateAchievements } = require('../utils/achievements');
+const { emitLeaderboardUpdate } = require('../utils/realtime');
 const router = express.Router();
 
 const THEME_RE = /^#[0-9a-fA-F]{3,8}$/;
@@ -218,7 +219,7 @@ router.post('/:id/checkin', auth, requireSchool, async (req, res) => {
     }).catch((err) => console.warn('[eventlog] checkin 写入失败:', err.message));
 
     const io = req.app.get('io');
-    if (io) io.emit('leaderboard:update');
+    emitLeaderboardUpdate(io, req.schoolId);
 
     res.json({
       message: '签到成功',

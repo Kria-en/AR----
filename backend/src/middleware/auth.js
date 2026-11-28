@@ -2,6 +2,12 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 
+// token 版本一致才允许继续；旧 token 没有 v 字段时按 0 兼容
+function isTokenVersionValid(decoded, user) {
+  if (!user) return false;
+  return (Number(decoded && decoded.v) || 0) === (Number(user.tokenVersion) || 0);
+}
+
 async function auth(req, res, next) {
   try {
     // 全局 optionalAuth 已解析过登录态，直接复用，避免重复查库
@@ -13,6 +19,9 @@ async function auth(req, res, next) {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     const user = await User.findById(decoded.userId);
     if (!user) return res.status(401).json({ error: '用户不存在', code: 'UNAUTHORIZED' });
+    if (!isTokenVersionValid(decoded, user)) {
+      return res.status(401).json({ error: '登录已失效，请重新登录', code: 'TOKEN_REVOKED' });
+    }
 
     req.user = user;
     next();
@@ -27,7 +36,8 @@ async function optionalAuth(req, res, next) {
   if (!token) return next();
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    req.user = await User.findById(decoded.userId);
+    const user = await User.findById(decoded.userId);
+    req.user = isTokenVersionValid(decoded, user) ? user : null;
   } catch (error) {
     req.user = null;
   }

@@ -3,8 +3,16 @@ const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const School = require('../models/School');
 const { getDefaultSchool } = require('../middleware/school');
+const { auth } = require('../middleware/auth');
 const { createRateLimiter } = require('../utils/rateLimit');
 const router = express.Router();
+
+// 签发带会话版本的 token，登出后版本自增即可让旧 token 失效
+function signToken(user) {
+  return jwt.sign({ userId: user._id, v: Number(user.tokenVersion) || 0 }, process.env.JWT_SECRET, {
+    expiresIn: '7d'
+  });
+}
 
 // 登录/注册限流：单进程内存实现，单实例部署足够；多实例需换 Redis
 const loginLimiter = createRateLimiter({ windowMs: 60000, max: 10 });
@@ -58,7 +66,7 @@ router.post('/register', async (req, res) => {
 
     const user = new User({ username, passwordHash: password, nickname, studentId, schoolId });
     await user.save();
-    const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET, { expiresIn: '7d' });
+    const token = signToken(user);
     res.json({
       token,
       user: {
@@ -86,7 +94,7 @@ router.post('/login', async (req, res) => {
     if (!user || !(await user.comparePassword(password))) {
       return res.status(401).json({ error: '用户名或密码错误', code: 'INVALID_CREDENTIALS' });
     }
-    const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET, { expiresIn: '7d' });
+    const token = signToken(user);
     // 兼容未写入 role 的历史管理员：isAdmin/admin 用户名视为超级管理员
     const role = user.role || (user.isAdmin === true || user.username === 'admin' ? 'superadmin' : 'user');
     res.json({
@@ -106,6 +114,33 @@ router.post('/login', async (req, res) => {
   } catch (error) {
     console.error('登录失败:', error);
     res.status(500).json({ error: '登录失败', code: 'INTERNAL_ERROR' });
+  }
+});
+
+// 登出：自增会话版本，使已签发的 token 立即失效（多端同时生效）
+router.post('/logout', auth, async (req, res) => {
+  try {
+    await User.updateOne({ _id: req.user._id }, { $inc: { tokenVersion: 1 } });
+    res.json({ message: '已退出登录' });
+  } catch (error) {
+    console.error('退出登录失败:', error);
+    res.status(500).json({ error: '退出登录失败', code: 'INTERNAL_ERROR' });
+  }
+});
+
+// 续签：剩余有效期不足 1 天时重新签发 7 天 token
+router.post('/refresh', auth, (req, res) => {
+  try {
+    const token = req.headers.authorization?.replace('Bearer ', '') || '';
+    const decoded = jwt.decode(token) || {};
+    const expiresAt = decoded.exp ? decoded.exp * 1000 : 0;
+    const oneDay = 24 * 60 * 60 * 1000;
+    if (expiresAt && expiresAt - Date.now() > oneDay) {
+      return res.json({ token, refreshed: false });
+    }
+    res.json({ token: signToken(req.user), refreshed: true });
+  } catch (error) {
+    res.status(500).json({ error: '续签失败', code: 'INTERNAL_ERROR' });
   }
 });
 

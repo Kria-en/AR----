@@ -5,6 +5,7 @@ const EventLog = require('../models/EventLog');
 const Treasure = require('../models/Treasure');
 const User = require('../models/User');
 const School = require('../models/School');
+const AdminAuditLog = require('../models/AdminAuditLog');
 const { auth, isSuperAdmin, requireAdmin } = require('../middleware/auth');
 const router = express.Router();
 
@@ -176,6 +177,36 @@ router.get('/stats', auth, requireAdmin, async (req, res) => {
   } catch (error) {
     console.error('[admin] 统计失败:', error);
     res.status(500).json({ error: '获取统计数据失败' });
+  }
+});
+
+// 操作记录：超级管理员可跨校查看，校区管理员只看本校
+router.get('/audit', auth, requireAdmin, async (req, res) => {
+  try {
+    const days = clampDays(req.query.days);
+    const since = new Date(Date.now() - days * DAY_MS);
+    const query = { createdAt: { $gte: since } };
+
+    if (isSuperAdmin(req.user)) {
+      if (req.query.schoolId && req.query.schoolId !== 'all') {
+        if (!mongoose.isValidObjectId(req.query.schoolId)) {
+          return res.status(400).json({ error: '校区参数不合法', code: 'INVALID_SCHOOL' });
+        }
+        query.schoolId = req.query.schoolId;
+      }
+    } else {
+      if (!req.user.schoolId) return res.json([]);
+      query.schoolId = req.user.schoolId;
+    }
+
+    const logs = await AdminAuditLog.find(query)
+      .sort({ createdAt: -1 })
+      .limit(200)
+      .select('actorName actorRole schoolId action targetType targetId detail createdAt')
+      .lean();
+    res.json(logs);
+  } catch (error) {
+    res.status(500).json({ error: '获取操作记录失败' });
   }
 });
 

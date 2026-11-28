@@ -27,6 +27,8 @@ const userSchema = new mongoose.Schema({
   },
   // 管理员标记；历史数据里 admin 用户名仍可通过 isAdminUser() 兜底识别
   isAdmin: { type: Boolean, default: false },
+  // 会话版本：登出时自增，使已签发的 JWT 立即失效
+  tokenVersion: { type: Number, default: 0 },
   createdAt: { type: Date, default: Date.now }
 });
 

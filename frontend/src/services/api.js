@@ -31,6 +31,13 @@ async function request(endpoint, options = {}) {
   }
 
   if (!response.ok) {
+    // 会话失效统一处理：清除本地登录态并回到登录页（登录接口本身除外）
+    if (response.status === 401 && token) {
+      localStorage.removeItem('token')
+      localStorage.removeItem('user')
+      localStorage.removeItem('schoolId')
+      if (window.location.pathname !== '/login') window.location.assign('/login')
+    }
     const error = new Error((data && data.error) || '请求失败')
     error.status = response.status
     error.code = data && data.code
@@ -52,7 +59,9 @@ export const api = {
     login: (data) =>
       request('/auth/login', { method: 'POST', body: JSON.stringify(data) }).then(rememberSchool),
     register: (data) =>
-      request('/auth/register', { method: 'POST', body: JSON.stringify(data) }).then(rememberSchool)
+      request('/auth/register', { method: 'POST', body: JSON.stringify(data) }).then(rememberSchool),
+    logout: () => request('/auth/logout', { method: 'POST' }),
+    refresh: () => request('/auth/refresh', { method: 'POST' })
   },
   users: {
     me: () => request('/users/me'),
@@ -130,6 +139,8 @@ export const api = {
   admin: {
     stats: (days = 7, schoolId) =>
       request(`/admin/stats?days=${days}${schoolId ? `&schoolId=${schoolId}` : ''}`),
+    audit: (days = 7, schoolId) =>
+      request(`/admin/audit?days=${days}${schoolId ? `&schoolId=${schoolId}` : ''}`),
     importPreview: (payload) =>
       request('/admin/import/preview', { method: 'POST', body: JSON.stringify(payload) }),
     importContent: (payload) =>

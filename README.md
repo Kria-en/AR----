@@ -73,7 +73,8 @@ node scripts/initDb.js          # 重置为 5 个示例宝藏 + 3 道示例题
 ```
 ├── backend/
 │   ├── src/
-│   │   ├── middleware/auth.js      # 统一鉴权 + 管理员校验
+│   │   ├── middleware/auth.js      # 统一鉴权 + 角色校验 + token 版本吊销
+│   │   ├── middleware/audit.js     # 管理员写操作审计
 │   │   ├── middleware/school.js    # 校区上下文（X-School-Id 解析）
 │   │   ├── models/School.js        # 校区（中心/缩放/高德 Key）
 │   │   ├── models/EventLog.js      # 解锁/答题事件埋点
@@ -100,6 +101,9 @@ node scripts/initDb.js          # 重置为 5 个示例宝藏 + 3 道示例题
 │   │   ├── components/AIGuide.jsx   # AI 向导抽屉（Portal + 打字机 + TTS）
 │   │   ├── components/AdminAIPanel.jsx # AI 出题助手
 │   │   ├── components/CampusMap.jsx # 高德真实校园地图
+│   │   ├── components/ar/ARStage.jsx # AR 舞台（画面/识别框/罗盘/操作）
+│   │   ├── hooks/                   # 相机、帧率、识别、二维码、定位
+│   │   ├── pages/admin/             # 宝藏/任务/识别测试面板
 │   │   ├── components/AMapPicker.jsx # 后台地图选点
 │   │   ├── components/admin/         # 校区/看板/导入/活动面板
 │   │   ├── context/SchoolContext.jsx # 多校区上下文（X-School-Id）
@@ -179,6 +183,9 @@ AI_TIMEOUT_MS=20000
 | 接口 | 方法 | 说明 |
 |------|------|------|
 | `/api/auth/register`、`/api/auth/login` | POST | 注册 / 登录 |
+| `/api/auth/logout` | POST | 登出并吊销当前账号的全部 token（`tokenVersion` 自增） |
+| `/api/auth/refresh` | POST | 剩余有效期不足 1 天时续签 |
+| `/api/admin/audit` | GET | 管理员操作记录（超管跨校，校区管理员限本校） |
 | `/api/users/me`、`/api/users/me/achievements` | GET | 当前用户 / 成就进度 |
 | `/api/treasures` | GET | 宝藏列表（不含参考图） |
 | `/api/treasures/landmarks` | GET | AR 用：含参考图、阈值、坐标、AI 人格 |
@@ -263,7 +270,7 @@ npm run migrate:images    # base64 地标图落盘到 backend/uploads/，接口�
 
 ```bash
 cd backend
-npm test                       # AI 服务层单元测试（无需网络/MongoDB）
+npm test                       # 单元测试 + 接口集成测试（未配置 MONGODB_URI 时自动跳过集成）
 node scripts/smoke-ai.js       # 接口冒烟（需后端已启动）
 
 cd frontend

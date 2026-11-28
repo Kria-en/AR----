@@ -71,7 +71,13 @@ function Profile({ user, setUser }) {
     }
   }
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    // 先通知服务端吊销 token，失败也继续清理本地状态
+    try {
+      await api.auth.logout()
+    } catch (err) {
+      // 令牌已失效或网络异常时忽略
+    }
     localStorage.removeItem('token')
     localStorage.removeItem('user')
     localStorage.removeItem('schoolId')

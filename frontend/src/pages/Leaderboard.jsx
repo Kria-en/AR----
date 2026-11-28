@@ -29,6 +29,11 @@ function Leaderboard() {
     setLoading(true)
     loadData()
     const socket = io()
+    // 携带 token 加入本校排行榜房间，避免跨校刷新
+    socket.emit('join_leaderboard', {
+      token: localStorage.getItem('token'),
+      schoolId: schoolKey
+    })
     const handler = () => loadData()
     socket.on('leaderboard:update', handler)
     return () => {

@@ -10,6 +10,7 @@ const { isExactAnswer, isAnswerCorrect } = require('../services/answerMatch');
 const { judgeAnswer } = require('../services/aiContent');
 const { getActiveActivity } = require('../services/activity');
 const { rewardFor } = require('../services/activityReward');
+const { emitLeaderboardUpdate } = require('../utils/realtime');
 const router = express.Router();
 
 const isAdmin = (req) => isAdminUser(req.user);
@@ -129,7 +130,7 @@ router.post('/:id/answer', auth, async (req, res) => {
     });
 
     const io = req.app.get('io');
-    if (io) io.emit('leaderboard:update');
+    emitLeaderboardUpdate(io, req.schoolId);
 
     res.json({
       correct: true,

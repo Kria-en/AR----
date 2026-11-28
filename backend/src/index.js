@@ -12,6 +12,8 @@ const { optionalAuth } = require('./middleware/auth');
 const User = require('./models/User');
 const Team = require('./models/Team');
 const { resolveSchool } = require('./middleware/school');
+const { auditWrites } = require('./middleware/audit');
+const { leaderboardRoom } = require('./utils/realtime');
 const {
   createRequestLogger,
   securityHeaders,
@@ -83,6 +85,16 @@ app.use(optionalAuth);
 // 校区上下文：按 X-School-Id / 用户归属 / 默认校区解析到 req.schoolId
 app.use(resolveSchool);
 
+// 管理员写操作审计：按业务域记录，失败不影响主流程
+app.use('/api/treasures', auditWrites('treasure'));
+app.use('/api/tasks', auditWrites('task'));
+app.use('/api/activities', auditWrites('activity'));
+app.use('/api/schools', auditWrites('school'));
+app.use('/api/admins', auditWrites('admin'));
+app.use('/api/admin', auditWrites('admin-content'));
+app.use('/api/ai', auditWrites('ai'));
+app.use('/api/system', auditWrites('system'));
+
 app.use(cors({ origin: config.corsOrigin, credentials: false }));
 
 app.use('/api/auth', authRoutes);
@@ -109,8 +121,22 @@ const teamRoom = (teamId) => `team:${teamId}`;
 io.on('connection', (socket) => {
   console.log('User connected:', socket.id);
 
-  socket.on('join_leaderboard', () => {
-    socket.join('leaderboard_room');
+  // 排行榜房间：必须携带有效 token，按校区隔离广播
+  socket.on('join_leaderboard', async (payload = {}) => {
+    try {
+      const decoded = jwt.verify(String(payload.token || ''), process.env.JWT_SECRET);
+      const user = await User.findById(decoded.userId).select('schoolId tokenVersion');
+      if (!user) return;
+      if ((Number(decoded.v) || 0) !== (Number(user.tokenVersion) || 0)) return;
+      const requested =
+        payload.schoolId && mongoose.isValidObjectId(payload.schoolId)
+          ? String(payload.schoolId)
+          : String(user.schoolId || '');
+      socket.join(leaderboardRoom(requested));
+      socket.data.leaderboardRoom = leaderboardRoom(requested);
+    } catch (err) {
+      // 未登录或 token 失效时不加入任何房间
+    }
   });
 
   // 加入队伍实时房间（需携带登录 token，校验队伍成员身份）
@@ -119,8 +145,9 @@ io.on('connection', (socket) => {
       const teamId = String(payload.teamId || '');
       if (!mongoose.isValidObjectId(teamId)) return;
       const decoded = jwt.verify(String(payload.token || ''), process.env.JWT_SECRET);
-      const user = await User.findById(decoded.userId).select('nickname');
+      const user = await User.findById(decoded.userId).select('nickname tokenVersion');
       if (!user) return;
+      if ((Number(decoded.v) || 0) !== (Number(user.tokenVersion) || 0)) return;
       const team = await Team.findOne({ _id: teamId, members: user._id }).select('_id');
       if (!team) return;
 
@@ -252,6 +279,9 @@ async function start() {
   });
 }
 
-start();
+// 仅在直接运行时启动服务；测试可 require 后自行 listen(0)
+if (require.main === module) {
+  start();
+}
 
-module.exports = { app, io };
+module.exports = { app, io, start };

@@ -3,6 +3,18 @@ import { api } from '../../services/api'
 import { useSchool } from '../../context/SchoolContext'
 import Skeleton from '../Skeleton'
 
+const AUDIT_ACTIONS = { create: '新增', update: '修改', delete: '删除' }
+const AUDIT_TARGETS = {
+  treasure: '宝藏',
+  task: '任务',
+  activity: '活动',
+  school: '校区',
+  admin: '管理员',
+  'admin-content': '内容',
+  ai: 'AI 内容',
+  system: '系统配置'
+}
+
 function Overview({ label, value, tone }) {
   return (
     <div className="stat">
@@ -22,6 +34,7 @@ function StatsPanel({ isSuperAdmin = false }) {
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [auditLogs, setAuditLogs] = useState([])
   const schoolKey = currentSchool ? currentSchool._id : ''
 
   const load = useCallback(async () => {
@@ -40,6 +53,14 @@ function StatsPanel({ isSuperAdmin = false }) {
   useEffect(() => {
     load()
   }, [load])
+
+  // 操作记录单独加载，失败不影响主看板
+  useEffect(() => {
+    api.admin
+      .audit(days, allSchools ? 'all' : undefined)
+      .then((logs) => setAuditLogs(Array.isArray(logs) ? logs : []))
+      .catch(() => setAuditLogs([]))
+  }, [days, allSchools, schoolKey])
 
   if (loading) return <Skeleton rows={4} />
   if (error) return <div className="card error">{error}</div>
@@ -126,6 +147,25 @@ function StatsPanel({ isSuperAdmin = false }) {
             <div key={String(item.userId)} className="rank-row">
               <span className="grow">{item.nickname}</span>
               <strong>{item.count}</strong>
+            </div>
+          ))
+        )}
+      </div>
+
+      <div className="card">
+        <h3 className="card-title">操作记录</h3>
+        {auditLogs.length === 0 ? (
+          <p className="muted" style={{ fontSize: '13px' }}>暂无管理操作</p>
+        ) : (
+          auditLogs.slice(0, 50).map((item) => (
+            <div key={String(item._id)} className="rank-row">
+              <span className="grow" style={{ fontSize: '13px' }}>
+                {item.actorName || '管理员'} · {AUDIT_ACTIONS[item.action] || item.action}
+                {item.targetType ? ` ${AUDIT_TARGETS[item.targetType] || item.targetType}` : ''}
+                <span className="muted" style={{ marginLeft: '8px', fontSize: '12px' }}>
+                  {new Date(item.createdAt).toLocaleString('zh-CN')}
+                </span>
+              </span>
             </div>
           ))
         )}

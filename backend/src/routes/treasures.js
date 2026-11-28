@@ -10,6 +10,7 @@ const { normalizeTreasurePayload } = require('../services/treasurePayload');
 const { materializeImages } = require('../services/assetStore');
 const { getActiveActivity } = require('../services/activity');
 const { rewardFor } = require('../services/activityReward');
+const { emitLeaderboardUpdate } = require('../utils/realtime');
 const router = express.Router();
 
 // 把参考图统一落盘为 URL（dataURL 才会被转换）
@@ -163,7 +164,7 @@ router.post('/:id/unlock', auth, async (req, res) => {
     }).catch((err) => console.warn('[eventlog] unlock 写入失败:', err.message));
 
     const io = req.app.get('io');
-    if (io) io.emit('leaderboard:update');
+    emitLeaderboardUpdate(io, treasure.schoolId || req.schoolId);
 
     res.json({
       message: '解锁成功',
