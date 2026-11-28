@@ -34,9 +34,24 @@ async function optionalAuth(req, res, next) {
   next();
 }
 
+// 超级管理员：可跨校区管理；兼容历史上 isAdmin / admin 用户名的旧数据
+function isSuperAdmin(user) {
+  if (!user) return false;
+  if (user.role === 'superadmin') return true;
+  if (user.role === 'admin') return false;
+  return user.isAdmin === true || user.username === 'admin';
+}
+
 // 兼容两种管理员判定：显式字段，或历史上用用户名约定的 admin
 function isAdminUser(user) {
-  return Boolean(user && (user.isAdmin === true || user.username === 'admin'));
+  if (!user) return false;
+  if (user.role === 'admin' || user.role === 'superadmin') return true;
+  return user.isAdmin === true || user.username === 'admin';
+}
+
+// 校区管理员：有管理权限但只能操作自己绑定的校区
+function isSchoolAdmin(user) {
+  return isAdminUser(user) && !isSuperAdmin(user);
 }
 
 function requireAdmin(req, res, next) {
@@ -46,4 +61,19 @@ function requireAdmin(req, res, next) {
   next();
 }
 
-module.exports = { auth, optionalAuth, isAdminUser, requireAdmin };
+function requireSuperAdmin(req, res, next) {
+  if (!isSuperAdmin(req.user)) {
+    return res.status(403).json({ error: '需要超级管理员权限', code: 'FORBIDDEN' });
+  }
+  next();
+}
+
+module.exports = {
+  auth,
+  optionalAuth,
+  isAdminUser,
+  isSuperAdmin,
+  isSchoolAdmin,
+  requireAdmin,
+  requireSuperAdmin
+};

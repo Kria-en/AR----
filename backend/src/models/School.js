@@ -4,6 +4,7 @@ const mongoose = require('mongoose');
 const schoolSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true, maxlength: 40 },
   code: { type: String, required: true, unique: true, trim: true, lowercase: true },
+  address: { type: String, default: '', trim: true, maxlength: 120 },
   center: {
     lat: { type: Number, default: 39.908823 },
     lng: { type: Number, default: 116.39747 }

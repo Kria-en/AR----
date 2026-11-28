@@ -283,10 +283,12 @@ function genericPreset(treasure) {
   };
 }
 
+// 生成草稿只包含故事碎片与题目；角色人格不再由 AI 工坊产出。
 function mockDraft(treasure) {
   const preset = PRESETS[treasure.markerId] || genericPreset(treasure);
+  const { storyFragment, tasks } = preset;
   // 深拷贝，避免调用方修改预置内容
-  return JSON.parse(JSON.stringify(preset));
+  return JSON.parse(JSON.stringify({ storyFragment, tasks }));
 }
 
 function mockJudge({ task, answer }) {
@@ -345,7 +347,8 @@ function mockIdentify() {
 }
 
 function mockPersona(treasure) {
-  return mockDraft(treasure).persona;
+  const preset = PRESETS[treasure.markerId] || genericPreset(treasure);
+  return JSON.parse(JSON.stringify(preset.persona));
 }
 
 module.exports = {

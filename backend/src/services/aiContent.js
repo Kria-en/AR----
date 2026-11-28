@@ -28,12 +28,7 @@ const LIMITS = {
   option: 60,
   hint: 60,
   explanation: 120,
-  story: 200,
-  personaName: 20,
-  personaTitle: 30,
-  personaTone: 40,
-  greeting: 80,
-  knowledge: 60
+  story: 200
 };
 
 function text(value, max) {
@@ -52,20 +47,6 @@ function clampInt(value, min, max, fallback) {
  */
 function sanitizeDraft(input) {
   const source = input && typeof input === 'object' ? input : {};
-  const rawPersona = source.persona && typeof source.persona === 'object' ? source.persona : {};
-  const rawKnowledge = Array.isArray(rawPersona.knowledge) ? rawPersona.knowledge : [];
-
-  const persona = {
-    name: text(rawPersona.name, LIMITS.personaName),
-    title: text(rawPersona.title, LIMITS.personaTitle),
-    tone: text(rawPersona.tone, LIMITS.personaTone),
-    greeting: text(rawPersona.greeting, LIMITS.greeting),
-    knowledge: rawKnowledge
-      .map((item) => text(item, LIMITS.knowledge))
-      .filter(Boolean)
-      .slice(0, 5)
-  };
-
   const rawTasks = Array.isArray(source.tasks) ? source.tasks : [];
   const tasks = rawTasks.slice(0, 3).map((item) => {
     const raw = item && typeof item === 'object' ? item : {};
@@ -88,7 +69,6 @@ function sanitizeDraft(input) {
   });
 
   return {
-    persona,
     storyFragment: text(source.storyFragment, LIMITS.story),
     tasks
   };
@@ -101,9 +81,6 @@ function validateDraft(input) {
   const draft = sanitizeDraft(input);
   const errors = [];
 
-  if (!draft.persona.name) errors.push('缺少角色名');
-  if (!draft.persona.title) errors.push('缺少角色身份');
-  if (draft.persona.knowledge.length < 3) errors.push('角色知识至少 3 条');
   if (!draft.storyFragment) errors.push('缺少故事碎片');
 
   if (draft.tasks.length !== 3) {

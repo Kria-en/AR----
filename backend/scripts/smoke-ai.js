@@ -56,11 +56,11 @@ async function main() {
 
   const generated = await request('/ai/generate', { method: 'POST', token, body: { treasureId: treasure._id } });
   check(
-    '生成草稿（3 题 + 人格）',
+    '生成草稿（故事 + 3 题）',
     generated.status === 200 &&
       generated.data.draft &&
       generated.data.draft.tasks.length === 3 &&
-      Boolean(generated.data.draft.persona.name),
+      Boolean(generated.data.draft.storyFragment),
     `status=${generated.status}`
   );
 

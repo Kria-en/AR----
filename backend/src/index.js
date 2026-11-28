@@ -3,11 +3,14 @@ const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
 const http = require('http');
+const jwt = require('jsonwebtoken');
 const { Server } = require('socket.io');
 require('dotenv').config();
 
 const { assertConfig } = require('./config');
 const { optionalAuth } = require('./middleware/auth');
+const User = require('./models/User');
+const Team = require('./models/Team');
 const { resolveSchool } = require('./middleware/school');
 const {
   createRequestLogger,
@@ -28,6 +31,9 @@ const activityRoutes = require('./routes/activities');
 const adminStatsRoutes = require('./routes/adminStats');
 const adminContentRoutes = require('./routes/adminContent');
 const aiRoutes = require('./routes/ai');
+const teamRoutes = require('./routes/teams');
+const systemRoutes = require('./routes/system');
+const adminRoutes = require('./routes/admins');
 
 const config = assertConfig();
 
@@ -89,9 +95,16 @@ app.use('/api/activities', activityRoutes);
 app.use('/api/admin', adminStatsRoutes);
 app.use('/api/admin', adminContentRoutes);
 app.use('/api/ai', aiRoutes);
+app.use('/api/teams', teamRoutes);
+app.use('/api/system', systemRoutes);
+app.use('/api/admins', adminRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
+
+// 组队位置：内存保存最近一次上报，用于新加入成员的快照
+const teamLocations = new Map();
+const teamRoom = (teamId) => `team:${teamId}`;
 
 io.on('connection', (socket) => {
   console.log('User connected:', socket.id);
@@ -100,7 +113,65 @@ io.on('connection', (socket) => {
     socket.join('leaderboard_room');
   });
 
+  // 加入队伍实时房间（需携带登录 token，校验队伍成员身份）
+  socket.on('team:join', async (payload = {}) => {
+    try {
+      const teamId = String(payload.teamId || '');
+      if (!mongoose.isValidObjectId(teamId)) return;
+      const decoded = jwt.verify(String(payload.token || ''), process.env.JWT_SECRET);
+      const user = await User.findById(decoded.userId).select('nickname');
+      if (!user) return;
+      const team = await Team.findOne({ _id: teamId, members: user._id }).select('_id');
+      if (!team) return;
+
+      if (socket.data.teamId) socket.leave(teamRoom(socket.data.teamId));
+      socket.join(teamRoom(teamId));
+      socket.data.teamId = teamId;
+      socket.data.userId = String(user._id);
+      socket.data.nickname = user.nickname;
+
+      const positions = teamLocations.get(teamId);
+      socket.emit('team:members', {
+        members: positions ? Array.from(positions.values()) : []
+      });
+    } catch (err) {
+      // 无效 token 或队伍不存在时静默忽略
+    }
+  });
+
+  // 队员位置上报：只接受合法经纬度，内存保留最新位置
+  socket.on('team:location', (payload = {}) => {
+    const teamId = socket.data.teamId;
+    if (!teamId || !socket.data.userId) return;
+    const lat = Number(payload.lat);
+    const lng = Number(payload.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return;
+
+    const accuracy = Number(payload.accuracy);
+    const entry = {
+      userId: socket.data.userId,
+      nickname: socket.data.nickname,
+      lat,
+      lng,
+      accuracy: Number.isFinite(accuracy) ? accuracy : null,
+      at: Date.now()
+    };
+    if (!teamLocations.has(teamId)) teamLocations.set(teamId, new Map());
+    teamLocations.get(teamId).set(socket.data.userId, entry);
+    io.to(teamRoom(teamId)).emit('team:location', entry);
+  });
+
   socket.on('disconnect', () => {
+    const teamId = socket.data.teamId;
+    if (teamId) {
+      const positions = teamLocations.get(teamId);
+      if (positions) {
+        positions.delete(socket.data.userId);
+        if (positions.size === 0) teamLocations.delete(teamId);
+      }
+      io.to(teamRoom(teamId)).emit('team:left', { userId: socket.data.userId });
+    }
     console.log('User disconnected:', socket.id);
   });
 });

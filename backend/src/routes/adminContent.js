@@ -3,7 +3,7 @@ const express = require('express');
 const Treasure = require('../models/Treasure');
 const Task = require('../models/Task');
 const School = require('../models/School');
-const { auth, requireAdmin } = require('../middleware/auth');
+const { auth, requireAdmin, requireSuperAdmin } = require('../middleware/auth');
 const { requireSchool } = require('../middleware/school');
 const { normalizeTreasurePayload } = require('../services/treasurePayload');
 const { materializeImages } = require('../services/assetStore');
@@ -240,7 +240,7 @@ async function uniqueMarkerId(schoolId, base) {
   return `${base}-copy-${Date.now()}`;
 }
 
-router.post('/schools/:sourceId/copy-content', auth, requireAdmin, async (req, res) => {
+router.post('/schools/:sourceId/copy-content', auth, requireSuperAdmin, async (req, res) => {
   try {
     const { sourceId } = req.params;
     const { targetSchoolId } = req.body || {};

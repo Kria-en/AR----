@@ -52,7 +52,7 @@ router.post('/generate', auth, requireAdmin, guard(generateLimiter), async (req,
   }
 });
 
-// 采纳草稿：写回故事/人格，并用 AI 任务替换旧 AI 任务（人工任务保留）
+// 采纳草稿：写回故事碎片，并用 AI 任务替换旧 AI 任务（人工任务保留）
 router.post('/apply', auth, requireAdmin, guard(generateLimiter), async (req, res) => {
   try {
     const { treasureId, draft } = req.body || {};
@@ -70,9 +70,8 @@ router.post('/apply', auth, requireAdmin, guard(generateLimiter), async (req, re
       });
     }
 
-    const { persona, storyFragment, tasks } = checked.draft;
+    const { storyFragment, tasks } = checked.draft;
     treasure.storyFragment = storyFragment;
-    treasure.aiPersona = persona;
     await treasure.save();
 
     const removed = await Task.deleteMany({ treasure: treasure._id, source: 'ai' });

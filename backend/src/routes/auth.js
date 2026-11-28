@@ -61,7 +61,15 @@ router.post('/register', async (req, res) => {
     const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET, { expiresIn: '7d' });
     res.json({
       token,
-      user: { id: user._id, username, nickname, points: user.points, schoolId: user.schoolId }
+      user: {
+        id: user._id,
+        username,
+        nickname,
+        points: user.points,
+        schoolId: user.schoolId,
+        role: 'user',
+        isAdmin: false
+      }
     });
   } catch (error) {
     console.error('注册失败:', error);
@@ -79,6 +87,8 @@ router.post('/login', async (req, res) => {
       return res.status(401).json({ error: '用户名或密码错误', code: 'INVALID_CREDENTIALS' });
     }
     const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET, { expiresIn: '7d' });
+    // 兼容未写入 role 的历史管理员：isAdmin/admin 用户名视为超级管理员
+    const role = user.role || (user.isAdmin === true || user.username === 'admin' ? 'superadmin' : 'user');
     res.json({
       token,
       user: {
@@ -88,7 +98,9 @@ router.post('/login', async (req, res) => {
         studentId: user.studentId,
         points: user.points,
         achievements: user.achievements,
-        schoolId: user.schoolId
+        schoolId: user.schoolId,
+        role,
+        isAdmin: role !== 'user'
       }
     });
   } catch (error) {

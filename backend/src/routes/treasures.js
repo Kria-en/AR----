@@ -8,7 +8,8 @@ const { auth, requireAdmin } = require('../middleware/auth');
 const { requireSchool, schoolScope } = require('../middleware/school');
 const { normalizeTreasurePayload } = require('../services/treasurePayload');
 const { materializeImages } = require('../services/assetStore');
-const { getActiveActivity, multiplierOf } = require('../services/activity');
+const { getActiveActivity } = require('../services/activity');
+const { rewardFor } = require('../services/activityReward');
 const router = express.Router();
 
 // 把参考图统一落盘为 URL（dataURL 才会被转换）
@@ -127,10 +128,15 @@ router.post('/:id/unlock', auth, async (req, res) => {
       }
     }
 
-    // 活动加成：仅影响本次发放积分
+    // 活动加成：倍率 + 固定加分，并受适用范围/人群/次数限制
     const activity = await getActiveActivity(treasure.schoolId || req.schoolId);
-    const multiplier = multiplierOf(activity);
-    const awardedPoints = Math.round(treasure.rewardPoints * multiplier);
+    const reward = await rewardFor({
+      user: req.user,
+      activity,
+      treasureId: treasure._id,
+      basePoints: treasure.rewardPoints
+    });
+    const awardedPoints = reward.points;
 
     req.user.unlockedTreasures.push(treasure._id);
     req.user.points += awardedPoints;
@@ -139,7 +145,11 @@ router.post('/:id/unlock', auth, async (req, res) => {
       isActive: true,
       ...schoolScope(req)
     });
-    const newAchievements = evaluateAchievements(req.user, { totalTreasures });
+    const newAchievements = evaluateAchievements(req.user, {
+      totalTreasures,
+      treasure,
+      activity: reward.activityId ? activity : null
+    });
     await req.user.save();
 
     // 埋点失败不影响主流程
@@ -147,6 +157,7 @@ router.post('/:id/unlock', auth, async (req, res) => {
       type: 'unlock',
       userId: req.user._id,
       schoolId: treasure.schoolId || req.schoolId || null,
+      activityId: reward.activityId,
       treasureId: treasure._id,
       points: awardedPoints
     }).catch((err) => console.warn('[eventlog] unlock 写入失败:', err.message));
@@ -159,7 +170,8 @@ router.post('/:id/unlock', auth, async (req, res) => {
       alreadyUnlocked: false,
       points: req.user.points,
       awardedPoints,
-      multiplier,
+      multiplier: reward.multiplier,
+      bonus: reward.bonus,
       distance: distance === null ? null : Math.round(distance),
       newAchievements
     });

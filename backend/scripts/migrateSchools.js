@@ -57,6 +57,19 @@ async function backfillUsers(schoolId) {
   return result.modifiedCount;
 }
 
+// 历史管理员统一升级为超级管理员；其余用户补写 role=user
+async function backfillRoles() {
+  const promoted = await User.updateMany(
+    {
+      $or: [{ isAdmin: true }, { username: 'admin' }],
+      role: { $ne: 'admin' }
+    },
+    { $set: { role: 'superadmin', isAdmin: true } }
+  );
+  const filled = await User.updateMany({ role: { $exists: false } }, { $set: { role: 'user' } });
+  return { promoted: promoted.modifiedCount, filled: filled.modifiedCount };
+}
+
 async function rebuildTreasureIndexes() {
   try {
     await Treasure.collection.dropIndex('markerId_1');
@@ -78,11 +91,13 @@ async function main() {
   const treasures = await backfillTreasures(school._id);
   const tasks = await backfillTasks(school._id);
   const users = await backfillUsers(school._id);
+  const roles = await backfillRoles();
   await rebuildTreasureIndexes();
 
   console.log(`回填宝藏：${treasures} 条`);
   console.log(`回填任务：${tasks} 条`);
   console.log(`回填用户：${users} 条`);
+  console.log(`角色迁移：升级超级管理员 ${roles.promoted} 个，补写普通角色 ${roles.filled} 个`);
   console.log('索引已重建：(schoolId, markerId) 复合唯一');
   console.log('✅ 多校区迁移完成（可重复执行）');
 

@@ -1,6 +1,7 @@
 // 校区上下文：把请求解析到具体校区，供业务路由按 schoolId 隔离数据。
 const mongoose = require('mongoose');
 const School = require('../models/School');
+const { isAdminUser, isSuperAdmin } = require('./auth');
 
 const DEFAULT_TTL = 60 * 1000;
 let defaultCache = { value: null, at: 0 };
@@ -26,6 +27,23 @@ async function findActiveSchool(id) {
 
 async function resolveSchool(req, res, next) {
   try {
+    const superAdmin = isSuperAdmin(req.user);
+
+    // 校区管理员只能操作自己绑定的校区，忽略请求头里的其他校区
+    if (isAdminUser(req.user) && !superAdmin) {
+      const own = await findActiveSchool(req.user.schoolId);
+      if (!own) {
+        return res.status(403).json({
+          error: '所属校区不存在或已停用，请联系超级管理员',
+          code: 'SCHOOL_INACTIVE'
+        });
+      }
+      req.schoolId = own._id;
+      req.school = own;
+      req.isSuperAdmin = false;
+      return next();
+    }
+
     const headerId = req.headers['x-school-id'];
     let school = await findActiveSchool(Array.isArray(headerId) ? headerId[0] : headerId);
 
@@ -36,6 +54,7 @@ async function resolveSchool(req, res, next) {
 
     req.schoolId = school ? school._id : null;
     req.school = school || null;
+    req.isSuperAdmin = superAdmin;
     next();
   } catch (err) {
     next(err);

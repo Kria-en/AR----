@@ -18,6 +18,13 @@ const userSchema = new mongoose.Schema({
   unlockedTreasures: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Treasure' }],
   completedTasks: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Task' }],
   friends: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+  // 角色：user 普通用户；admin 校区管理员（绑定 schoolId）；superadmin 超级管理员（可跨校）
+  role: {
+    type: String,
+    enum: ['user', 'admin', 'superadmin'],
+    default: 'user',
+    index: true
+  },
   // 管理员标记；历史数据里 admin 用户名仍可通过 isAdminUser() 兜底识别
   isAdmin: { type: Boolean, default: false },
   createdAt: { type: Date, default: Date.now }
@@ -33,5 +40,14 @@ userSchema.pre('save', async function(next) {
 userSchema.methods.comparePassword = function(password) {
   return bcrypt.compare(password, this.passwordHash);
 };
+
+// 返回给前端时始终剔除密码哈希
+userSchema.set('toJSON', {
+  transform: (doc, ret) => {
+    delete ret.passwordHash;
+    delete ret.__v;
+    return ret;
+  }
+});
 
 module.exports = mongoose.model('User', userSchema);

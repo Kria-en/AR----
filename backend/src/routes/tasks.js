@@ -8,7 +8,8 @@ const { auth, optionalAuth, isAdminUser, requireAdmin } = require('../middleware
 const { requireSchool, schoolScope } = require('../middleware/school');
 const { isExactAnswer, isAnswerCorrect } = require('../services/answerMatch');
 const { judgeAnswer } = require('../services/aiContent');
-const { getActiveActivity, multiplierOf } = require('../services/activity');
+const { getActiveActivity } = require('../services/activity');
+const { rewardFor } = require('../services/activityReward');
 const router = express.Router();
 
 const isAdmin = (req) => isAdminUser(req.user);
@@ -26,11 +27,12 @@ async function evaluateAnswer(task, answer) {
 }
 
 // 埋点失败不影响答题主流程
-function logAnswer({ task, user, correct, points }) {
+function logAnswer({ task, user, correct, points, activityId }) {
   EventLog.create({
     type: 'answer',
     userId: user._id,
     schoolId: task.schoolId || null,
+    activityId: activityId || null,
     taskId: task._id,
     correct,
     points
@@ -75,7 +77,12 @@ router.post('/:id/answer', auth, async (req, res) => {
     }
 
     const activity = await getActiveActivity(task.schoolId || req.schoolId);
-    const multiplier = multiplierOf(activity);
+    const reward = await rewardFor({
+      user: req.user,
+      activity,
+      treasureId: task.treasure,
+      basePoints: task.rewardPoints
+    });
 
     const verdict = await evaluateAnswer(task, answer);
     if (!verdict.correct) {
@@ -83,14 +90,15 @@ router.post('/:id/answer', auth, async (req, res) => {
       return res.json({
         correct: false,
         rewardPoints: 0,
-        multiplier,
+        multiplier: reward.multiplier,
+        bonus: reward.bonus,
         newAchievements: [],
         feedback: verdict.feedback || '',
         judgedBy: verdict.judgedBy || 'rule'
       });
     }
 
-    const awardedPoints = Math.round(task.rewardPoints * multiplier);
+    const awardedPoints = reward.points;
 
     // 原子领取：避免重复提交/并发请求导致重复加分
     const updatedUser = await User.findOneAndUpdate(
@@ -106,10 +114,19 @@ router.post('/:id/answer', auth, async (req, res) => {
       isActive: true,
       ...schoolScope(req)
     });
-    const newAchievements = evaluateAchievements(updatedUser, { totalTreasures });
+    const newAchievements = evaluateAchievements(updatedUser, {
+      totalTreasures,
+      activity: reward.activityId ? activity : null
+    });
     if (newAchievements.length > 0) await updatedUser.save();
 
-    logAnswer({ task, user: req.user, correct: true, points: awardedPoints });
+    logAnswer({
+      task,
+      user: req.user,
+      correct: true,
+      points: awardedPoints,
+      activityId: reward.activityId
+    });
 
     const io = req.app.get('io');
     if (io) io.emit('leaderboard:update');
@@ -117,7 +134,8 @@ router.post('/:id/answer', auth, async (req, res) => {
     res.json({
       correct: true,
       rewardPoints: awardedPoints,
-      multiplier,
+      multiplier: reward.multiplier,
+      bonus: reward.bonus,
       points: updatedUser.points,
       newAchievements,
       feedback: verdict.feedback || '',

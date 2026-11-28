@@ -3,12 +3,15 @@ const mongoose = require('mongoose');
 const School = require('../models/School');
 const Treasure = require('../models/Treasure');
 const { describeAchievements } = require('../utils/achievements');
-const { auth } = require('../middleware/auth');
+const { auth, isAdminUser, isSuperAdmin } = require('../middleware/auth');
 const { schoolScope } = require('../middleware/school');
 const router = express.Router();
 
 router.get('/me', auth, async (req, res) => {
-  res.json(req.user);
+  // 明确返回角色，避免旧数据缺少 role 时前端无法区分超级管理员
+  const superAdmin = isSuperAdmin(req.user);
+  const role = superAdmin ? 'superadmin' : isAdminUser(req.user) ? 'admin' : 'user';
+  res.json({ ...req.user.toJSON(), role, isAdmin: role !== 'user' });
 });
 
 // 全部成就及进度（含未解锁），用于个人中心展示
@@ -27,6 +30,10 @@ router.get('/me/achievements', auth, async (req, res) => {
 // 切换所属校区（积分与成就全局保留，排行榜按校区统计）
 router.put('/me/school', auth, async (req, res) => {
   try {
+    // 管理员所属校区由超级管理员分配，避免通过切换校区越权
+    if (isAdminUser(req.user)) {
+      return res.status(403).json({ error: '管理员账号不能自行切换校区', code: 'FORBIDDEN' });
+    }
     const { schoolId } = req.body || {};
     if (!schoolId || !mongoose.isValidObjectId(schoolId)) {
       return res.status(400).json({ error: '校区参数不合法', code: 'INVALID_SCHOOL' });

@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 
 const { normalizeAnswer, isAnswerCorrect, isExactAnswer } = require('../src/services/answerMatch');
 const { extractJson, extractContent, AIError } = require('../src/services/llm');
-const { mockDraft, mockJudge, mockGuide } = require('../src/services/aiMock');
+const { mockDraft, mockPersona, mockJudge, mockGuide } = require('../src/services/aiMock');
 const {
   validateDraft,
   sanitizeDraft,
@@ -105,20 +105,19 @@ test('非法 draft 给出具体错误', () => {
 
 test('sanitizeDraft 截断超长字段并补默认值', () => {
   const cleaned = sanitizeDraft({
-    persona: { name: '很'.repeat(50), title: '', knowledge: ['a', 'b'] },
     storyFragment: '长'.repeat(500),
     tasks: [{ type: 'unknown', question: '问'.repeat(300), answer: '答'.repeat(200) }]
   });
-  assert.equal(cleaned.persona.name.length, 20);
   assert.equal(cleaned.storyFragment.length, 200);
   assert.equal(cleaned.tasks[0].type, 'puzzle');
   assert.equal(cleaned.tasks[0].rewardPoints, 10);
   assert.equal(cleaned.tasks[0].difficulty, 2);
+  assert.equal(cleaned.persona, undefined);
 });
 
-test('未知地标使用通用人格', () => {
+test('未知地标使用通用模板', () => {
   const draft = mockDraft({ markerId: 'marker-999', name: '实验楼', description: '做实验的地方', difficulty: 4 });
-  assert.equal(draft.persona.name, '小寻');
+  assert.ok(draft.storyFragment.length > 0);
   assert.equal(validateDraft(draft).ok, true);
 });
 
@@ -140,7 +139,7 @@ test('mock 判题：数字等价判对，答错给提示', async () => {
 });
 
 test('mock 向导返回角色化回复与建议问题', async () => {
-  const persona = mockDraft(treasure).persona;
+  const persona = mockPersona(treasure);
   const story = await guideReply({ treasure, persona, question: '这里有什么故事？' });
   assert.ok(story.reply.length > 0);
   assert.equal(story.provider, 'mock');

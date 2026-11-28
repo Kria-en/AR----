@@ -5,7 +5,7 @@ const EventLog = require('../models/EventLog');
 const Treasure = require('../models/Treasure');
 const User = require('../models/User');
 const School = require('../models/School');
-const { auth, requireAdmin } = require('../middleware/auth');
+const { auth, isSuperAdmin, requireAdmin } = require('../middleware/auth');
 const router = express.Router();
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -43,8 +43,10 @@ router.get('/stats', auth, requireAdmin, async (req, res) => {
     const start = new Date(Date.now() - (days - 1) * DAY_MS);
     start.setHours(0, 0, 0, 0);
 
-    const modeAll = req.query.schoolId === 'all';
-    const requested = req.query.schoolId;
+    // 跨校区统计只对超级管理员开放；校区管理员强制统计自己校区
+    const superAdmin = isSuperAdmin(req.user);
+    const modeAll = superAdmin && req.query.schoolId === 'all';
+    const requested = superAdmin ? req.query.schoolId : null;
     let schoolId = req.schoolId;
 
     if (!modeAll && requested && requested !== 'all') {

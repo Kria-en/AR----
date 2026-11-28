@@ -13,9 +13,22 @@ async function getActiveActivity(schoolId, now = new Date()) {
     .lean();
 }
 
+// 当前校区全部进行中的活动（首页可同时展示积分活动与组队活动）
+async function listActiveActivities(schoolId, now = new Date()) {
+  if (!schoolId) return [];
+  return Activity.find({
+    schoolId,
+    isActive: true,
+    startAt: { $lte: now },
+    endAt: { $gte: now }
+  })
+    .sort({ startAt: -1 })
+    .lean();
+}
+
 function multiplierOf(activity) {
   const value = activity && Number(activity.rewardMultiplier);
   return Number.isFinite(value) && value >= 1 ? value : 1;
 }
 
-module.exports = { getActiveActivity, multiplierOf };
+module.exports = { getActiveActivity, listActiveActivities, multiplierOf };

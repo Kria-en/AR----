@@ -135,6 +135,7 @@ async function initDatabase() {
         nickname: '管理员',
         studentId: '000000',
         points: 100,
+        role: 'superadmin',
         isAdmin: true
       });
       await admin.save();

@@ -1,9 +1,23 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const Activity = require('../models/Activity');
+const EventLog = require('../models/EventLog');
+const Treasure = require('../models/Treasure');
 const { auth, requireAdmin, optionalAuth } = require('../middleware/auth');
 const { requireSchool, schoolScope } = require('../middleware/school');
-const { getActiveActivity } = require('../services/activity');
+const { listActiveActivities } = require('../services/activity');
+const { evaluateAchievements } = require('../utils/achievements');
 const router = express.Router();
+
+const THEME_RE = /^#[0-9a-fA-F]{3,8}$/;
+
+// 北京时间当天 0 点（用于签到去重）
+function startOfToday() {
+  const now = new Date();
+  const shifted = new Date(now.getTime() + 8 * 60 * 60 * 1000);
+  const utc = Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate());
+  return new Date(utc - 8 * 60 * 60 * 1000);
+}
 
 function parseBody(body = {}) {
   const name = String(body.name || '').trim().slice(0, 60);
@@ -23,24 +37,85 @@ function parseBody(body = {}) {
     return { ok: false, code: 'INVALID_MULTIPLIER', message: '积分倍率需在 1-5 之间' };
   }
 
+  const bonusPoints = Number(body.bonusPoints) || 0;
+  if (bonusPoints < 0 || bonusPoints > 200) {
+    return { ok: false, code: 'INVALID_BONUS', message: '额外积分需在 0-200 之间' };
+  }
+
+  const scope = body.scope === 'treasures' ? 'treasures' : 'all';
+  const treasureIds = Array.isArray(body.treasureIds)
+    ? body.treasureIds.filter((id) => mongoose.isValidObjectId(id))
+    : [];
+  if (scope === 'treasures' && treasureIds.length === 0) {
+    return { ok: false, code: 'TREASURES_REQUIRED', message: '请选择活动适用的宝藏' };
+  }
+
+  const maxRewardsPerUser = Number(body.maxRewardsPerUser) || 0;
+  if (maxRewardsPerUser < 0 || maxRewardsPerUser > 999) {
+    return { ok: false, code: 'INVALID_LIMIT', message: '每人奖励次数需在 0-999 之间' };
+  }
+
+  const checkinPoints = Number(body.checkinPoints) || 0;
+  if (checkinPoints < 0 || checkinPoints > 100) {
+    return { ok: false, code: 'INVALID_CHECKIN', message: '签到积分需在 0-100 之间' };
+  }
+
+  const teamSize = Number(body.teamSize) || 0;
+  if (teamSize < 0 || teamSize > 20) {
+    return { ok: false, code: 'INVALID_TEAM_SIZE', message: '队伍人数需在 0-20 之间' };
+  }
+
+  const themeColor = String(body.themeColor || '#f5b544').trim();
+  if (!THEME_RE.test(themeColor)) {
+    return { ok: false, code: 'INVALID_THEME', message: '主题色需为十六进制颜色' };
+  }
+
   return {
     ok: true,
     value: {
       name,
       description: String(body.description || '').slice(0, 200),
+      type: body.type === 'team' ? 'team' : 'solo',
       startAt,
       endAt,
       rewardMultiplier: multiplier,
+      bonusPoints,
+      scope,
+      treasureIds: scope === 'treasures' ? treasureIds : [],
+      maxRewardsPerUser,
+      audience: body.audience === 'new' ? 'new' : 'all',
+      bannerText: String(body.bannerText || '').slice(0, 80),
+      themeColor,
+      checkinEnabled: body.checkinEnabled === undefined ? false : Boolean(body.checkinEnabled),
+      checkinPoints,
+      teamSize,
       isActive: body.isActive === undefined ? true : Boolean(body.isActive)
     }
   };
 }
 
-// 当前校区进行中的活动（首页 Banner 使用），无则返回 null
+// 当前校区进行中的活动列表（首页 Banner、组队入口使用）
 router.get('/active', optionalAuth, async (req, res) => {
   try {
-    const activity = await getActiveActivity(req.schoolId);
-    res.json(activity || null);
+    const activities = await listActiveActivities(req.schoolId);
+    let checkedIds = new Set();
+    if (req.user && activities.length > 0) {
+      const rows = await EventLog.find({
+        type: 'checkin',
+        userId: req.user._id,
+        activityId: { $in: activities.map((item) => item._id) },
+        createdAt: { $gte: startOfToday() }
+      })
+        .select('activityId')
+        .lean();
+      checkedIds = new Set(rows.map((row) => String(row.activityId)));
+    }
+    res.json(
+      activities.map((activity) => ({
+        ...activity,
+        checkedInToday: checkedIds.has(String(activity._id))
+      }))
+    );
   } catch (error) {
     res.status(500).json({ error: '获取活动失败' });
   }
@@ -93,6 +168,67 @@ router.delete('/:id', auth, requireAdmin, async (req, res) => {
     res.json({ message: '删除成功' });
   } catch (error) {
     res.status(500).json({ error: '删除活动失败' });
+  }
+});
+
+// 活动每日签到：每个活动每天限一次
+router.post('/:id/checkin', auth, requireSchool, async (req, res) => {
+  try {
+    const activity = await Activity.findOne({
+      _id: req.params.id,
+      schoolId: req.schoolId,
+      isActive: true,
+      checkinEnabled: true,
+      startAt: { $lte: new Date() },
+      endAt: { $gte: new Date() }
+    });
+    if (!activity) {
+      return res.status(404).json({ error: '活动不存在或未开启签到', code: 'NOT_FOUND' });
+    }
+
+    const existed = await EventLog.exists({
+      type: 'checkin',
+      userId: req.user._id,
+      activityId: activity._id,
+      createdAt: { $gte: startOfToday() }
+    });
+    if (existed) {
+      return res.status(409).json({ error: '今天已经签到过了', code: 'ALREADY_CHECKED_IN' });
+    }
+
+    const awardedPoints = Math.max(0, Number(activity.checkinPoints) || 0);
+    req.user.points = (req.user.points || 0) + awardedPoints;
+
+    const totalTreasures = await Treasure.countDocuments({
+      isActive: true,
+      ...schoolScope(req)
+    });
+    const newAchievements = evaluateAchievements(req.user, {
+      totalTreasures,
+      checkedIn: true
+    });
+    await req.user.save();
+
+    EventLog.create({
+      type: 'checkin',
+      userId: req.user._id,
+      schoolId: req.schoolId,
+      activityId: activity._id,
+      points: awardedPoints
+    }).catch((err) => console.warn('[eventlog] checkin 写入失败:', err.message));
+
+    const io = req.app.get('io');
+    if (io) io.emit('leaderboard:update');
+
+    res.json({
+      message: '签到成功',
+      awardedPoints,
+      points: req.user.points,
+      checkedInToday: true,
+      newAchievements
+    });
+  } catch (error) {
+    res.status(500).json({ error: '签到失败' });
   }
 });
 

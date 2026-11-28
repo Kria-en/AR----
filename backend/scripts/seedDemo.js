@@ -35,8 +35,8 @@ async function ensureDemoUser() {
 
 async function ensureAdminFlag() {
   const result = await User.updateOne(
-    { username: 'admin', isAdmin: { $ne: true } },
-    { $set: { isAdmin: true } }
+    { username: 'admin' },
+    { $set: { isAdmin: true, role: 'superadmin' } }
   );
   return result.modifiedCount;
 }
