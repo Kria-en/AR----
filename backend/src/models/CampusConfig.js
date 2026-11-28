@@ -1,3 +1,4 @@
+// LEGACY: 仅迁移脚本使用，新代码请使用 School / SystemConfig
 const mongoose = require('mongoose');
 
 // 校园全局配置（单例）：校园中心、缩放、高德地图 Key

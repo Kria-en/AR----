@@ -95,7 +95,17 @@ function App() {
                   )
                 }
               />
-              <Route path="/ar-preview" element={<ARPreview />} />
+              {/* 演示兜底页：仅管理员可访问，避免对访客暴露调试入口 */}
+              <Route
+                path="/ar-preview"
+                element={
+                  user ? (
+                    isAdminUser(user) ? <ARPreview /> : <Navigate to="/" />
+                  ) : (
+                    <Navigate to="/login" />
+                  )
+                }
+              />
             </Routes>
           </Shell>
         </BrowserRouter>
