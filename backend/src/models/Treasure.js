@@ -1,9 +1,11 @@
 const mongoose = require('mongoose');
 
 const treasureSchema = new mongoose.Schema({
+  // 所属校区：多校区逻辑隔离
+  schoolId: { type: mongoose.Schema.Types.ObjectId, ref: 'School', index: true },
   name: { type: String, required: true },
   description: { type: String },
-  markerId: { type: String, required: true, unique: true },
+  markerId: { type: String, required: true },
   markerImage: { type: String },
   image: { type: String },
   // 地标识别参考图：base64 DataURL 或同源路径（如 /landmarks/xx.jpg）
@@ -37,5 +39,8 @@ const treasureSchema = new mongoose.Schema({
   isActive: { type: Boolean, default: true },
   createdAt: { type: Date, default: Date.now }
 });
+
+// markerId 仅在同一校区内唯一
+treasureSchema.index({ schoolId: 1, markerId: 1 }, { unique: true });
 
 module.exports = mongoose.model('Treasure', treasureSchema);

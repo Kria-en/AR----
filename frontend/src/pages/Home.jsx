@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../services/api'
+import { useSchool } from '../context/SchoolContext'
 import AIGuide from '../components/AIGuide'
 import Icon from '../components/Icon'
 import ProgressRing from '../components/ProgressRing'
@@ -15,14 +16,18 @@ const QUICK_LINKS = [
 ]
 
 function Home({ user }) {
+  const { currentSchool, schools } = useSchool()
   const [treasures, setTreasures] = useState([])
+  const [activity, setActivity] = useState(null)
   const [loading, setLoading] = useState(true)
   const [guideTreasure, setGuideTreasure] = useState(null)
+  const schoolKey = currentSchool ? currentSchool._id : ''
 
   useEffect(() => {
     loadTreasures()
+    loadActivity()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user])
+  }, [schoolKey, user])
 
   const loadTreasures = async () => {
     try {
@@ -32,6 +37,15 @@ function Home({ user }) {
       console.error(err)
     } finally {
       setLoading(false)
+    }
+  }
+
+  const loadActivity = async () => {
+    try {
+      const data = await api.activities.active()
+      setActivity(data)
+    } catch (err) {
+      setActivity(null)
     }
   }
 
@@ -47,7 +61,24 @@ function Home({ user }) {
         <p className="home-hello">欢迎回来</p>
         <h1 className="home-name">你好，{user.nickname}</h1>
         <p className="home-hello">准备好开始今天的寻宝了吗？</p>
+        {schools.length > 1 && currentSchool && (
+          <span className="chip mt-8">
+            <Icon name="location" size={13} /> {currentSchool.name}
+          </span>
+        )}
       </div>
+
+      {activity && (
+        <div className="activity-banner">
+          <div className="activity-badge">活动</div>
+          <div className="grow">
+            <div className="activity-title">{activity.name}</div>
+            <div className="activity-sub">
+              积分 x{activity.rewardMultiplier} · 截止 {new Date(activity.endAt).toLocaleString()}
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="home-stat-card">
         <div className="home-stat-ring">

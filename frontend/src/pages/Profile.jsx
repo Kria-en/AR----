@@ -1,12 +1,14 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../services/api'
+import { useSchool } from '../context/SchoolContext'
 import Icon from '../components/Icon'
 import EmptyState from '../components/EmptyState'
 import { useToast } from '../components/Toast'
 
 function Profile({ user, setUser }) {
   const { show } = useToast()
+  const { schools, currentSchool, setSchool } = useSchool()
   const [editing, setEditing] = useState(false)
   const [achievementList, setAchievementList] = useState([])
   const [formData, setFormData] = useState({
@@ -50,6 +52,21 @@ function Profile({ user, setUser }) {
     }
   }
 
+  const handleSchoolChange = async (e) => {
+    const id = e.target.value
+    if (!id) return
+    try {
+      const updated = await api.users.updateSchool(id)
+      const next = { ...user, ...updated }
+      localStorage.setItem('user', JSON.stringify(next))
+      setUser(next)
+      setSchool(id)
+      show('校区已切换', 'success')
+    } catch (err) {
+      show(err.message || '切换校区失败', 'error')
+    }
+  }
+
   const handleLogout = () => {
     localStorage.removeItem('token')
     localStorage.removeItem('user')
@@ -70,6 +87,24 @@ function Profile({ user, setUser }) {
         <div className="profile-uid">{user.username}</div>
         {user.studentId && <div className="profile-uid">学号：{user.studentId}</div>}
       </div>
+
+      {schools.length > 1 && (
+        <div className="card">
+          <div className="input-group" style={{ marginBottom: 0 }}>
+            <label>所属校区</label>
+            <select value={currentSchool ? currentSchool._id : ''} onChange={handleSchoolChange}>
+              {schools.map((school) => (
+                <option key={school._id} value={school._id}>
+                  {school.name}
+                </option>
+              ))}
+            </select>
+            <div className="upload-hint" style={{ marginTop: '6px' }}>
+              切换后宝藏、任务与排行榜按所选校区展示，积分与成就保留。
+            </div>
+          </div>
+        </div>
+      )}
 
       {editing ? (
         <div className="card">

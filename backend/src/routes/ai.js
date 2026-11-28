@@ -4,6 +4,7 @@ const express = require('express');
 const Treasure = require('../models/Treasure');
 const Task = require('../models/Task');
 const { auth, requireAdmin } = require('../middleware/auth');
+const { schoolScope } = require('../middleware/school');
 const { createRateLimiter } = require('../utils/rateLimit');
 const aiContent = require('../services/aiContent');
 const { AIError } = require('../services/llm');
@@ -35,7 +36,7 @@ router.post('/generate', auth, requireAdmin, guard(generateLimiter), async (req,
     const { treasureId } = req.body || {};
     if (!treasureId) return res.status(400).json({ error: '缺少 treasureId', code: 'BAD_REQUEST' });
 
-    const treasure = await Treasure.findById(treasureId);
+    const treasure = await Treasure.findOne({ _id: treasureId, ...schoolScope(req) });
     if (!treasure) return res.status(404).json({ error: '宝藏不存在', code: 'NOT_FOUND' });
 
     const result = await aiContent.generateDraft(treasure);
@@ -57,7 +58,7 @@ router.post('/apply', auth, requireAdmin, guard(generateLimiter), async (req, re
     const { treasureId, draft } = req.body || {};
     if (!treasureId) return res.status(400).json({ error: '缺少 treasureId', code: 'BAD_REQUEST' });
 
-    const treasure = await Treasure.findById(treasureId);
+    const treasure = await Treasure.findOne({ _id: treasureId, ...schoolScope(req) });
     if (!treasure) return res.status(404).json({ error: '宝藏不存在', code: 'NOT_FOUND' });
 
     const checked = aiContent.validateDraft(draft);
@@ -112,7 +113,7 @@ router.post('/guide', auth, guard(guideLimiter), async (req, res) => {
     const text = String(question == null ? '' : question).trim().slice(0, 300);
     if (!text) return res.status(400).json({ error: '请输入问题', code: 'QUESTION_REQUIRED' });
 
-    const treasure = await Treasure.findById(treasureId).select(
+    const treasure = await Treasure.findOne({ _id: treasureId, ...schoolScope(req) }).select(
       'name description storyFragment difficulty aiPersona'
     );
     if (!treasure) return res.status(404).json({ error: '宝藏不存在', code: 'NOT_FOUND' });

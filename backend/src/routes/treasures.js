@@ -1,15 +1,31 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const Treasure = require('../models/Treasure');
+const EventLog = require('../models/EventLog');
 const { distanceMeters } = require('../utils/geo');
 const { evaluateAchievements } = require('../utils/achievements');
 const { auth, requireAdmin } = require('../middleware/auth');
+const { requireSchool, schoolScope } = require('../middleware/school');
 const { normalizeTreasurePayload } = require('../services/treasurePayload');
+const { materializeImages } = require('../services/assetStore');
+const { getActiveActivity, multiplierOf } = require('../services/activity');
 const router = express.Router();
+
+// 把参考图统一落盘为 URL（dataURL 才会被转换）
+function normalizeImages(payload) {
+  if (Array.isArray(payload.landmarkImages)) {
+    payload.landmarkImages = materializeImages(payload.landmarkImages);
+    payload.landmarkImage = payload.landmarkImages[0] || '';
+  } else if (payload.landmarkImage) {
+    payload.landmarkImage = materializeImages([payload.landmarkImage])[0] || '';
+  }
+  return payload;
+}
 
 // 列表接口保持轻量，排除体积较大的地标参考图
 router.get('/', async (req, res) => {
   try {
-    const treasures = await Treasure.find({ isActive: true }).select(
+    const treasures = await Treasure.find({ isActive: true, ...schoolScope(req) }).select(
       '-landmarkImage -landmarkImages'
     );
     res.json(treasures);
@@ -22,7 +38,7 @@ router.get('/', async (req, res) => {
 // 注意：必须定义在 /:id 之前，避免被动态路由吞掉
 router.get('/landmarks', async (req, res) => {
   try {
-    const raw = await Treasure.find({ isActive: true }).select(
+    const raw = await Treasure.find({ isActive: true, ...schoolScope(req) }).select(
       'name markerId description image landmarkImage landmarkImages modelUrl rewardPoints difficulty recognitionThreshold recognitionRadius location radius requireLocation aiPersona'
     );
     const landmarks = raw.map((item) => {
@@ -45,14 +61,15 @@ router.get('/landmarks', async (req, res) => {
 
 router.get('/:id', async (req, res) => {
   try {
+    const scope = schoolScope(req);
     let treasure = null;
 
-    if (req.params.id.length === 24) {
-      treasure = await Treasure.findById(req.params.id);
+    if (mongoose.isValidObjectId(req.params.id)) {
+      treasure = await Treasure.findOne({ _id: req.params.id, ...scope });
     }
 
     if (!treasure) {
-      treasure = await Treasure.findOne({ markerId: req.params.id });
+      treasure = await Treasure.findOne({ markerId: req.params.id, ...scope });
     }
 
     if (!treasure) return res.status(404).json({ error: '宝藏不存在' });
@@ -64,7 +81,7 @@ router.get('/:id', async (req, res) => {
 
 router.post('/:id/unlock', auth, async (req, res) => {
   try {
-    const treasure = await Treasure.findById(req.params.id);
+    const treasure = await Treasure.findOne({ _id: req.params.id, ...schoolScope(req) });
     if (!treasure) return res.status(404).json({ error: '宝藏不存在', code: 'NOT_FOUND' });
 
     const hasUnlocked = req.user.unlockedTreasures.some(
@@ -76,6 +93,8 @@ router.post('/:id/unlock', auth, async (req, res) => {
         message: '该宝藏已领取过',
         alreadyUnlocked: true,
         points: req.user.points,
+        awardedPoints: 0,
+        multiplier: 1,
         distance: null,
         newAchievements: []
       });
@@ -108,12 +127,29 @@ router.post('/:id/unlock', auth, async (req, res) => {
       }
     }
 
-    req.user.unlockedTreasures.push(treasure._id);
-    req.user.points += treasure.rewardPoints;
+    // 活动加成：仅影响本次发放积分
+    const activity = await getActiveActivity(treasure.schoolId || req.schoolId);
+    const multiplier = multiplierOf(activity);
+    const awardedPoints = Math.round(treasure.rewardPoints * multiplier);
 
-    const totalTreasures = await Treasure.countDocuments({ isActive: true });
+    req.user.unlockedTreasures.push(treasure._id);
+    req.user.points += awardedPoints;
+
+    const totalTreasures = await Treasure.countDocuments({
+      isActive: true,
+      ...schoolScope(req)
+    });
     const newAchievements = evaluateAchievements(req.user, { totalTreasures });
     await req.user.save();
+
+    // 埋点失败不影响主流程
+    EventLog.create({
+      type: 'unlock',
+      userId: req.user._id,
+      schoolId: treasure.schoolId || req.schoolId || null,
+      treasureId: treasure._id,
+      points: awardedPoints
+    }).catch((err) => console.warn('[eventlog] unlock 写入失败:', err.message));
 
     const io = req.app.get('io');
     if (io) io.emit('leaderboard:update');
@@ -122,6 +158,8 @@ router.post('/:id/unlock', auth, async (req, res) => {
       message: '解锁成功',
       alreadyUnlocked: false,
       points: req.user.points,
+      awardedPoints,
+      multiplier,
       distance: distance === null ? null : Math.round(distance),
       newAchievements
     });
@@ -130,14 +168,20 @@ router.post('/:id/unlock', auth, async (req, res) => {
   }
 });
 
-router.post('/', auth, requireAdmin, async (req, res) => {
+router.post('/', auth, requireAdmin, requireSchool, async (req, res) => {
   try {
-    const treasure = new Treasure(normalizeTreasurePayload(req.body));
+    const payload = normalizeImages(normalizeTreasurePayload(req.body));
+    delete payload._id;
+    payload.schoolId = req.schoolId;
+    const treasure = new Treasure(payload);
     await treasure.save();
     res.json(treasure);
   } catch (error) {
     if (error.code === 'IMAGE_TOO_LARGE') {
       return res.status(413).json({ error: error.message, code: error.code });
+    }
+    if (error.code === 11000) {
+      return res.status(409).json({ error: '该校区内 MarkerID 已存在', code: 'MARKER_EXISTS' });
     }
     res.status(500).json({ error: '创建宝藏失败' });
   }
@@ -145,16 +189,24 @@ router.post('/', auth, requireAdmin, async (req, res) => {
 
 router.put('/:id', auth, requireAdmin, async (req, res) => {
   try {
-    const treasure = await Treasure.findByIdAndUpdate(
-      req.params.id,
-      normalizeTreasurePayload(req.body),
+    const payload = normalizeImages(normalizeTreasurePayload(req.body));
+    // 不允许通过请求体改变归属校区或主键
+    delete payload.schoolId;
+    delete payload._id;
+
+    const treasure = await Treasure.findOneAndUpdate(
+      { _id: req.params.id, ...schoolScope(req) },
+      payload,
       { new: true }
     );
-    if (!treasure) return res.status(404).json({ error: '宝藏不存在' });
+    if (!treasure) return res.status(404).json({ error: '宝藏不存在', code: 'NOT_FOUND' });
     res.json(treasure);
   } catch (error) {
     if (error.code === 'IMAGE_TOO_LARGE') {
       return res.status(413).json({ error: error.message, code: error.code });
+    }
+    if (error.code === 11000) {
+      return res.status(409).json({ error: '该校区内 MarkerID 已存在', code: 'MARKER_EXISTS' });
     }
     res.status(500).json({ error: '更新宝藏失败' });
   }
@@ -162,8 +214,11 @@ router.put('/:id', auth, requireAdmin, async (req, res) => {
 
 router.delete('/:id', auth, requireAdmin, async (req, res) => {
   try {
-    const treasure = await Treasure.findByIdAndDelete(req.params.id);
-    if (!treasure) return res.status(404).json({ error: '宝藏不存在' });
+    const treasure = await Treasure.findOneAndDelete({
+      _id: req.params.id,
+      ...schoolScope(req)
+    });
+    if (!treasure) return res.status(404).json({ error: '宝藏不存在', code: 'NOT_FOUND' });
     res.json({ message: '删除成功' });
   } catch (error) {
     res.status(500).json({ error: '删除宝藏失败' });

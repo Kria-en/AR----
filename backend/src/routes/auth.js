@@ -1,6 +1,8 @@
 const express = require('express');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const School = require('../models/School');
+const { getDefaultSchool } = require('../middleware/school');
 const { createRateLimiter } = require('../utils/rateLimit');
 const router = express.Router();
 
@@ -41,10 +43,26 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ error: '用户名已存在', code: 'USERNAME_EXISTS' });
     }
 
-    const user = new User({ username, passwordHash: password, nickname, studentId });
+    // 校区：显式选择优先，未选择时落到默认校区
+    let schoolId = null;
+    if (body.schoolId) {
+      const school = await School.findOne({ _id: body.schoolId, isActive: true });
+      if (!school) {
+        return res.status(400).json({ error: '校区不存在或已停用', code: 'INVALID_SCHOOL' });
+      }
+      schoolId = school._id;
+    } else {
+      const fallback = await getDefaultSchool();
+      schoolId = fallback ? fallback._id : null;
+    }
+
+    const user = new User({ username, passwordHash: password, nickname, studentId, schoolId });
     await user.save();
     const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET, { expiresIn: '7d' });
-    res.json({ token, user: { id: user._id, username, nickname, points: user.points } });
+    res.json({
+      token,
+      user: { id: user._id, username, nickname, points: user.points, schoolId: user.schoolId }
+    });
   } catch (error) {
     console.error('注册失败:', error);
     res.status(500).json({ error: '注册失败', code: 'INTERNAL_ERROR' });

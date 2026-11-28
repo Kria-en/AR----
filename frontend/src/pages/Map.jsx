@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { api } from '../services/api'
+import { useSchool } from '../context/SchoolContext'
 import { distanceMeters, formatDistance } from '../services/geo'
 import { wgs84ToGcj02 } from '../services/coord'
 import CampusMap from '../components/CampusMap'
@@ -10,15 +11,15 @@ import Skeleton from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
 
 function Map() {
+  const { currentSchool } = useSchool()
   const [treasures, setTreasures] = useState([])
   const [unlockedTreasures, setUnlockedTreasures] = useState([])
-  const [campusConfig, setCampusConfig] = useState(null)
   const [coords, setCoords] = useState(null)
   const [loading, setLoading] = useState(true)
   const [guideTreasure, setGuideTreasure] = useState(null)
+  const schoolKey = currentSchool ? currentSchool._id : ''
 
   useEffect(() => {
-    loadData()
     let watchId = null
     if (navigator.geolocation) {
       watchId = navigator.geolocation.watchPosition(
@@ -32,16 +33,16 @@ function Map() {
     }
   }, [])
 
+  useEffect(() => {
+    loadData()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [schoolKey])
+
   const loadData = async () => {
     try {
-      const [treasureList, userData, config] = await Promise.all([
-        api.treasures.list(),
-        api.users.me(),
-        api.campus.getConfig().catch(() => null)
-      ])
+      const [treasureList, userData] = await Promise.all([api.treasures.list(), api.users.me()])
       setTreasures(treasureList)
       setUnlockedTreasures(userData.unlockedTreasures || [])
-      setCampusConfig(config)
     } catch (err) {
       console.error(err)
     } finally {
@@ -61,7 +62,7 @@ function Map() {
   const unlockedCount = unlockedTreasures.length
   const totalCount = treasures.length
   const progress = totalCount > 0 ? (unlockedCount / totalCount) * 100 : 0
-  const hasAmapKey = Boolean(campusConfig && campusConfig.amapKey)
+  const hasAmapKey = Boolean(currentSchool && currentSchool.amapKey)
 
   return (
     <div className="page">
@@ -73,16 +74,16 @@ function Map() {
       {hasAmapKey ? (
         <div className="card">
           <div className="row between mb-8" style={{ alignItems: 'center' }}>
-            <strong style={{ fontSize: '15px' }}>{campusConfig.name || '我的校园'}</strong>
+            <strong style={{ fontSize: '15px' }}>{currentSchool.name || '我的校园'}</strong>
             <span className="muted" style={{ fontSize: '12px' }}>
               高德地图
             </span>
           </div>
           <CampusMap
-            amapKey={campusConfig.amapKey}
-            securityCode={campusConfig.amapSecurityCode}
-            center={campusConfig.center}
-            zoom={campusConfig.zoom}
+            amapKey={currentSchool.amapKey}
+            securityCode={currentSchool.amapSecurityCode}
+            center={currentSchool.center}
+            zoom={currentSchool.zoom}
             treasures={treasures}
             unlockedIds={unlockedTreasures}
             userCoords={coordsGcj}
@@ -96,7 +97,7 @@ function Map() {
           <div>
             <strong>尚未接入真实校园地图</strong>
             <p className="muted" style={{ fontSize: '12.5px', marginTop: '4px' }}>
-              管理员可在后台「校园设置」中填写高德地图 Key 与校园中心，保存后即可显示真实底图。
+              管理员可在后台「校区管理」中填写高德地图 Key 与校园中心，保存后即可显示真实底图。
             </p>
           </div>
         </div>

@@ -1,8 +1,10 @@
 const express = require('express');
-const User = require('../models/User');
+const mongoose = require('mongoose');
+const School = require('../models/School');
 const Treasure = require('../models/Treasure');
 const { describeAchievements } = require('../utils/achievements');
 const { auth } = require('../middleware/auth');
+const { schoolScope } = require('../middleware/school');
 const router = express.Router();
 
 router.get('/me', auth, async (req, res) => {
@@ -12,10 +14,32 @@ router.get('/me', auth, async (req, res) => {
 // 全部成就及进度（含未解锁），用于个人中心展示
 router.get('/me/achievements', auth, async (req, res) => {
   try {
-    const totalTreasures = await Treasure.countDocuments({ isActive: true });
+    const totalTreasures = await Treasure.countDocuments({
+      isActive: true,
+      ...schoolScope(req)
+    });
     res.json(describeAchievements(req.user, { totalTreasures }));
   } catch (error) {
     res.status(500).json({ error: '获取成就失败' });
+  }
+});
+
+// 切换所属校区（积分与成就全局保留，排行榜按校区统计）
+router.put('/me/school', auth, async (req, res) => {
+  try {
+    const { schoolId } = req.body || {};
+    if (!schoolId || !mongoose.isValidObjectId(schoolId)) {
+      return res.status(400).json({ error: '校区参数不合法', code: 'INVALID_SCHOOL' });
+    }
+    const school = await School.findOne({ _id: schoolId, isActive: true });
+    if (!school) {
+      return res.status(400).json({ error: '校区不存在或已停用', code: 'INVALID_SCHOOL' });
+    }
+    req.user.schoolId = school._id;
+    await req.user.save();
+    res.json(req.user);
+  } catch (error) {
+    res.status(500).json({ error: '切换校区失败' });
   }
 });
 

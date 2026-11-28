@@ -1,14 +1,17 @@
 import { useState, useEffect, useCallback } from 'react'
 import { io } from 'socket.io-client'
 import { api } from '../services/api'
+import { useSchool } from '../context/SchoolContext'
 import Icon from '../components/Icon'
 import Skeleton from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
 
 function Leaderboard() {
+  const { currentSchool } = useSchool()
   const [leaderboard, setLeaderboard] = useState([])
   const [userRank, setUserRank] = useState(null)
   const [loading, setLoading] = useState(true)
+  const schoolKey = currentSchool ? currentSchool._id : ''
 
   const loadData = useCallback(async () => {
     try {
@@ -20,9 +23,10 @@ function Leaderboard() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [schoolKey])
 
   useEffect(() => {
+    setLoading(true)
     loadData()
     const socket = io()
     const handler = () => loadData()

@@ -10,6 +10,7 @@ dist/
 
 # 运行期数据与日志
 backend/data/
+backend/uploads/
 *.log
 npm-debug.log*
 

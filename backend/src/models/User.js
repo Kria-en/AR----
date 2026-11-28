@@ -2,6 +2,8 @@ const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 
 const userSchema = new mongoose.Schema({
+  // 用户归属校区：积分/成就全局累计，排行榜按校区过滤
+  schoolId: { type: mongoose.Schema.Types.ObjectId, ref: 'School', index: true },
   username: { type: String, required: true, unique: true },
   passwordHash: { type: String, required: true },
   nickname: { type: String, required: true },

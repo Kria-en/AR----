@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { api } from '../services/api'
+import { useSchool } from '../context/SchoolContext'
 import Icon from '../components/Icon'
 import Skeleton from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
@@ -13,6 +14,8 @@ const TYPE_META = {
 
 function Tasks({ user, setUser }) {
   const { show } = useToast()
+  const { currentSchool } = useSchool()
+  const schoolKey = currentSchool ? currentSchool._id : ''
   const [tasks, setTasks] = useState([])
   const [completedTasks, setCompletedTasks] = useState([])
   const [loading, setLoading] = useState(true)
@@ -24,9 +27,10 @@ function Tasks({ user, setUser }) {
   const [showHint, setShowHint] = useState(false)
 
   useEffect(() => {
+    setLoading(true)
     loadTasks()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [schoolKey])
 
   const loadTasks = async () => {
     try {

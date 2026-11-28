@@ -74,16 +74,25 @@ node scripts/initDb.js          # 重置为 5 个示例宝藏 + 3 道示例题
 ├── backend/
 │   ├── src/
 │   │   ├── middleware/auth.js      # 统一鉴权 + 管理员校验
-│   │   ├── models/CampusConfig.js   # 校园中心/缩放/高德 Key（单例）
+│   │   ├── middleware/school.js    # 校区上下文（X-School-Id 解析）
+│   │   ├── models/School.js        # 校区（中心/缩放/高德 Key）
+│   │   ├── models/EventLog.js      # 解锁/答题事件埋点
+│   │   ├── models/Activity.js      # 校区活动与积分倍率
 │   │   ├── services/llm.js          # OpenAI 兼容客户端（超时/重试/JSON 解析）
 │   │   ├── services/prompts.js      # 生成/判题/对话/视觉提示词
 │   │   ├── services/aiContent.js    # 编排与降级
 │   │   ├── services/aiMock.js       # 本地预置内容（离线兜底）
 │   │   ├── services/answerMatch.js  # 规则判题（中文数字归一化）
+│   │   ├── services/assetStore.js   # 地标图片落盘与去重
 │   │   ├── routes/ai.js             # /api/ai/*
-│   │   ├── routes/campus.js         # /api/campus/config
+│   │   ├── routes/schools.js        # /api/schools/*
+│   │   ├── routes/activities.js     # /api/activities/*
+│   │   ├── routes/adminStats.js     # /api/admin/stats
+│   │   ├── routes/adminContent.js   # 批量导入 / 跨校区复制
 │   │   └── routes/...               # auth/users/treasures/tasks/leaderboard
 │   ├── scripts/seedDemo.js          # 演示数据
+│   ├── scripts/migrateSchools.js    # 多校区迁移（幂等）
+│   ├── scripts/migrateImages.js     # 地标图资产化（幂等）
 │   ├── scripts/smoke-ai.js          # 接口冒烟
 │   └── test/ai.test.js              # 单元测试（node --test）
 ├── frontend/
@@ -92,7 +101,12 @@ node scripts/initDb.js          # 重置为 5 个示例宝藏 + 3 道示例题
 │   │   ├── components/AdminAIPanel.jsx # AI 内容工坊
 │   │   ├── components/CampusMap.jsx # 高德真实校园地图
 │   │   ├── components/AMapPicker.jsx # 后台地图选点
+│   │   ├── components/admin/         # 校区/看板/导入/活动面板
+│   │   ├── context/SchoolContext.jsx # 多校区上下文（X-School-Id）
 │   │   ├── services/landmarkRecognizer.js # 端侧识别（多参考图）
+│   │   ├── services/chestScene.js   # 3D 宝箱场景（叠加/WebXR 共用）
+│   │   ├── services/xr.js           # WebXR 能力检测与会话
+│   │   ├── services/audio.js        # WebAudio 合成音效与静音
 │   │   ├── services/coord.js        # WGS-84 ↔ GCJ-02 坐标转换
 │   │   ├── services/amap.js         # 高德 JS API 动态加载
 │   │   └── pages/                   # 首页/地图/AR/任务/排行/我的/后台
@@ -144,12 +158,21 @@ AI_TIMEOUT_MS=20000
 | `/api/ai/guide` | POST | 登录 | 入参 `{treasureId, question, history}`，返回角色回复 |
 | `/api/ai/identify` | POST | 登录 | 入参 `{image, candidates}`，需配置视觉模型，否则 501 |
 
-### 校园地图
+### 校区与运营
 
 | 接口 | 方法 | 权限 | 说明 |
 |------|------|------|------|
-| `/api/campus/config` | GET | 公开 | 校园名称、中心、缩放、高德 Key（前端渲染地图需要） |
-| `/api/campus/config` | PUT | 管理员 | 保存校园设置 |
+| `/api/schools` | GET | 公开 | 启用校区列表（含高德 Key）；管理员可加 `?all=1` 查看停用校区 |
+| `/api/schools` | POST | 管理员 | 新增校区 |
+| `/api/schools/:id` | PUT / DELETE | 管理员 | 更新 / 停用（软删，禁止停用最后一个启用校区） |
+| `/api/users/me/school` | PUT | 登录 | 切换所属校区 |
+| `/api/activities/active` | GET | 公开 | 当前校区进行中的活动 |
+| `/api/activities` | GET / POST / PUT / DELETE | 管理员 | 活动配置（时间窗 + 积分倍率） |
+| `/api/admin/stats` | GET | 管理员 | 运营看板，支持 `?days=7&schoolId=all` |
+| `/api/admin/import/preview`、`/api/admin/import` | POST | 管理员 | JSON 批量导入预览 / 执行（`mode=upsert|create`） |
+| `/api/admin/schools/:sourceId/copy-content` | POST | 管理员 | 把源校区宝藏与任务复制到目标校区 |
+
+> 业务接口统一通过请求头 `X-School-Id` 指定校区；注册时使用 body 中的 `schoolId`。
 
 ### 其他
 
@@ -170,10 +193,25 @@ AI_TIMEOUT_MS=20000
 ### 真实校园地图（高德）
 
 - 使用高德 JS API 2.0，运行时动态注入脚本，不新增 npm 依赖；
-- Key 与安全密钥由管理员在后台「校园设置」中保存到后端，地图页通过公开配置接口读取；
+- Key 与安全密钥由管理员在后台「校区管理」中保存到后端，地图页通过校区接口读取；
 - 申请 Web 端 JS API Key 时，需把 `localhost` 与部署域名加入域名白名单；缺少安全密钥会报 `INVALID_USER_SCODE`；
 - 系统内坐标统一为 **GCJ-02（高德坐标系）**；浏览器 GPS 为 WGS-84，前端经 `services/coord.js` 转换后再展示、比较与上报；
 - 未配置 Key 时地图页保留宝藏列表与定位，仅显示配置提示，不白屏。
+
+### 多校区与迁移
+
+- 单实例多校区：`Treasure / Task / User / Activity` 均带 `schoolId`，业务接口按请求头 `X-School-Id` 过滤；未携带时回退到用户归属校区或默认校区。
+- 管理员可跨校区管理；普通用户只看到当前校区的宝藏、任务与排行榜，积分与成就保持全局累计。
+- 旧数据升级（先备份）：
+
+```bash
+mongodump --uri="<MONGODB_URI>" --out=backup
+cd backend
+npm run migrate:schools   # 旧校园配置转为默认校区，并回填所有 schoolId
+npm run migrate:images    # base64 地标图落盘到 backend/uploads/，接口体积从 MB 降到 KB
+```
+
+- 两个脚本均幂等，可重复执行；`CampusConfig` 集合保留不删，便于回滚。
 
 ### 地标识别
 
@@ -185,6 +223,15 @@ AI_TIMEOUT_MS=20000
 - 结合地理围栏 `recognitionRadius`（默认 150m）：仅有围栏内地标参与匹配，无定位时降级为全量图像识别；
 - 稳定命中后可调用 `POST /api/ai/identify` 做视觉复核（需配置视觉模型），失败或超时静默回退本地结果；
 - 模型优先加载本地 `/models/mobilenet-v2-1.0`，失败回退 CDN。
+
+### 沉浸式 AR
+
+- 3D 宝箱场景抽到 `services/chestScene.js`，普通叠加模式与 WebXR 模式共用同一套宝箱/开箱动画；
+- 设备支持 `immersive-ar`（Android Chrome + ARCore）时，解锁后可点击「进入真 AR」：寻找平面放置宝箱，再次点击开箱，退出后回到普通模式；
+- iOS Safari 与桌面不支持 WebXR，不显示入口，继续使用摄像头叠加识别与开箱动画；
+- 音效由 WebAudio 实时合成（扫描滴答 / 命中 / 开箱 / 成就），顶部可静音；命中与开箱在支持的设备上触发振动；
+- 最近 3 秒平均帧率低于 24 时自动切换流畅模式（降低采样频率、关闭光柱与粒子），并提示一次；
+- WebXR 需要安全上下文：HTTPS 或 `localhost`。
 
 ### 判题分流
 
@@ -254,7 +301,7 @@ npm test                       # 坐标转换/距离计算单元测试
 
 - 视觉复核依赖 `AI_VISION_MODEL`，未配置时只做本地识别，界面上会出现「AI 复核中」但会立即回退。
 - 参考图最多 3 张，跨角度/光照的鲁棒性仍取决于参考图质量；正式使用建议在同一地标多拍几张择优。
-- 高德 Key 需配置域名白名单与安全密钥，否则地图只显示错误提示；Key 变更后需重新保存校园设置。
+- 高德 Key 需配置域名白名单与安全密钥，否则地图只显示错误提示；Key 变更后需在后台「校区管理」中重新保存。
 - Socket.io 暂未做鉴权与房间隔离。
 - 演示数据中的校史与人物为虚构内容，正式部署需替换为真实校史资料。
 

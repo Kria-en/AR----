@@ -1,17 +1,23 @@
 import { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react'
 import jsQR from 'jsqr'
 import { api } from '../services/api'
+import { useSchool } from '../context/SchoolContext'
 import { LandmarkMatcher, centerCropToCanvas, MIN_VISIBLE_SCORE } from '../services/landmarkRecognizer'
 import { distanceMeters, formatDistance, bearing } from '../services/geo'
 import { wgs84ToGcj02 } from '../services/coord'
 import Icon from '../components/Icon'
 import RewardModal from '../components/RewardModal'
 import AIGuide from '../components/AIGuide'
+import AROverlay from '../components/AROverlay'
+import { sfx, isMuted, setMuted as setAudioMuted, vibrate } from '../services/audio'
+import { isWebXRSupported, isSecureContextOk } from '../services/xr'
 import { useToast } from '../components/Toast'
 
 const ARModelViewer = lazy(() => import('../components/ARModelViewer'))
+const ARXrStage = lazy(() => import('../components/ARXrStage'))
 
 const SCAN_INTERVAL = 700
+const SCAN_INTERVAL_LOW = 1200
 const STABLE_HITS = 2
 const CAMERA_TIMEOUT = 8000
 
@@ -57,6 +63,8 @@ function describeCameraError(err) {  if (err && err.message === 'insecure') {
 
 function AR({ refreshUser, user }) {
   const { show } = useToast()
+  const { currentSchool } = useSchool()
+  const schoolKey = currentSchool ? currentSchool._id : ''
 
   const [mode, setMode] = useState('landmark') // landmark | qr
   const [stage, setStage] = useState('idle') // idle | loading | scanning | matched | unlocking | unlocked | error
@@ -76,7 +84,14 @@ function AR({ refreshUser, user }) {
   const [guideOpen, setGuideOpen] = useState(false)
   const [aiVerifying, setAiVerifying] = useState(false)
   const [nearbyEmpty, setNearbyEmpty] = useState(false)
+  const [lowMode, setLowMode] = useState(false)
+  const [muted, setMutedState] = useState(() => isMuted())
+  const [xrSupported, setXrSupported] = useState(false)
+  const [xrActive, setXrActive] = useState(false)
   const rewardTimerRef = useRef(null)
+  const lowModeRef = useRef(false)
+  const fpsRef = useRef(null)
+  const lastTickRef = useRef(0)
 
   // 浏览器 GPS 为 WGS-84，系统内坐标统一为 GCJ-02
   const coordsGcj = useMemo(
@@ -135,10 +150,21 @@ function AR({ refreshUser, user }) {
   }, [stage])
 
   useEffect(() => {
+    // 切换校区时回到待启动状态，避免用旧校区地标继续识别
+    stageRef.current = 'idle'
+    setStage('idle')
+    setMatched(null)
+    setCandidates([])
+
     api.treasures
       .landmarks()
       .then((data) => setLandmarks(Array.isArray(data) ? data : []))
       .catch(() => setLandmarks([]))
+
+    // WebXR 仅在安全上下文且设备支持时可用
+    isWebXRSupported()
+      .then((supported) => setXrSupported(Boolean(supported) && isSecureContextOk()))
+      .catch(() => setXrSupported(false))
 
     // 视觉模型是否可用，决定是否在本地命中后做 AI 复核
     api.ai
@@ -174,6 +200,7 @@ function AR({ refreshUser, user }) {
       window.removeEventListener('deviceorientation', onOrient, true)
       stopLoop()
       stopQRLoop()
+      stopFpsMonitor()
       stopTracks()
       if (matcherRef.current) {
         matcherRef.current.dispose()
@@ -181,7 +208,7 @@ function AR({ refreshUser, user }) {
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [schoolKey])
 
   // 页面切到后台时暂停识别，回到前台后自动恢复，降低耗电
   useEffect(() => {
@@ -205,6 +232,7 @@ function AR({ refreshUser, user }) {
       scanTimerRef.current = null
     }
     processingRef.current = false
+    stopFpsMonitor()
   }
 
   function stopQRLoop() {
@@ -212,6 +240,40 @@ function AR({ refreshUser, user }) {
       clearInterval(qrTimerRef.current)
       qrTimerRef.current = null
     }
+  }
+
+  function stopFpsMonitor() {
+    if (fpsRef.current) {
+      cancelAnimationFrame(fpsRef.current)
+      fpsRef.current = null
+    }
+  }
+
+  // 最近 3 秒平均帧率低于 24 时切换流畅模式（降低采样频率、关闭粒子与光柱）
+  function startFpsMonitor() {
+    if (fpsRef.current) return
+    let frames = 0
+    let last = performance.now()
+    const loop = () => {
+      frames += 1
+      const now = performance.now()
+      if (now - last >= 3000) {
+        const fps = (frames * 1000) / (now - last)
+        frames = 0
+        last = now
+        if (fps < 24 && !lowModeRef.current) {
+          lowModeRef.current = true
+          setLowMode(true)
+          show('帧率较低，已切换流畅模式', 'info')
+          if (stageRef.current === 'scanning') {
+            stopLoop()
+            startLoop()
+          }
+        }
+      }
+      fpsRef.current = requestAnimationFrame(loop)
+    }
+    fpsRef.current = requestAnimationFrame(loop)
   }
 
   function stopTracks() {
@@ -320,6 +382,7 @@ function AR({ refreshUser, user }) {
 
   function startLoop() {
     stopLoop()
+    startFpsMonitor()
     const tick = async () => {
       if (stageRef.current !== 'scanning') return
       if (processingRef.current) return
@@ -359,6 +422,10 @@ function AR({ refreshUser, user }) {
         const result = await matcherRef.current.matchCanvas(canvas, allowedIds)
         if (!result || stageRef.current !== 'scanning') return
         setCandidates(result.top3 || [])
+        if (Date.now() - lastTickRef.current > 1200) {
+          lastTickRef.current = Date.now()
+          sfx.tick()
+        }
         const best = result.best
         if (best && best.score >= best.treasure.threshold) {
           // 连续命中必须是同一个宝藏，避免不同地标交替误判
@@ -379,7 +446,10 @@ function AR({ refreshUser, user }) {
         processingRef.current = false
       }
     }
-    scanTimerRef.current = window.setInterval(tick, SCAN_INTERVAL)
+    scanTimerRef.current = window.setInterval(
+      tick,
+      lowModeRef.current ? SCAN_INTERVAL_LOW : SCAN_INTERVAL
+    )
     tick()
   }
 
@@ -456,6 +526,8 @@ function AR({ refreshUser, user }) {
       via: 'landmark',
       aiVerified: chosen !== best
     })
+    sfx.hit()
+    vibrate([30, 40, 60])
   }
 
   async function startQR() {
@@ -532,11 +604,17 @@ function AR({ refreshUser, user }) {
         stageRef.current = 'unlocked'
         setStage('unlocked')
         setChestOpened(true)
+        sfx.open()
+        vibrate([30, 40, 60])
         show('该宝藏已领取过，本次不重复计分', 'info')
         return
       }
       setReward({
-        points: matched.treasure.rewardPoints || 0,
+        points:
+          typeof res.awardedPoints === 'number'
+            ? res.awardedPoints
+            : matched.treasure.rewardPoints || 0,
+        multiplier: res.multiplier || 1,
         name: matched.treasure.name,
         achievements: res.newAchievements || []
       })
@@ -544,6 +622,9 @@ function AR({ refreshUser, user }) {
       setStage('unlocked')
       // 先播放开箱动画，约 1 秒后再弹出奖励结算，避免遮挡
       setChestOpened(true)
+      sfx.open()
+      vibrate([30, 40, 60])
+      if (res.newAchievements && res.newAchievements.length > 0) sfx.achievement()
       clearRewardTimer()
       rewardTimerRef.current = setTimeout(() => setRewardVisible(true), 1000)
     } catch (err) {
@@ -685,6 +766,18 @@ function AR({ refreshUser, user }) {
   return (
     <div className="page ar-page" style={{ paddingBottom: 0 }}>
       <div className="ar-stage">
+        {xrActive && (
+          <Suspense fallback={null}>
+            <ARXrStage
+              modelUrl={treasure ? treasure.modelUrl : undefined}
+              onExit={(message) => {
+                setXrActive(false)
+                if (message) show(message, 'info')
+              }}
+            />
+          </Suspense>
+        )}
+
         <video
           ref={videoRef}
           className={`ar-video ${cameraReady ? 'live' : ''}`}
@@ -697,12 +790,37 @@ function AR({ refreshUser, user }) {
 
         {(stage === 'scanning' || stage === 'matched') && <div className="ar-scrim" />}
 
+        {!xrActive && (
+          <AROverlay
+            stage={stage}
+            nearest={nearest}
+            heading={heading}
+            lowMode={lowMode}
+            muted={muted}
+          />
+        )}
+
         <div className="ar-topbar">
           <div className="ar-status">
             <span className="ar-dot" />
             {statusText}
           </div>
           <div className="ar-top-actions">
+            <button
+              className="ar-retry"
+              onClick={() => {
+                const next = !muted
+                setAudioMuted(next)
+                setMutedState(next)
+              }}
+            >
+              {muted ? '开启音效' : '静音'}
+            </button>
+            {stage === 'unlocked' && !rewardVisible && (
+              <button className="ar-retry" onClick={() => setRewardVisible(true)}>
+                跳过动画
+              </button>
+            )}
             {showInfo && (
               <button className="ar-retry" onClick={() => setShow3D((v) => !v)}>
                 {show3D ? '隐藏 3D' : '显示 3D'}
@@ -838,7 +956,12 @@ function AR({ refreshUser, user }) {
 
         {showInfo && show3D && treasure && (
           <Suspense fallback={null}>
-            <ARModelViewer className="ar-model" modelUrl={treasure.modelUrl} open={chestOpened} />
+            <ARModelViewer
+              className="ar-model"
+              modelUrl={treasure.modelUrl}
+              open={chestOpened}
+              quality={lowMode ? 'low' : 'high'}
+            />
           </Suspense>
         )}
 
@@ -903,6 +1026,11 @@ function AR({ refreshUser, user }) {
                 <button className="btn btn-secondary mt-12" onClick={resetToScan}>
                   继续寻宝
                 </button>
+                {xrSupported && (
+                  <button className="btn btn-primary mt-12" onClick={() => setXrActive(true)}>
+                    <Icon name="scan" size={18} /> 进入真 AR
+                  </button>
+                )}
               </>
             ) : (
               <div className="ar-actions">

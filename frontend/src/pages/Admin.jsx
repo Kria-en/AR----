@@ -7,6 +7,11 @@ import EmptyState from '../components/EmptyState'
 import Skeleton from '../components/Skeleton'
 import AdminAIPanel from '../components/AdminAIPanel'
 import AMapPicker from '../components/AMapPicker'
+import SchoolPanel from '../components/admin/SchoolPanel'
+import StatsPanel from '../components/admin/StatsPanel'
+import ImportPanel from '../components/admin/ImportPanel'
+import ActivityPanel from '../components/admin/ActivityPanel'
+import { useSchool } from '../context/SchoolContext'
 import { useToast } from '../components/Toast'
 
 const emptyTreasure = {
@@ -74,6 +79,8 @@ async function compressImage(file, max = 640, quality = 0.82) {
 
 function Admin() {
   const { show } = useToast()
+  const { currentSchool, schools, setSchool } = useSchool()
+  const schoolKey = currentSchool ? currentSchool._id : ''
   const [treasures, setTreasures] = useState([])
   const [tasks, setTasks] = useState([])
   const [loading, setLoading] = useState(true)
@@ -89,42 +96,19 @@ function Admin() {
   const [testImage, setTestImage] = useState('')
   const [testResults, setTestResults] = useState([])
   const [testing, setTesting] = useState(false)
-  const [campusConfig, setCampusConfig] = useState(null)
-  const [campusForm, setCampusForm] = useState({
-    name: '我的校园',
-    lat: 39.908823,
-    lng: 116.39747,
-    zoom: 16,
-    amapKey: '',
-    amapSecurityCode: ''
-  })
-  const [savingCampus, setSavingCampus] = useState(false)
   const qrRef = useRef(null)
 
   useEffect(() => {
+    setLoading(true)
     loadData()
-  }, [])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [schoolKey])
 
   const loadData = async () => {
     try {
-      const [treasureData, taskData, config] = await Promise.all([
-        api.treasures.list(),
-        api.tasks.list(),
-        api.campus.getConfig().catch(() => null)
-      ])
+      const [treasureData, taskData] = await Promise.all([api.treasures.list(), api.tasks.list()])
       setTreasures(treasureData)
       setTasks(taskData)
-      if (config) {
-        setCampusConfig(config)
-        setCampusForm({
-          name: config.name || '我的校园',
-          lat: config.center?.lat ?? 39.908823,
-          lng: config.center?.lng ?? 116.39747,
-          zoom: config.zoom || 16,
-          amapKey: config.amapKey || '',
-          amapSecurityCode: config.amapSecurityCode || ''
-        })
-      }
     } catch (err) {
       console.error(err)
     } finally {
@@ -190,43 +174,6 @@ function Admin() {
       loadData()
     } catch (err) {
       show(err.message, 'error')
-    }
-  }
-
-  const handleCampusSubmit = async (e) => {
-    e.preventDefault()
-    const lat = Number(campusForm.lat)
-    const lng = Number(campusForm.lng)
-    const zoom = Number(campusForm.zoom)
-    if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
-      show('请填写有效的中心纬度（-90 ~ 90）', 'error')
-      return
-    }
-    if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
-      show('请填写有效的中心经度（-180 ~ 180）', 'error')
-      return
-    }
-    if (!Number.isFinite(zoom) || zoom < 3 || zoom > 20) {
-      show('缩放级别需在 3-20 之间', 'error')
-      return
-    }
-    setSavingCampus(true)
-    try {
-      const payload = {
-        name: campusForm.name,
-        center: { lat, lng },
-        zoom,
-        amapKey: campusForm.amapKey,
-        amapSecurityCode: campusForm.amapSecurityCode
-      }
-      const res = await api.campus.updateConfig(payload)
-      const config = res.config || payload
-      setCampusConfig({ ...config, center: config.center || payload.center })
-      show('校园设置已保存', 'success')
-    } catch (err) {
-      show(err.message || '保存失败', 'error')
-    } finally {
-      setSavingCampus(false)
     }
   }
 
@@ -417,8 +364,21 @@ function Admin() {
     <div className="page">
       <div className="page-head">
         <h1 className="page-title">后台管理</h1>
-        <p className="page-sub">管理宝藏、任务与地标识别配置</p>
+        <p className="page-sub">管理校区、宝藏、任务与运营数据</p>
       </div>
+
+      {schools.length > 0 && (
+        <div className="admin-school-switch">
+          <span className="muted">当前管理校区</span>
+          <select value={schoolKey} onChange={(e) => setSchool(e.target.value)}>
+            {schools.map((school) => (
+              <option key={school._id} value={school._id}>
+                {school.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       <div className="tabs">
         <button className={`tab ${activeTab === 'treasures' ? 'active' : ''}`} onClick={() => setActiveTab('treasures')}>
@@ -433,8 +393,17 @@ function Admin() {
         <button className={`tab ${activeTab === 'ai' ? 'active' : ''}`} onClick={() => setActiveTab('ai')}>
           AI 工坊
         </button>
-        <button className={`tab ${activeTab === 'campus' ? 'active' : ''}`} onClick={() => setActiveTab('campus')}>
-          校园设置
+        <button className={`tab ${activeTab === 'stats' ? 'active' : ''}`} onClick={() => setActiveTab('stats')}>
+          数据看板
+        </button>
+        <button className={`tab ${activeTab === 'schools' ? 'active' : ''}`} onClick={() => setActiveTab('schools')}>
+          校区管理
+        </button>
+        <button className={`tab ${activeTab === 'import' ? 'active' : ''}`} onClick={() => setActiveTab('import')}>
+          内容导入
+        </button>
+        <button className={`tab ${activeTab === 'activity' ? 'active' : ''}`} onClick={() => setActiveTab('activity')}>
+          活动配置
         </button>
       </div>
 
@@ -600,13 +569,13 @@ function Admin() {
                   </div>
                 </div>
 
-                {campusConfig?.amapKey && (
+                {currentSchool?.amapKey && (
                   <div className="input-group">
                     <label>地图选点（点击地图回填经纬度）</label>
                     <AMapPicker
-                      amapKey={campusConfig.amapKey}
-                      securityCode={campusConfig.amapSecurityCode}
-                      center={campusConfig.center}
+                      amapKey={currentSchool.amapKey}
+                      securityCode={currentSchool.amapSecurityCode}
+                      center={currentSchool.center}
                       zoom={16}
                       value={
                         treasureFormData.lat !== '' && treasureFormData.lng !== ''
@@ -913,110 +882,13 @@ function Admin() {
         </>
       )}
 
-      {activeTab === 'campus' && (
-        <div className="card">
-          <h3 className="card-title">
-            <Icon name="map" size={17} /> 校园地图设置
-          </h3>
-          <p className="upload-hint mb-16">
-            保存后所有用户的地图页都会使用该校园中心与高德 Key。坐标系为高德 GCJ-02，可直接在地图上点击选点。
-          </p>
-          <form onSubmit={handleCampusSubmit}>
-            <div className="input-group">
-              <label>校园名称</label>
-              <input
-                type="text"
-                value={campusForm.name}
-                onChange={(e) => setCampusForm({ ...campusForm, name: e.target.value })}
-                placeholder="如 XX大学东校区"
-              />
-            </div>
+      {activeTab === 'stats' && <StatsPanel />}
 
-            <div className="field-row">
-              <div className="input-group">
-                <label>中心纬度</label>
-                <input
-                  type="number"
-                  step="0.000001"
-                  value={campusForm.lat}
-                  onChange={(e) => setCampusForm({ ...campusForm, lat: e.target.value })}
-                />
-              </div>
-              <div className="input-group">
-                <label>中心经度</label>
-                <input
-                  type="number"
-                  step="0.000001"
-                  value={campusForm.lng}
-                  onChange={(e) => setCampusForm({ ...campusForm, lng: e.target.value })}
-                />
-              </div>
-            </div>
+      {activeTab === 'schools' && <SchoolPanel />}
 
-            <div className="input-group">
-              <label>缩放级别：{campusForm.zoom}</label>
-              <input
-                className="range"
-                type="range"
-                min="3"
-                max="20"
-                step="1"
-                value={campusForm.zoom}
-                onChange={(e) => setCampusForm({ ...campusForm, zoom: e.target.value })}
-              />
-            </div>
+      {activeTab === 'import' && <ImportPanel />}
 
-            {campusForm.amapKey ? (
-              <div className="input-group">
-                <label>地图选点（点击设置校园中心）</label>
-                <AMapPicker
-                  amapKey={campusForm.amapKey}
-                  securityCode={campusForm.amapSecurityCode}
-                  center={{ lat: Number(campusForm.lat), lng: Number(campusForm.lng) }}
-                  zoom={Number(campusForm.zoom) || 16}
-                  value={{ lat: Number(campusForm.lat), lng: Number(campusForm.lng) }}
-                  onChange={({ lat, lng }) => setCampusForm((prev) => ({ ...prev, lat, lng }))}
-                  height={260}
-                />
-                <div className="upload-hint" style={{ marginTop: '6px' }}>
-                  修改中心后点击下方保存生效。
-                </div>
-              </div>
-            ) : (
-              <div className="upload-hint mb-16">
-                填写高德 Key 并保存后，这里会显示地图选点。
-              </div>
-            )}
-
-            <div className="input-group">
-              <label>高德 Web 端 Key</label>
-              <input
-                type="text"
-                value={campusForm.amapKey}
-                onChange={(e) => setCampusForm({ ...campusForm, amapKey: e.target.value })}
-                placeholder="在高德开放平台申请的 Web 端 JS API Key"
-              />
-              <div className="upload-hint" style={{ marginTop: '6px' }}>
-                申请时需把 localhost 与部署域名加入 Key 的域名白名单。
-              </div>
-            </div>
-
-            <div className="input-group">
-              <label>安全密钥 securityJsCode</label>
-              <input
-                type="text"
-                value={campusForm.amapSecurityCode}
-                onChange={(e) => setCampusForm({ ...campusForm, amapSecurityCode: e.target.value })}
-                placeholder="JS API 2.0 需要配置的安全密钥"
-              />
-            </div>
-
-            <button className="btn btn-success" type="submit" disabled={savingCampus}>
-              {savingCampus ? '保存中…' : '保存设置'}
-            </button>
-          </form>
-        </div>
-      )}
+      {activeTab === 'activity' && <ActivityPanel />}
 
       {activeTab === 'ai' && <AdminAIPanel onApplied={loadData} />}
 

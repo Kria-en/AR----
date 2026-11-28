@@ -1,6 +1,8 @@
 const mongoose = require('mongoose');
 
 const taskSchema = new mongoose.Schema({
+  // 所属校区：创建时从关联宝藏继承，便于列表与看板过滤
+  schoolId: { type: mongoose.Schema.Types.ObjectId, ref: 'School', index: true },
   treasure: { type: mongoose.Schema.Types.ObjectId, ref: 'Treasure', required: true },
   type: { type: String, enum: ['quiz', 'puzzle', 'spot'], required: true },
   question: { type: String },

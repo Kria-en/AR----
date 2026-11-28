@@ -12,6 +12,7 @@ import Admin from './pages/Admin'
 import ARPreview from './pages/ARPreview'
 import NavBar from './components/NavBar'
 import { ToastProvider } from './components/Toast'
+import { SchoolProvider } from './context/SchoolContext'
 import { api } from './services/api'
 
 function Shell({ user, children }) {
@@ -68,25 +69,27 @@ function App() {
 
   return (
     <ToastProvider>
-      <BrowserRouter>
-        <Shell user={user}>
-          <Routes>
-            <Route path="/login" element={user ? <Navigate to="/" /> : <Login setUser={setUser} />} />
-            <Route path="/register" element={user ? <Navigate to="/" /> : <Register />} />
-            <Route path="/" element={user ? <Home user={user} /> : <Navigate to="/login" />} />
-            <Route path="/map" element={user ? <Map user={user} /> : <Navigate to="/login" />} />
-            <Route
-              path="/ar"
-              element={user ? <AR user={user} refreshUser={refreshUser} /> : <Navigate to="/login" />}
-            />
-            <Route path="/tasks" element={user ? <Tasks user={user} setUser={setUser} /> : <Navigate to="/login" />} />
-            <Route path="/leaderboard" element={user ? <Leaderboard /> : <Navigate to="/login" />} />
-            <Route path="/profile" element={user ? <Profile user={user} setUser={setUser} /> : <Navigate to="/login" />} />
-            <Route path="/admin" element={user ? <Admin /> : <Navigate to="/login" />} />
-            <Route path="/ar-preview" element={<ARPreview />} />
-          </Routes>
-        </Shell>
-      </BrowserRouter>
+      <SchoolProvider user={user}>
+        <BrowserRouter>
+          <Shell user={user}>
+            <Routes>
+              <Route path="/login" element={user ? <Navigate to="/" /> : <Login setUser={setUser} />} />
+              <Route path="/register" element={user ? <Navigate to="/" /> : <Register />} />
+              <Route path="/" element={user ? <Home user={user} /> : <Navigate to="/login" />} />
+              <Route path="/map" element={user ? <Map user={user} /> : <Navigate to="/login" />} />
+              <Route
+                path="/ar"
+                element={user ? <AR user={user} refreshUser={refreshUser} /> : <Navigate to="/login" />}
+              />
+              <Route path="/tasks" element={user ? <Tasks user={user} setUser={setUser} /> : <Navigate to="/login" />} />
+              <Route path="/leaderboard" element={user ? <Leaderboard /> : <Navigate to="/login" />} />
+              <Route path="/profile" element={user ? <Profile user={user} setUser={setUser} /> : <Navigate to="/login" />} />
+              <Route path="/admin" element={user ? <Admin /> : <Navigate to="/login" />} />
+              <Route path="/ar-preview" element={<ARPreview />} />
+            </Routes>
+          </Shell>
+        </BrowserRouter>
+      </SchoolProvider>
     </ToastProvider>
   )
 }

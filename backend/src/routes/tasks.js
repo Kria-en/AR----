@@ -2,10 +2,13 @@ const express = require('express');
 const Task = require('../models/Task');
 const User = require('../models/User');
 const Treasure = require('../models/Treasure');
+const EventLog = require('../models/EventLog');
 const { evaluateAchievements } = require('../utils/achievements');
 const { auth, optionalAuth, isAdminUser, requireAdmin } = require('../middleware/auth');
+const { requireSchool, schoolScope } = require('../middleware/school');
 const { isExactAnswer, isAnswerCorrect } = require('../services/answerMatch');
 const { judgeAnswer } = require('../services/aiContent');
+const { getActiveActivity, multiplierOf } = require('../services/activity');
 const router = express.Router();
 
 const isAdmin = (req) => isAdminUser(req.user);
@@ -22,9 +25,21 @@ async function evaluateAnswer(task, answer) {
   return judgeAnswer({ task, answer });
 }
 
+// 埋点失败不影响答题主流程
+function logAnswer({ task, user, correct, points }) {
+  EventLog.create({
+    type: 'answer',
+    userId: user._id,
+    schoolId: task.schoolId || null,
+    taskId: task._id,
+    correct,
+    points
+  }).catch((err) => console.warn('[eventlog] answer 写入失败:', err.message));
+}
+
 router.get('/', optionalAuth, async (req, res) => {
   try {
-    const query = Task.find({ isActive: true }).populate('treasure');
+    const query = Task.find({ isActive: true, ...schoolScope(req) }).populate('treasure');
     // 普通用户不返回答案，避免直接查看正确答案
     if (!isAdmin(req)) query.select('-answer');
     res.json(await query);
@@ -35,7 +50,11 @@ router.get('/', optionalAuth, async (req, res) => {
 
 router.get('/treasure/:treasureId', optionalAuth, async (req, res) => {
   try {
-    const query = Task.find({ treasure: req.params.treasureId, isActive: true });
+    const query = Task.find({
+      treasure: req.params.treasureId,
+      isActive: true,
+      ...schoolScope(req)
+    });
     if (!isAdmin(req)) query.select('-answer');
     res.json(await query);
   } catch (error) {
@@ -50,42 +69,55 @@ router.post('/:id/answer', auth, async (req, res) => {
       return res.status(400).json({ error: '请输入答案', code: 'ANSWER_REQUIRED' });
     }
 
-    const task = await Task.findById(req.params.id);
+    const task = await Task.findOne({ _id: req.params.id, ...schoolScope(req) });
     if (!task || !task.isActive) {
       return res.status(404).json({ error: '任务不存在', code: 'NOT_FOUND' });
     }
 
+    const activity = await getActiveActivity(task.schoolId || req.schoolId);
+    const multiplier = multiplierOf(activity);
+
     const verdict = await evaluateAnswer(task, answer);
     if (!verdict.correct) {
+      logAnswer({ task, user: req.user, correct: false, points: 0 });
       return res.json({
         correct: false,
         rewardPoints: 0,
+        multiplier,
         newAchievements: [],
         feedback: verdict.feedback || '',
         judgedBy: verdict.judgedBy || 'rule'
       });
     }
 
+    const awardedPoints = Math.round(task.rewardPoints * multiplier);
+
     // 原子领取：避免重复提交/并发请求导致重复加分
     const updatedUser = await User.findOneAndUpdate(
       { _id: req.user._id, completedTasks: { $ne: task._id } },
-      { $addToSet: { completedTasks: task._id }, $inc: { points: task.rewardPoints } },
+      { $addToSet: { completedTasks: task._id }, $inc: { points: awardedPoints } },
       { new: true }
     );
     if (!updatedUser) {
       return res.status(400).json({ error: '已经完成过此任务', code: 'ALREADY_COMPLETED' });
     }
 
-    const totalTreasures = await Treasure.countDocuments({ isActive: true });
+    const totalTreasures = await Treasure.countDocuments({
+      isActive: true,
+      ...schoolScope(req)
+    });
     const newAchievements = evaluateAchievements(updatedUser, { totalTreasures });
     if (newAchievements.length > 0) await updatedUser.save();
+
+    logAnswer({ task, user: req.user, correct: true, points: awardedPoints });
 
     const io = req.app.get('io');
     if (io) io.emit('leaderboard:update');
 
     res.json({
       correct: true,
-      rewardPoints: task.rewardPoints,
+      rewardPoints: awardedPoints,
+      multiplier,
       points: updatedUser.points,
       newAchievements,
       feedback: verdict.feedback || '',
@@ -98,9 +130,18 @@ router.post('/:id/answer', auth, async (req, res) => {
   }
 });
 
-router.post('/', auth, requireAdmin, async (req, res) => {
+router.post('/', auth, requireAdmin, requireSchool, async (req, res) => {
   try {
-    const task = new Task(req.body);
+    const body = req.body || {};
+    const treasure = await Treasure.findOne({
+      _id: body.treasure,
+      ...schoolScope(req)
+    }).select('schoolId');
+    if (!treasure) {
+      return res.status(404).json({ error: '关联宝藏不存在', code: 'TREASURE_NOT_FOUND' });
+    }
+
+    const task = new Task({ ...body, schoolId: treasure.schoolId || req.schoolId });
     await task.save();
     res.json(task);
   } catch (error) {
@@ -110,12 +151,26 @@ router.post('/', auth, requireAdmin, async (req, res) => {
 
 router.put('/:id', auth, requireAdmin, async (req, res) => {
   try {
-    const task = await Task.findByIdAndUpdate(
-      req.params.id,
-      req.body,
-      { new: true }
-    );
-    if (!task) return res.status(404).json({ error: '任务不存在' });
+    const task = await Task.findOne({ _id: req.params.id, ...schoolScope(req) });
+    if (!task) return res.status(404).json({ error: '任务不存在', code: 'NOT_FOUND' });
+
+    const body = { ...(req.body || {}) };
+    delete body.schoolId;
+
+    // 更换关联宝藏时，校区跟随新宝藏
+    if (body.treasure && String(body.treasure) !== String(task.treasure)) {
+      const treasure = await Treasure.findOne({
+        _id: body.treasure,
+        ...schoolScope(req)
+      }).select('schoolId');
+      if (!treasure) {
+        return res.status(404).json({ error: '关联宝藏不存在', code: 'TREASURE_NOT_FOUND' });
+      }
+      task.schoolId = treasure.schoolId || req.schoolId;
+    }
+
+    Object.assign(task, body);
+    await task.save();
     res.json(task);
   } catch (error) {
     res.status(500).json({ error: '更新任务失败' });
@@ -124,8 +179,11 @@ router.put('/:id', auth, requireAdmin, async (req, res) => {
 
 router.delete('/:id', auth, requireAdmin, async (req, res) => {
   try {
-    const task = await Task.findByIdAndDelete(req.params.id);
-    if (!task) return res.status(404).json({ error: '任务不存在' });
+    const task = await Task.findOneAndDelete({
+      _id: req.params.id,
+      ...schoolScope(req)
+    });
+    if (!task) return res.status(404).json({ error: '任务不存在', code: 'NOT_FOUND' });
     res.json({ message: '删除成功' });
   } catch (error) {
     res.status(500).json({ error: '删除任务失败' });

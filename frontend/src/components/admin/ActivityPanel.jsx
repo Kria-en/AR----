@@ -1,0 +1,247 @@
+import { useEffect, useState } from 'react'
+import { api } from '../../services/api'
+import { useSchool } from '../../context/SchoolContext'
+import Icon from '../Icon'
+import { useToast } from '../Toast'
+
+const pad = (n) => String(n).padStart(2, '0')
+
+function toInputValue(date) {
+  const d = new Date(date)
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+function defaultForm() {
+  const start = new Date()
+  const end = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+  return {
+    id: '',
+    name: '',
+    description: '',
+    startAt: toInputValue(start),
+    endAt: toInputValue(end),
+    rewardMultiplier: 2,
+    isActive: true
+  }
+}
+
+// 活动配置：时间窗 + 积分倍率
+function ActivityPanel() {
+  const { show } = useToast()
+  const { currentSchool } = useSchool()
+  const [list, setList] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [form, setForm] = useState(defaultForm)
+  const [showForm, setShowForm] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const schoolKey = currentSchool ? currentSchool._id : ''
+
+  const load = async () => {
+    try {
+      const data = await api.activities.list()
+      setList(Array.isArray(data) ? data : [])
+    } catch (err) {
+      show(err.message || '加载活动失败', 'error')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    setLoading(true)
+    load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [schoolKey])
+
+  const startCreate = () => {
+    setForm(defaultForm())
+    setShowForm(true)
+  }
+
+  const startEdit = (activity) => {
+    setForm({
+      id: activity._id,
+      name: activity.name || '',
+      description: activity.description || '',
+      startAt: toInputValue(activity.startAt),
+      endAt: toInputValue(activity.endAt),
+      rewardMultiplier: activity.rewardMultiplier || 1,
+      isActive: activity.isActive !== false
+    })
+    setShowForm(true)
+  }
+
+  const handleSubmit = async (e) => {
+    e.preventDefault()
+    const payload = {
+      name: form.name,
+      description: form.description,
+      startAt: new Date(form.startAt).toISOString(),
+      endAt: new Date(form.endAt).toISOString(),
+      rewardMultiplier: Number(form.rewardMultiplier),
+      isActive: form.isActive
+    }
+    setSaving(true)
+    try {
+      if (form.id) {
+        await api.activities.update(form.id, payload)
+        show('活动已更新', 'success')
+      } else {
+        await api.activities.create(payload)
+        show('活动已创建', 'success')
+      }
+      setShowForm(false)
+      setForm(defaultForm())
+      await load()
+    } catch (err) {
+      show(err.message || '保存失败', 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleDelete = async (id) => {
+    if (!confirm('确定要删除该活动吗？')) return
+    try {
+      await api.activities.delete(id)
+      show('已删除', 'success')
+      await load()
+    } catch (err) {
+      show(err.message || '删除失败', 'error')
+    }
+  }
+
+  return (
+    <>
+      <div className="admin-head">
+        <h3 style={{ fontSize: '16px' }}>活动配置</h3>
+        <button className="btn btn-primary btn-sm" onClick={startCreate}>
+          <Icon name="plus" size={16} /> 新建活动
+        </button>
+      </div>
+
+      {showForm && (
+        <div className="card">
+          <h3 className="card-title">{form.id ? '编辑活动' : '新建活动'}</h3>
+          <form onSubmit={handleSubmit}>
+            <div className="input-group">
+              <label>活动名称 *</label>
+              <input
+                type="text"
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                required
+                placeholder="如 周末寻宝双倍积分"
+              />
+            </div>
+            <div className="input-group">
+              <label>活动说明</label>
+              <input
+                type="text"
+                value={form.description}
+                onChange={(e) => setForm({ ...form, description: e.target.value })}
+              />
+            </div>
+            <div className="field-row">
+              <div className="input-group">
+                <label>开始时间</label>
+                <input
+                  type="datetime-local"
+                  value={form.startAt}
+                  onChange={(e) => setForm({ ...form, startAt: e.target.value })}
+                  required
+                />
+              </div>
+              <div className="input-group">
+                <label>结束时间</label>
+                <input
+                  type="datetime-local"
+                  value={form.endAt}
+                  onChange={(e) => setForm({ ...form, endAt: e.target.value })}
+                  required
+                />
+              </div>
+            </div>
+            <div className="field-row">
+              <div className="input-group">
+                <label>积分倍率（1-5）</label>
+                <input
+                  type="number"
+                  min="1"
+                  max="5"
+                  step="0.5"
+                  value={form.rewardMultiplier}
+                  onChange={(e) => setForm({ ...form, rewardMultiplier: e.target.value })}
+                />
+              </div>
+              <div className="input-group">
+                <label>状态</label>
+                <label className="switch">
+                  <input
+                    type="checkbox"
+                    checked={form.isActive}
+                    onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
+                  />
+                  <span>{form.isActive ? '启用' : '停用'}</span>
+                </label>
+              </div>
+            </div>
+            <div className="grid-2">
+              <button type="button" className="btn btn-secondary" onClick={() => setShowForm(false)}>
+                取消
+              </button>
+              <button type="submit" className="btn btn-success" disabled={saving}>
+                {saving ? '保存中…' : '保存'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {loading ? (
+        <div className="card muted">加载中…</div>
+      ) : list.length === 0 ? (
+        <div className="card">
+          <p className="muted" style={{ fontSize: '13px' }}>当前校区还没有活动。</p>
+        </div>
+      ) : (
+        list.map((activity) => {
+          const now = Date.now()
+          const running = new Date(activity.startAt).getTime() <= now && now <= new Date(activity.endAt).getTime()
+          return (
+            <div key={activity._id} className="admin-item">
+              <div className="admin-item-head">
+                <div className="grow">
+                  <div style={{ fontWeight: 700, fontSize: '15px' }}>
+                    {activity.name}
+                    {running && activity.isActive && (
+                      <span className="badge badge-success" style={{ marginLeft: 8 }}>进行中</span>
+                    )}
+                    {!activity.isActive && (
+                      <span className="badge badge-muted" style={{ marginLeft: 8 }}>已停用</span>
+                    )}
+                  </div>
+                  <div className="admin-meta">
+                    倍率 x{activity.rewardMultiplier} · {new Date(activity.startAt).toLocaleString()} ~{' '}
+                    {new Date(activity.endAt).toLocaleString()}
+                    {activity.description ? ` · ${activity.description}` : ''}
+                  </div>
+                </div>
+                <div className="admin-item-actions">
+                  <button className="btn btn-secondary btn-sm" onClick={() => startEdit(activity)}>
+                    编辑
+                  </button>
+                  <button className="btn btn-danger btn-sm" onClick={() => handleDelete(activity._id)}>
+                    删除
+                  </button>
+                </div>
+              </div>
+            </div>
+          )
+        })
+      )}
+    </>
+  )
+}
+
+export default ActivityPanel

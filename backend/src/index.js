@@ -8,6 +8,7 @@ require('dotenv').config();
 
 const { assertConfig } = require('./config');
 const { optionalAuth } = require('./middleware/auth');
+const { resolveSchool } = require('./middleware/school');
 const {
   createRequestLogger,
   securityHeaders,
@@ -22,7 +23,10 @@ const userRoutes = require('./routes/users');
 const treasureRoutes = require('./routes/treasures');
 const taskRoutes = require('./routes/tasks');
 const leaderboardRoutes = require('./routes/leaderboard');
-const campusRoutes = require('./routes/campus');
+const schoolRoutes = require('./routes/schools');
+const activityRoutes = require('./routes/activities');
+const adminStatsRoutes = require('./routes/adminStats');
+const adminContentRoutes = require('./routes/adminContent');
 const aiRoutes = require('./routes/ai');
 
 const config = assertConfig();
@@ -70,6 +74,8 @@ app.get('/api/ready', (req, res) => {
 
 // 全局解析登录态：路由内的 auth 会直接复用 req.user，避免重复查库
 app.use(optionalAuth);
+// 校区上下文：按 X-School-Id / 用户归属 / 默认校区解析到 req.schoolId
+app.use(resolveSchool);
 
 app.use(cors({ origin: config.corsOrigin, credentials: false }));
 
@@ -78,7 +84,10 @@ app.use('/api/users', userRoutes);
 app.use('/api/treasures', treasureRoutes);
 app.use('/api/tasks', taskRoutes);
 app.use('/api/leaderboard', leaderboardRoutes);
-app.use('/api/campus', campusRoutes);
+app.use('/api/schools', schoolRoutes);
+app.use('/api/activities', activityRoutes);
+app.use('/api/admin', adminStatsRoutes);
+app.use('/api/admin', adminContentRoutes);
 app.use('/api/ai', aiRoutes);
 
 app.use(notFoundHandler);

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { api } from '../services/api'
 import Icon from '../components/Icon'
@@ -9,11 +9,26 @@ function Register() {
     password: '',
     confirmPassword: '',
     nickname: '',
-    studentId: ''
+    studentId: '',
+    schoolId: ''
   })
+  const [schools, setSchools] = useState([])
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const navigate = useNavigate()
+
+  useEffect(() => {
+    api.schools
+      .list()
+      .then((list) => {
+        const active = Array.isArray(list) ? list : []
+        setSchools(active)
+        const saved = localStorage.getItem('schoolId')
+        const pick = active.find((s) => String(s._id) === String(saved)) || active[0]
+        if (pick) setFormData((prev) => ({ ...prev, schoolId: pick._id }))
+      })
+      .catch(() => {})
+  }, [])
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value })
@@ -86,6 +101,18 @@ function Register() {
               placeholder="请输入学号"
             />
           </div>
+          {schools.length > 0 && (
+            <div className="input-group">
+              <label>所属校区</label>
+              <select name="schoolId" value={formData.schoolId} onChange={handleChange} required>
+                {schools.map((school) => (
+                  <option key={school._id} value={school._id}>
+                    {school.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="input-group">
             <label>密码</label>
             <input
