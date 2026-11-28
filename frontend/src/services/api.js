@@ -193,7 +193,25 @@ export const api = {
   notifications: {
     list: () => request('/notifications'),
     read: (id) => request(`/notifications/${id}/read`, { method: 'POST' }),
-    create: (data) => request('/notifications', { method: 'POST', body: JSON.stringify(data) })
+    readAll: () => request('/notifications/read-all', { method: 'POST' }),
+    adminList: () => request('/notifications/admin'),
+    create: (data) => request('/notifications', { method: 'POST', body: JSON.stringify(data) }),
+    remove: (id) => request(`/notifications/${id}`, { method: 'DELETE' })
+  },
+  chat: {
+    conversations: () => request('/chat/conversations'),
+    group: () => request('/chat/group'),
+    direct: (userId) =>
+      request('/chat/direct', { method: 'POST', body: JSON.stringify({ userId }) }),
+    contacts: () => request('/chat/contacts'),
+    messages: (id, before) =>
+      request(`/chat/conversations/${id}/messages${before ? `?before=${encodeURIComponent(before)}` : ''}`),
+    read: (id) => request(`/chat/conversations/${id}/read`, { method: 'POST' }),
+    send: (id, content) =>
+      request(`/chat/conversations/${id}/messages`, {
+        method: 'POST',
+        body: JSON.stringify({ content })
+      })
   },
   ai: {
     status: () => request('/ai/status'),

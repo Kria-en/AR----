@@ -15,6 +15,7 @@ const QUICK_LINKS = [
   { to: '/ar', icon: 'scan', tone: 'tone-violet', label: 'AR 寻宝', sub: '识别地标解锁' },
   { to: '/tasks', icon: 'target', tone: 'tone-orange', label: '任务中心', sub: '答题解谜挑战' },
   { to: '/chapters', icon: 'list', tone: 'tone-blue', label: '主线剧情', sub: '按章节探索校园' },
+  { to: '/chat', icon: 'chat', tone: 'tone-cyan', label: '校园聊天', sub: '广场与同学私聊' },
   { to: '/shop', icon: 'gift', tone: 'tone-orange', label: '积分商城', sub: '积分兑换奖品' },
   { to: '/leaderboard', icon: 'trophy', tone: 'tone-blue', label: '排行榜', sub: '查看全校排名' }
 ]

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
+import { io } from 'socket.io-client'
 import { api } from '../services/api'
 import Icon from './Icon'
 
@@ -15,17 +16,31 @@ function NavBar() {
   const navigate = useNavigate()
   const location = useLocation()
   const [unread, setUnread] = useState(0)
+  const [chatUnread, setChatUnread] = useState(0)
 
-  // 通知未读数：进入页面时刷新，之后每分钟轮询一次
+  // 通知与聊天未读数：进入页面时刷新，之后每分钟轮询一次
   useEffect(() => {
     let active = true
-    const load = () =>
+    const load = () => {
+      if (!localStorage.getItem('token')) return
       api.notifications
         .list()
         .then((data) => {
           if (active) setUnread(data && data.unreadCount ? data.unreadCount : 0)
         })
         .catch(() => {})
+      api.chat
+        .conversations()
+        .then((list) => {
+          if (!active) return
+          const total = (Array.isArray(list) ? list : []).reduce(
+            (sum, item) => sum + (item.unread || 0),
+            0
+          )
+          setChatUnread(total)
+        })
+        .catch(() => {})
+    }
     load()
     const timer = setInterval(load, 60000)
     return () => {
@@ -33,6 +48,32 @@ function NavBar() {
       clearInterval(timer)
     }
   }, [location.pathname])
+
+  // 实时房间：新通知与聊天消息即时更新角标
+  useEffect(() => {
+    const token = localStorage.getItem('token')
+    if (!token) return undefined
+    const socket = io()
+    // chat:join 同时加入个人房间与校区房间，兼顾私聊未读与通知推送
+    socket.emit('chat:join', { token })
+    socket.on('notification:new', () => {
+      api.notifications
+        .list()
+        .then((data) => setUnread(data && data.unreadCount ? data.unreadCount : 0))
+        .catch(() => {})
+    })
+    socket.on('chat:message', () => {
+      api.chat
+        .conversations()
+        .then((list) =>
+          setChatUnread(
+            (Array.isArray(list) ? list : []).reduce((sum, item) => sum + (item.unread || 0), 0)
+          )
+        )
+        .catch(() => {})
+    })
+    return () => socket.disconnect()
+  }, [])
 
   const activeTab = (() => {
     const path = location.pathname
@@ -46,6 +87,16 @@ function NavBar() {
 
   return (
     <nav className="nav-bar">
+      <button
+        className={`nav-chat ${location.pathname.startsWith('/chat') ? 'active' : ''}`}
+        onClick={() => navigate('/chat')}
+        aria-label="消息"
+      >
+        <Icon name="chat" size={20} />
+        {chatUnread > 0 && (
+          <span className="nav-bell-dot">{chatUnread > 99 ? '99+' : chatUnread}</span>
+        )}
+      </button>
       <button
         className={`nav-bell ${location.pathname.startsWith('/notifications') ? 'active' : ''}`}
         onClick={() => navigate('/notifications')}

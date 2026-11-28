@@ -23,4 +23,21 @@ function emitRaceProgress(io, activityId, snapshot) {
   io.to(room).emit('activity:progress', snapshot);
 }
 
-module.exports = { leaderboardRoom, emitLeaderboardUpdate, activityRoom, emitRaceProgress };
+// 通知房间：同一校区在线用户即时收到新通知
+function schoolRoom(schoolId) {
+  return `school:${schoolId || 'all'}`;
+}
+
+// 用户房间：点对点消息与个人提醒
+function userRoom(userId) {
+  return `user:${userId}`;
+}
+
+module.exports = {
+  leaderboardRoom,
+  emitLeaderboardUpdate,
+  activityRoom,
+  emitRaceProgress,
+  schoolRoom,
+  userRoom
+};

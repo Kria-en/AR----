@@ -1077,6 +1077,25 @@ textarea::placeholder {
   color: var(--primary);
   border-color: var(--primary);
 }
+.nav-chat {
+  position: fixed;
+  right: 16px;
+  bottom: calc(var(--nav-h) + var(--safe-bottom) + 72px);
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--text);
+  background: var(--bg-2);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  z-index: var(--z-nav);
+}
+.nav-chat.active {
+  color: var(--primary);
+  border-color: var(--primary);
+}
 .nav-bell-dot {
   position: absolute;
   top: -3px;
@@ -1093,7 +1112,8 @@ textarea::placeholder {
   place-items: center;
 }
 @media (min-width: 520px) {
-  .nav-bell {
+  .nav-bell,
+  .nav-chat {
     right: calc(50% - 240px + 16px);
   }
 }

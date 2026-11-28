@@ -8,6 +8,7 @@ import ActivityPanel from '../components/admin/ActivityPanel'
 import ApplicationsPanel from '../components/admin/ApplicationsPanel'
 import ChapterPanel from '../components/admin/ChapterPanel'
 import ShopPanel from '../components/admin/ShopPanel'
+import NotificationPanel from '../components/admin/NotificationPanel'
 import TreasurePanel from './admin/TreasurePanel'
 import TaskPanel from './admin/TaskPanel'
 import RecognitionTestPanel from './admin/RecognitionTestPanel'
@@ -22,6 +23,7 @@ const TABS = [
   { key: 'test', label: '识别测试' },
   { key: 'ai', label: 'AI 出题' },
   { key: 'stats', label: '数据看板' },
+  { key: 'notifications', label: '通知公告' },
   { key: 'schools', label: '校区管理' },
   { key: 'applications', label: '入驻申请', superOnly: true },
   { key: 'import', label: '内容导入' },
@@ -110,6 +112,8 @@ function Admin({ user }) {
       {activeTab === 'shop' && <ShopPanel />}
 
       {activeTab === 'stats' && <StatsPanel isSuperAdmin={superAdmin} />}
+
+      {activeTab === 'notifications' && <NotificationPanel />}
 
       {activeTab === 'schools' && <SchoolPanel isSuperAdmin={superAdmin} />}
 

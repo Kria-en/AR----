@@ -17,6 +17,7 @@ const AR = lazy(() => import('./pages/AR'))
 const Tasks = lazy(() => import('./pages/Tasks'))
 const Chapters = lazy(() => import('./pages/Chapters'))
 const Shop = lazy(() => import('./pages/Shop'))
+const Chat = lazy(() => import('./pages/Chat'))
 const Leaderboard = lazy(() => import('./pages/Leaderboard'))
 const Profile = lazy(() => import('./pages/Profile'))
 const Admin = lazy(() => import('./pages/Admin'))
@@ -104,6 +105,7 @@ function App() {
                 path="/shop"
                 element={user ? <Shop user={user} refreshUser={refreshUser} /> : <Navigate to="/login" />}
               />
+              <Route path="/chat" element={user ? <Chat user={user} /> : <Navigate to="/login" />} />
               <Route path="/leaderboard" element={user ? <Leaderboard user={user} /> : <Navigate to="/login" />} />
               <Route
                 path="/notifications"

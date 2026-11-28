@@ -14,8 +14,9 @@ const Team = require('./models/Team');
 const Activity = require('./models/Activity');
 const { resolveSchool } = require('./middleware/school');
 const { auditWrites } = require('./middleware/audit');
-const { leaderboardRoom, activityRoom } = require('./utils/realtime');
+const { leaderboardRoom, activityRoom, schoolRoom, userRoom } = require('./utils/realtime');
 const { buildRaceSnapshot } = require('./services/race');
+const chat = require('./services/chat');
 const {
   createRequestLogger,
   securityHeaders,
@@ -41,6 +42,7 @@ const adminRoutes = require('./routes/admins');
 const notificationRoutes = require('./routes/notifications');
 const chapterRoutes = require('./routes/chapters');
 const shopRoutes = require('./routes/shop');
+const chatRoutes = require('./routes/chat');
 
 const config = assertConfig();
 
@@ -118,6 +120,7 @@ app.use('/api/admins', adminRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/chapters', chapterRoutes);
 app.use('/api/shop', shopRoutes);
+app.use('/api/chat', chatRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
@@ -144,6 +147,65 @@ io.on('connection', (socket) => {
       socket.data.leaderboardRoom = leaderboardRoom(requested);
     } catch (err) {
       // 未登录或 token 失效时不加入任何房间
+    }
+  });
+
+  // 加入校区房间：接收新通知
+  socket.on('school:join', async (payload = {}) => {
+    try {
+      const decoded = jwt.verify(String(payload.token || ''), process.env.JWT_SECRET);
+      const user = await User.findById(decoded.userId).select('schoolId tokenVersion');
+      if (!user) return;
+      if ((Number(decoded.v) || 0) !== (Number(user.tokenVersion) || 0)) return;
+      if (user.schoolId) socket.join(schoolRoom(user.schoolId));
+    } catch (err) {
+      // 未登录或 token 失效时静默忽略
+    }
+  });
+
+  // 聊天：加入个人房间与校区房间，接收私聊/群聊消息
+  socket.on('chat:join', async (payload = {}) => {
+    try {
+      const decoded = jwt.verify(String(payload.token || ''), process.env.JWT_SECRET);
+      const user = await User.findById(decoded.userId).select('schoolId tokenVersion');
+      if (!user) return;
+      if ((Number(decoded.v) || 0) !== (Number(user.tokenVersion) || 0)) return;
+      socket.join(userRoom(user._id));
+      if (user.schoolId) socket.join(schoolRoom(user.schoolId));
+    } catch (err) {
+      // 未登录或 token 失效时静默忽略
+    }
+  });
+
+  // 聊天: 通过 Socket 直接发送，服务端统一广播并返回发送结果
+  socket.on('chat:send', async (payload = {}) => {
+    try {
+      const decoded = jwt.verify(String(payload.token || ''), process.env.JWT_SECRET);
+      const user = await User.findById(decoded.userId).select(
+        'schoolId tokenVersion nickname'
+      );
+      if (!user) return;
+      if ((Number(decoded.v) || 0) !== (Number(user.tokenVersion) || 0)) return;
+      const conversation = await chat.getAccessibleConversation(
+        payload.conversationId,
+        user._id,
+        user.schoolId
+      );
+      if (!conversation) {
+        socket.emit('chat:error', { message: '会话不存在' });
+        return;
+      }
+      const result = await chat.sendMessage({
+        conversation,
+        user,
+        content: payload.content,
+        io
+      });
+      socket.emit('chat:sent', result);
+    } catch (error) {
+      socket.emit('chat:error', {
+        message: error.code === 'EMPTY_MESSAGE' ? '消息不能为空' : '发送失败'
+      });
     }
   });
 
