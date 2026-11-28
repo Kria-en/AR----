@@ -203,6 +203,11 @@ export const api = {
       request('/ai/apply', { method: 'POST', body: JSON.stringify({ treasureId, draft }) }),
     guide: ({ treasureId, question, history }) =>
       request('/ai/guide', { method: 'POST', body: JSON.stringify({ treasureId, question, history }) }),
+    generateSchool: (overwrite) =>
+      request('/ai/generate-school', {
+        method: 'POST',
+        body: JSON.stringify({ overwrite: Boolean(overwrite) })
+      }),
     identify: ({ image, candidates }) =>
       request('/ai/identify', { method: 'POST', body: JSON.stringify({ image, candidates }) })
   }

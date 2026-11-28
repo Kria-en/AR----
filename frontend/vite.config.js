@@ -31,6 +31,32 @@ export default defineConfig(async () => {
       }
     },
     // 生产构建本地验证：npm run build && npm run preview
+    build: {
+      // tfjs 为 AR 专用懒加载块，体积较大属预期
+      chunkSizeWarningLimit: 2000,
+      rollupOptions: {
+        output: {
+          // 把重依赖拆成稳定分块，配合路由懒加载降低首屏体积
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return undefined
+            if (id.includes('@tensorflow')) return 'tfjs'
+            if (id.includes('three')) return 'three'
+            if (id.includes('socket.io')) return 'socket'
+            if (id.includes('qrcode.react') || id.includes('jsqr')) return 'qr'
+            if (
+              id.includes('react-router') ||
+              id.includes('/react/') ||
+              id.includes('/react-dom/') ||
+              id.includes('scheduler')
+            ) {
+              return 'react'
+            }
+            // 其余依赖交给 Rollup 归入入口 chunk，避免 vendor 循环引用
+            return undefined
+          }
+        }
+      }
+    },
     preview: {
       host: '0.0.0.0',
       port: 4173,

@@ -1,24 +1,34 @@
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
-import { useState, useEffect } from 'react'
+import { lazy, Suspense, useState, useEffect } from 'react'
 import Login from './pages/Login'
 import Register from './pages/Register'
 import Apply from './pages/Apply'
 import Notifications from './pages/Notifications'
-import Home from './pages/Home'
-import Map from './pages/Map'
-import AR from './pages/AR'
-import Tasks from './pages/Tasks'
-import Chapters from './pages/Chapters'
-import Shop from './pages/Shop'
-import Leaderboard from './pages/Leaderboard'
-import Profile from './pages/Profile'
-import Admin from './pages/Admin'
-import ARPreview from './pages/ARPreview'
 import NavBar from './components/NavBar'
 import { ToastProvider } from './components/Toast'
 import { SchoolProvider } from './context/SchoolContext'
 import { api } from './services/api'
 import { isAdminUser } from './services/roles'
+
+// 路由级懒加载：AR/地图/后台等重页面按需下载，降低首屏体积
+const Home = lazy(() => import('./pages/Home'))
+const Map = lazy(() => import('./pages/Map'))
+const AR = lazy(() => import('./pages/AR'))
+const Tasks = lazy(() => import('./pages/Tasks'))
+const Chapters = lazy(() => import('./pages/Chapters'))
+const Shop = lazy(() => import('./pages/Shop'))
+const Leaderboard = lazy(() => import('./pages/Leaderboard'))
+const Profile = lazy(() => import('./pages/Profile'))
+const Admin = lazy(() => import('./pages/Admin'))
+const ARPreview = lazy(() => import('./pages/ARPreview'))
+
+function PageFallback() {
+  return (
+    <div className="loading" style={{ minHeight: '60vh' }}>
+      <div className="spinner" />
+    </div>
+  )
+}
 
 function Shell({ user, children }) {
   const location = useLocation()
@@ -77,7 +87,8 @@ function App() {
       <SchoolProvider user={user}>
         <BrowserRouter>
           <Shell user={user}>
-            <Routes>
+            <Suspense fallback={<PageFallback />}>
+              <Routes>
               <Route path="/login" element={user ? <Navigate to="/" /> : <Login setUser={setUser} />} />
               <Route path="/register" element={user ? <Navigate to="/" /> : <Register />} />
               <Route path="/apply" element={<Apply />} />
@@ -121,6 +132,7 @@ function App() {
                 }
               />
             </Routes>
+            </Suspense>
           </Shell>
         </BrowserRouter>
       </SchoolProvider>

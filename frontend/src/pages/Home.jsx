@@ -84,6 +84,9 @@ function Home({ user, refreshUser }) {
     user.unlockedTreasures?.some((tid) => tid === id || tid === String(id))
 
   const unlockedCount = treasures.filter((t) => isUnlocked(t._id)).length
+  const supportsCamera =
+    typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)
+  const quickLinks = QUICK_LINKS.filter((item) => item.to !== '/ar' || supportsCamera)
   const progress = treasures.length > 0 ? (unlockedCount / treasures.length) * 100 : 0
   const currentChapter =
     chapters.find((chapter) => !chapter.progress?.completed) ||
@@ -220,7 +223,7 @@ function Home({ user, refreshUser }) {
 
       <h3 style={{ marginBottom: '12px' }}>快速入口</h3>
       <div className="quick-grid mb-16">
-        {QUICK_LINKS.map((item) => (
+        {quickLinks.map((item) => (
           <Link key={item.to} to={item.to} className="quick-tile">
             <div className={`quick-icon ${item.tone}`}>
               <Icon name={item.icon} size={21} />

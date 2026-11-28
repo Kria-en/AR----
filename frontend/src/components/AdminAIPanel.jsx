@@ -19,6 +19,9 @@ function AdminAIPanel({ onApplied }) {
   const [generating, setGenerating] = useState(false)
   const [applying, setApplying] = useState(false)
   const [applied, setApplied] = useState(null)
+  const [bulkRunning, setBulkRunning] = useState(false)
+  const [bulk, setBulk] = useState(null)
+  const [overwrite, setOverwrite] = useState(false)
 
   useEffect(() => {
     api.ai
@@ -94,6 +97,64 @@ function AdminAIPanel({ onApplied }) {
     }
   }
 
+  async function handleSchoolGenerate() {
+    if (bulkRunning) return
+    const tip = overwrite
+      ? '将覆盖每处地标已有的 AI 题目（人工题保留），确定继续吗？'
+      : '将为缺少 AI 内容的地标批量生成故事与题目，确定继续吗？'
+    if (!window.confirm(tip)) return
+
+    setBulkRunning(true)
+    setBulk({ status: 'queued', total: 0, done: 0, current: '', results: [] })
+    try {
+      const { jobId } = await api.ai.generateSchool(overwrite)
+      const token = localStorage.getItem('token')
+      const schoolId = localStorage.getItem('schoolId')
+      const response = await fetch(`/api/ai/generate-school/${jobId}/stream`, {
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(schoolId ? { 'X-School-Id': schoolId } : {})
+        }
+      })
+      if (!response.ok || !response.body) throw new Error('无法连接生成进度')
+
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      let finished = false
+      while (!finished) {
+        const { value, done } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        let index = buffer.indexOf('\n\n')
+        while (index >= 0) {
+          const raw = buffer.slice(0, index)
+          buffer = buffer.slice(index + 2)
+          const dataLine = raw
+            .split('\n')
+            .reverse()
+            .find((line) => line.startsWith('data: '))
+          if (dataLine) {
+            try {
+              const data = JSON.parse(dataLine.slice(6))
+              setBulk(data)
+              if (data.status === 'done' || data.status === 'failed') finished = true
+            } catch (err) {
+              // 忽略单条解析失败
+            }
+          }
+          index = buffer.indexOf('\n\n')
+        }
+      }
+      show('整校生成任务已结束', 'success')
+      if (onApplied) await onApplied()
+    } catch (err) {
+      show(err.message || '整校生成失败', 'error')
+    } finally {
+      setBulkRunning(false)
+    }
+  }
+
   const statusText = !status
     ? '检查 AI 状态…'
     : status.configured
@@ -104,6 +165,106 @@ function AdminAIPanel({ onApplied }) {
 
   return (
     <div>
+      <div className="card">
+        <div className="row between mb-8">
+          <h3 className="card-title" style={{ marginBottom: 0 }}>
+            <Icon name="sparkles" size={17} /> 整校批量生成
+          </h3>
+          <span className="badge badge-muted">单次最多 50 处地标</span>
+        </div>
+        <p className="muted" style={{ fontSize: '12.5px', lineHeight: 1.7, marginBottom: '12px' }}>
+          按顺序遍历本校启用中的地标，复用 AI 出题与入库逻辑，实时显示每一处结果。默认跳过已有 AI
+          题目的地标。
+        </p>
+        <label className="switch mb-8">
+          <input
+            type="checkbox"
+            checked={overwrite}
+            disabled={bulkRunning}
+            onChange={(e) => setOverwrite(e.target.checked)}
+          />
+          <span>覆盖已有 AI 内容（人工题保留）</span>
+        </label>
+        <button
+          className="btn btn-primary"
+          onClick={handleSchoolGenerate}
+          disabled={bulkRunning}
+        >
+          <Icon name="sparkles" size={17} />
+          {bulkRunning ? '整校生成中…' : '开始整校生成'}
+        </button>
+
+        {bulk && (
+          <div className="mt-12">
+            <div className="row between muted" style={{ fontSize: '12px' }}>
+              <span>
+                {bulk.status === 'queued'
+                  ? '排队中…'
+                  : bulk.status === 'running'
+                    ? `生成中：${bulk.current || '准备中'}`
+                    : bulk.status === 'done'
+                      ? '已完成'
+                      : '生成失败'}
+              </span>
+              <span>
+                {bulk.done}/{bulk.total || '?'}
+              </span>
+            </div>
+            <div className="progress" style={{ height: '7px', marginTop: '6px' }}>
+              <div
+                className="progress-bar"
+                style={{
+                  width: `${bulk.total ? Math.round((bulk.done / bulk.total) * 100) : 0}%`
+                }}
+              />
+            </div>
+            {bulk.error && (
+              <div className="ai-warning mt-12">
+                <Icon name="alert" size={15} /> {bulk.error}
+              </div>
+            )}
+            {bulk.results && bulk.results.length > 0 && (
+              <div className="bulk-result-list">
+                {bulk.results
+                  .slice(-12)
+                  .reverse()
+                  .map((item, index) => (
+                    <div
+                      key={`${item.treasureId}-${index}`}
+                      className="list-row"
+                      style={{ padding: '6px 0' }}
+                    >
+                      <span className="grow" style={{ fontSize: '13px' }}>
+                        {item.name}
+                        {item.reason ? (
+                          <span className="muted" style={{ fontSize: '11px', marginLeft: 6 }}>
+                            {item.reason}
+                          </span>
+                        ) : null}
+                      </span>
+                      <span
+                        className={`badge ${
+                          item.status === 'success'
+                            ? 'badge-success'
+                            : item.status === 'failed'
+                              ? 'badge-danger'
+                              : 'badge-muted'
+                        }`}
+                      >
+                        {item.status === 'success'
+                          ? '成功'
+                          : item.status === 'failed'
+                            ? '失败'
+                            : '跳过'}
+                      </span>
+                    </div>
+                  ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
       <div className="card">
         <div className="row between mb-8">
           <h3 className="card-title" style={{ marginBottom: 0 }}>

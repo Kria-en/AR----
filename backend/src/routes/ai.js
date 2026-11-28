@@ -2,11 +2,18 @@
 // 设计原则：生成类接口永不因模型故障返回 500，统一降级并由 warning 告知前端。
 const express = require('express');
 const Treasure = require('../models/Treasure');
-const Task = require('../models/Task');
 const { auth, requireAdmin } = require('../middleware/auth');
-const { schoolScope } = require('../middleware/school');
+const { requireSchool, schoolScope } = require('../middleware/school');
 const { createRateLimiter } = require('../utils/rateLimit');
 const aiContent = require('../services/aiContent');
+const { applyDraftToTreasure } = require('../services/aiApply');
+const {
+  MAX_TREASURES,
+  createJob,
+  getJob,
+  snapshot,
+  runSchoolGeneration
+} = require('../services/schoolGeneration');
 const { AIError } = require('../services/llm');
 
 const router = express.Router();
@@ -14,6 +21,7 @@ const router = express.Router();
 const generateLimiter = createRateLimiter({ windowMs: 60000, max: 20 });
 const guideLimiter = createRateLimiter({ windowMs: 60000, max: 15 });
 const identifyLimiter = createRateLimiter({ windowMs: 60000, max: 10 });
+const schoolJobLimiter = createRateLimiter({ windowMs: 10 * 60000, max: 2 });
 const MAX_IMAGE_LENGTH = 1.5 * 1024 * 1024;
 
 function guard(limiter) {
@@ -70,39 +78,66 @@ router.post('/apply', auth, requireAdmin, guard(generateLimiter), async (req, re
       });
     }
 
-    const { storyFragment, tasks } = checked.draft;
-    treasure.storyFragment = storyFragment;
-    await treasure.save();
-
-    const removed = await Task.deleteMany({ treasure: treasure._id, source: 'ai' });
-
-    const created = await Task.insertMany(
-      tasks.map((task) => ({
-        treasure: treasure._id,
-        type: task.type,
-        question: task.question,
-        ...(task.options ? { options: task.options } : {}),
-        answer: task.answer,
-        hint: task.hint,
-        explanation: task.explanation,
-        rewardPoints: task.rewardPoints,
-        difficulty: task.difficulty,
-        source: 'ai',
-        aiGraded: task.type !== 'quiz' || !task.options || task.options.length === 0,
-        isActive: true
-      }))
-    );
-
+    const result = await applyDraftToTreasure(treasure, checked.draft);
     res.json({
-      treasure,
-      tasks: created,
-      replaced: removed.deletedCount,
-      created: created.length
+      treasure: result.treasure,
+      tasks: result.tasks,
+      replaced: result.replaced,
+      created: result.created
     });
   } catch (error) {
     console.error('AI apply failed:', error.code || error.message);
     res.status(500).json({ error: '入库失败', code: error.code || 'AI_ERROR' });
   }
+});
+
+// 整校批量生成：返回 jobId，进度通过 SSE 推送
+router.post('/generate-school', auth, requireAdmin, requireSchool, (req, res) => {
+  const key = String(req.user._id);
+  if (!schoolJobLimiter(key)) {
+    return res.status(429).json({ error: '整校生成过于频繁，请 10 分钟后再试', code: 'RATE_LIMITED' });
+  }
+  const job = createJob({
+    schoolId: req.schoolId,
+    userId: req.user._id,
+    overwrite: Boolean(req.body && req.body.overwrite)
+  });
+  runSchoolGeneration(job);
+  res.json({ jobId: job.id, maxTreasures: MAX_TREASURES });
+});
+
+// 整校生成进度：SSE 流，任务结束后自动关闭
+router.get('/generate-school/:jobId/stream', auth, requireAdmin, (req, res) => {
+  const job = getJob(req.params.jobId);
+  if (!job || job.userId !== String(req.user._id)) {
+    return res.status(404).json({ error: '任务不存在', code: 'NOT_FOUND' });
+  }
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  if (res.flushHeaders) res.flushHeaders();
+
+  let closed = false;
+  let timer = null;
+  const push = () => {
+    if (closed) return;
+    const data = snapshot(job);
+    res.write(`data: ${JSON.stringify(data)}\n\n`);
+    if (data.status === 'done' || data.status === 'failed') {
+      closed = true;
+      if (timer) clearInterval(timer);
+      res.end();
+    }
+  };
+
+  push();
+  if (!closed) timer = setInterval(push, 500);
+
+  req.on('close', () => {
+    closed = true;
+    if (timer) clearInterval(timer);
+  });
 });
 
 // 角色对话
