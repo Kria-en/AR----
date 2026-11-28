@@ -5,13 +5,20 @@ import { isAdminUser } from '../services/roles'
 import { useSchool } from '../context/SchoolContext'
 import Icon from '../components/Icon'
 import EmptyState from '../components/EmptyState'
+import SharePoster from '../components/SharePoster'
 import { useToast } from '../components/Toast'
+
+const REDEMPTION_STATUS = { pending: '待发放', fulfilled: '已发放', rejected: '已驳回' }
 
 function Profile({ user, setUser }) {
   const { show } = useToast()
   const { schools, currentSchool, setSchool } = useSchool()
   const [editing, setEditing] = useState(false)
   const [achievementList, setAchievementList] = useState([])
+  const [redemptions, setRedemptions] = useState([])
+  const [friends, setFriends] = useState([])
+  const [totalTreasures, setTotalTreasures] = useState(0)
+  const [shareOpen, setShareOpen] = useState(false)
   const [collapsedGroups, setCollapsedGroups] = useState({})
   const toggleGroup = (name) =>
     setCollapsedGroups((prev) => ({ ...prev, [name]: !prev[name] }))
@@ -30,6 +37,24 @@ function Profile({ user, setUser }) {
       .achievements()
       .then((list) => {
         if (active) setAchievementList(list || [])
+      })
+      .catch(() => {})
+    api.shop
+      .myRedemptions()
+      .then((list) => {
+        if (active) setRedemptions(Array.isArray(list) ? list : [])
+      })
+      .catch(() => {})
+    api.users
+      .getFriends()
+      .then((list) => {
+        if (active) setFriends(Array.isArray(list) ? list : [])
+      })
+      .catch(() => {})
+    api.treasures
+      .list()
+      .then((list) => {
+        if (active) setTotalTreasures(Array.isArray(list) ? list.length : 0)
       })
       .catch(() => {})
     return () => {
@@ -172,8 +197,16 @@ function Profile({ user, setUser }) {
             </div>
           </div>
 
-          <button className="btn btn-secondary mb-16" onClick={() => setEditing(true)}>
-            <Icon name="edit" size={17} /> 编辑资料
+          <div className="grid-2 mb-16">
+            <button className="btn btn-secondary" onClick={() => setEditing(true)}>
+              <Icon name="edit" size={17} /> 编辑资料
+            </button>
+            <button className="btn btn-primary" onClick={() => setShareOpen(true)}>
+              <Icon name="download" size={17} /> 分享海报
+            </button>
+          </div>
+          <button className="btn btn-secondary mb-16" onClick={() => navigate('/shop')}>
+            <Icon name="gift" size={17} /> 积分商城
           </button>
         </>
       )}
@@ -249,6 +282,67 @@ function Profile({ user, setUser }) {
         )}
       </div>
 
+      <div className="card">
+        <h3 className="card-title">
+          <Icon name="gift" size={17} /> 我的兑换
+          <span className="muted" style={{ fontSize: '12px', marginLeft: 'auto' }}>
+            {redemptions.length} 条
+          </span>
+        </h3>
+        {redemptions.length === 0 ? (
+          <EmptyState icon="gift" title="暂无兑换" text="去积分商城兑换校园奖品" />
+        ) : (
+          redemptions.slice(0, 5).map((row) => (
+            <div key={row._id} className="list-row" style={{ padding: '8px 0' }}>
+              <div className="grow">
+                <div className="rank-name">{row.itemName || '已下架商品'}</div>
+                <div className="rank-sub">
+                  {row.cost} 积分 · {new Date(row.createdAt).toLocaleDateString()}
+                </div>
+              </div>
+              <span
+                className={`badge ${
+                  row.status === 'fulfilled'
+                    ? 'badge-success'
+                    : row.status === 'rejected'
+                      ? 'badge-danger'
+                      : 'badge-warn'
+                }`}
+              >
+                {REDEMPTION_STATUS[row.status] || row.status}
+              </span>
+            </div>
+          ))
+        )}
+        <button className="btn btn-ghost btn-sm" onClick={() => navigate('/shop')}>
+          前往积分商城 <Icon name="chevron" size={14} />
+        </button>
+      </div>
+
+      <div className="card">
+        <h3 className="card-title">
+          <Icon name="user" size={17} /> 我的好友
+          <span className="muted" style={{ fontSize: '12px', marginLeft: 'auto' }}>
+            {friends.length} 位
+          </span>
+        </h3>
+        {friends.length === 0 ? (
+          <EmptyState icon="user" title="还没有好友" text="在排行榜中给同学点「加好友」" />
+        ) : (
+          friends.map((friend) => (
+            <div key={friend._id} className="list-row" style={{ padding: '8px 0' }}>
+              <div className="avatar" style={{ width: 34, height: 34, fontSize: 14 }}>
+                {friend.nickname?.charAt(0).toUpperCase() || '?'}
+              </div>
+              <div className="grow">
+                <div className="rank-name">{friend.nickname}</div>
+                <div className="rank-sub">{friend.points || 0} 积分</div>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
       {isAdmin && (
         <button className="btn btn-primary mb-16" onClick={() => navigate('/admin')}>
           <Icon name="shield" size={18} /> 后台管理
@@ -258,6 +352,19 @@ function Profile({ user, setUser }) {
       <button className="btn btn-ghost" style={{ color: 'var(--danger)' }} onClick={handleLogout}>
         <Icon name="close" size={17} /> 退出登录
       </button>
+
+      <SharePoster
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        data={{
+          schoolName: currentSchool ? currentSchool.name : '',
+          nickname: user.nickname,
+          points: user.points,
+          unlockedCount: user.unlockedTreasures?.length || 0,
+          totalCount: totalTreasures,
+          achievement: achievements.find((item) => item.unlocked)?.name || ''
+        }}
+      />
     </div>
   )
 }

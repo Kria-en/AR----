@@ -2,7 +2,12 @@ const express = require('express');
 const mongoose = require('mongoose');
 const School = require('../models/School');
 const Treasure = require('../models/Treasure');
-const { describeAchievements } = require('../utils/achievements');
+const Chapter = require('../models/Chapter');
+const EventLog = require('../models/EventLog');
+const Redemption = require('../models/Redemption');
+const User = require('../models/User');
+const { describeAchievements, evaluateAchievements } = require('../utils/achievements');
+const { countCompleted } = require('../services/chapter');
 const { auth, isAdminUser, isSuperAdmin } = require('../middleware/auth');
 const { schoolScope } = require('../middleware/school');
 const router = express.Router();
@@ -17,11 +22,21 @@ router.get('/me', auth, async (req, res) => {
 // 全部成就及进度（含未解锁），用于个人中心展示
 router.get('/me/achievements', auth, async (req, res) => {
   try {
-    const totalTreasures = await Treasure.countDocuments({
-      isActive: true,
-      ...schoolScope(req)
-    });
-    res.json(describeAchievements(req.user, { totalTreasures }));
+    const [totalTreasures, chapters, checkinCount, redemptionCount] = await Promise.all([
+      Treasure.countDocuments({ isActive: true, ...schoolScope(req) }),
+      Chapter.find({ isActive: true, ...schoolScope(req) }).select('treasureIds').lean(),
+      EventLog.countDocuments({ type: 'checkin', userId: req.user._id }),
+      Redemption.countDocuments({ userId: req.user._id, status: { $ne: 'rejected' } })
+    ]);
+    res.json(
+      describeAchievements(req.user, {
+        totalTreasures,
+        chaptersCompleted: countCompleted(chapters, req.user.unlockedTreasures),
+        totalChapters: chapters.length,
+        checkinCount,
+        redemptionCount
+      })
+    );
   } catch (error) {
     res.status(500).json({ error: '获取成就失败' });
   }
@@ -73,11 +88,22 @@ router.get('/friends', auth, async (req, res) => {
 router.post('/friends/:friendId', auth, async (req, res) => {
   try {
     const { friendId } = req.params;
-    if (!req.user.friends.includes(friendId)) {
+    if (!mongoose.isValidObjectId(friendId)) {
+      return res.status(400).json({ error: '好友参数不合法', code: 'INVALID_FRIEND' });
+    }
+    if (String(friendId) === String(req.user._id)) {
+      return res.status(400).json({ error: '不能添加自己为好友', code: 'INVALID_FRIEND' });
+    }
+    const friend = await User.findById(friendId).select('_id');
+    if (!friend) return res.status(404).json({ error: '用户不存在', code: 'NOT_FOUND' });
+
+    const newAchievements = [];
+    if (!req.user.friends.some((id) => String(id) === String(friendId))) {
       req.user.friends.push(friendId);
+      newAchievements.push(...evaluateAchievements(req.user, {}));
       await req.user.save();
     }
-    res.json({ message: '添加成功' });
+    res.json({ message: '添加成功', newAchievements });
   } catch (error) {
     res.status(500).json({ error: '添加好友失败' });
   }

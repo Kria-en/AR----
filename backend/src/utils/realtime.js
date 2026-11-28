@@ -9,4 +9,18 @@ function emitLeaderboardUpdate(io, schoolId) {
   else io.emit('leaderboard:update');
 }
 
-module.exports = { leaderboardRoom, emitLeaderboardUpdate };
+// 竞赛房间：按活动聚合，客户端加入后接收队伍进度
+function activityRoom(activityId) {
+  return `activity:${activityId}`;
+}
+
+function emitRaceProgress(io, activityId, snapshot) {
+  if (!io || !activityId || !snapshot) return;
+  const room = activityRoom(activityId);
+  // 无人在线时跳过推送
+  const size = io.sockets.adapter.rooms.get(room);
+  if (!size || size.size === 0) return;
+  io.to(room).emit('activity:progress', snapshot);
+}
+
+module.exports = { leaderboardRoom, emitLeaderboardUpdate, activityRoom, emitRaceProgress };

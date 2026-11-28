@@ -490,6 +490,13 @@ function AR({ refreshUser, user }) {
         treasureName={reward ? reward.name : ''}
         points={reward ? reward.points : 0}
         achievements={reward ? reward.achievements : []}
+        shareData={{
+          nickname: user.nickname,
+          points: user.points,
+          unlockedCount: user.unlockedTreasures?.length || 0,
+          totalCount: undefined,
+          achievement: reward && reward.achievements?.length ? reward.achievements[0].name : ''
+        }}
         onClose={() => {
           setRewardVisible(false)
           setReward(null)

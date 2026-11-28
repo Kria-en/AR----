@@ -1,16 +1,19 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const Treasure = require('../models/Treasure');
+const Chapter = require('../models/Chapter');
 const EventLog = require('../models/EventLog');
 const { distanceMeters } = require('../utils/geo');
 const { evaluateAchievements } = require('../utils/achievements');
+const { countCompleted } = require('../services/chapter');
 const { auth, requireAdmin } = require('../middleware/auth');
 const { requireSchool, schoolScope } = require('../middleware/school');
 const { normalizeTreasurePayload } = require('../services/treasurePayload');
 const { materializeImages } = require('../services/assetStore');
-const { getActiveActivity } = require('../services/activity');
+const { getActiveActivity, getActiveRaceActivity } = require('../services/activity');
 const { rewardFor } = require('../services/activityReward');
-const { emitLeaderboardUpdate } = require('../utils/realtime');
+const { buildRaceSnapshot } = require('../services/race');
+const { emitLeaderboardUpdate, activityRoom, emitRaceProgress } = require('../utils/realtime');
 const router = express.Router();
 
 // 把参考图统一落盘为 URL（dataURL 才会被转换）
@@ -142,19 +145,27 @@ router.post('/:id/unlock', auth, async (req, res) => {
     req.user.unlockedTreasures.push(treasure._id);
     req.user.points += awardedPoints;
 
-    const totalTreasures = await Treasure.countDocuments({
-      isActive: true,
-      ...schoolScope(req)
-    });
+    const schoolId = treasure.schoolId || req.schoolId;
+    const [totalTreasures, chapters] = await Promise.all([
+      Treasure.countDocuments({
+        isActive: true,
+        ...schoolScope(req)
+      }),
+      Chapter.find({ isActive: true, ...(schoolId ? { schoolId } : {}) })
+        .select('treasureIds')
+        .lean()
+    ]);
     const newAchievements = evaluateAchievements(req.user, {
       totalTreasures,
       treasure,
-      activity: reward.activityId ? activity : null
+      activity: reward.activityId ? activity : null,
+      chaptersCompleted: countCompleted(chapters, req.user.unlockedTreasures),
+      totalChapters: chapters.length
     });
     await req.user.save();
 
-    // 埋点失败不影响主流程
-    EventLog.create({
+    // 埋点失败不影响主流程；竞赛快照依赖本次事件，需等待写入完成
+    await EventLog.create({
       type: 'unlock',
       userId: req.user._id,
       schoolId: treasure.schoolId || req.schoolId || null,
@@ -165,6 +176,16 @@ router.post('/:id/unlock', auth, async (req, res) => {
 
     const io = req.app.get('io');
     emitLeaderboardUpdate(io, treasure.schoolId || req.schoolId);
+
+    // 实时竞赛：有队伍在线时推送最新进度
+    const raceActivity = await getActiveRaceActivity(schoolId);
+    if (raceActivity) {
+      const room = activityRoom(raceActivity._id);
+      const clients = io && io.sockets.adapter.rooms.get(room);
+      if (clients && clients.size > 0) {
+        emitRaceProgress(io, raceActivity._id, await buildRaceSnapshot(raceActivity));
+      }
+    }
 
     res.json({
       message: '解锁成功',

@@ -8,6 +8,8 @@ import Home from './pages/Home'
 import Map from './pages/Map'
 import AR from './pages/AR'
 import Tasks from './pages/Tasks'
+import Chapters from './pages/Chapters'
+import Shop from './pages/Shop'
 import Leaderboard from './pages/Leaderboard'
 import Profile from './pages/Profile'
 import Admin from './pages/Admin'
@@ -86,7 +88,12 @@ function App() {
                 element={user ? <AR user={user} refreshUser={refreshUser} /> : <Navigate to="/login" />}
               />
               <Route path="/tasks" element={user ? <Tasks user={user} setUser={setUser} /> : <Navigate to="/login" />} />
-              <Route path="/leaderboard" element={user ? <Leaderboard /> : <Navigate to="/login" />} />
+              <Route path="/chapters" element={user ? <Chapters user={user} /> : <Navigate to="/login" />} />
+              <Route
+                path="/shop"
+                element={user ? <Shop user={user} refreshUser={refreshUser} /> : <Navigate to="/login" />}
+              />
+              <Route path="/leaderboard" element={user ? <Leaderboard user={user} /> : <Navigate to="/login" />} />
               <Route
                 path="/notifications"
                 element={user ? <Notifications /> : <Navigate to="/login" />}

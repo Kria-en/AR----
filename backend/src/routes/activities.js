@@ -7,6 +7,7 @@ const Treasure = require('../models/Treasure');
 const { auth, requireAdmin, optionalAuth } = require('../middleware/auth');
 const { requireSchool, schoolScope } = require('../middleware/school');
 const { listActiveActivities } = require('../services/activity');
+const { buildRaceSnapshot } = require('../services/race');
 const { evaluateAchievements } = require('../utils/achievements');
 const { emitLeaderboardUpdate } = require('../utils/realtime');
 const router = express.Router();
@@ -67,6 +68,11 @@ function parseBody(body = {}) {
     return { ok: false, code: 'INVALID_TEAM_SIZE', message: '队伍人数需在 0-20 之间' };
   }
 
+  const raceDuration = Number(body.raceDuration) || 0;
+  if (raceDuration < 0 || raceDuration > 180) {
+    return { ok: false, code: 'INVALID_RACE_DURATION', message: '竞赛时长需在 0-180 分钟之间' };
+  }
+
   const themeColor = String(body.themeColor || '#f5b544').trim();
   if (!THEME_RE.test(themeColor)) {
     return { ok: false, code: 'INVALID_THEME', message: '主题色需为十六进制颜色' };
@@ -77,7 +83,7 @@ function parseBody(body = {}) {
     value: {
       name,
       description: String(body.description || '').slice(0, 200),
-      type: body.type === 'team' ? 'team' : 'solo',
+      type: ['solo', 'team', 'race'].includes(body.type) ? body.type : 'solo',
       startAt,
       endAt,
       rewardMultiplier: multiplier,
@@ -91,6 +97,7 @@ function parseBody(body = {}) {
       checkinEnabled: body.checkinEnabled === undefined ? false : Boolean(body.checkinEnabled),
       checkinPoints,
       teamSize,
+      raceDuration,
       isActive: body.isActive === undefined ? true : Boolean(body.isActive)
     }
   };
@@ -129,6 +136,23 @@ router.get('/', auth, requireAdmin, requireSchool, async (req, res) => {
     res.json(activities);
   } catch (error) {
     res.status(500).json({ error: '获取活动列表失败' });
+  }
+});
+
+// 竞赛结算：按队伍聚合活动时间窗内的解锁数、积分与名次
+router.get('/:id/result', auth, requireSchool, async (req, res) => {
+  try {
+    const activity = await Activity.findOne({
+      _id: req.params.id,
+      ...schoolScope(req)
+    }).lean();
+    if (!activity) return res.status(404).json({ error: '活动不存在', code: 'NOT_FOUND' });
+    if (activity.type !== 'race') {
+      return res.status(400).json({ error: '该活动不是实时竞赛', code: 'NOT_RACE' });
+    }
+    res.json(await buildRaceSnapshot(activity));
+  } catch (error) {
+    res.status(500).json({ error: '获取竞赛结果失败' });
   }
 });
 
@@ -214,13 +238,17 @@ router.post('/:id/checkin', auth, requireSchool, async (req, res) => {
     const awardedPoints = Math.max(0, Number(activity.checkinPoints) || 0);
     req.user.points = (req.user.points || 0) + awardedPoints;
 
-    const totalTreasures = await Treasure.countDocuments({
-      isActive: true,
-      ...schoolScope(req)
-    });
+    const [totalTreasures, priorCheckins] = await Promise.all([
+      Treasure.countDocuments({
+        isActive: true,
+        ...schoolScope(req)
+      }),
+      EventLog.countDocuments({ type: 'checkin', userId: req.user._id })
+    ]);
     const newAchievements = evaluateAchievements(req.user, {
       totalTreasures,
-      checkedIn: true
+      checkedIn: true,
+      checkinCount: priorCheckins + 1
     });
     await req.user.save();
 

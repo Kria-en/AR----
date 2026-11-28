@@ -11,9 +11,11 @@ const { assertConfig } = require('./config');
 const { optionalAuth } = require('./middleware/auth');
 const User = require('./models/User');
 const Team = require('./models/Team');
+const Activity = require('./models/Activity');
 const { resolveSchool } = require('./middleware/school');
 const { auditWrites } = require('./middleware/audit');
-const { leaderboardRoom } = require('./utils/realtime');
+const { leaderboardRoom, activityRoom } = require('./utils/realtime');
+const { buildRaceSnapshot } = require('./services/race');
 const {
   createRequestLogger,
   securityHeaders,
@@ -37,6 +39,8 @@ const teamRoutes = require('./routes/teams');
 const systemRoutes = require('./routes/system');
 const adminRoutes = require('./routes/admins');
 const notificationRoutes = require('./routes/notifications');
+const chapterRoutes = require('./routes/chapters');
+const shopRoutes = require('./routes/shop');
 
 const config = assertConfig();
 
@@ -112,6 +116,8 @@ app.use('/api/teams', teamRoutes);
 app.use('/api/system', systemRoutes);
 app.use('/api/admins', adminRoutes);
 app.use('/api/notifications', notificationRoutes);
+app.use('/api/chapters', chapterRoutes);
+app.use('/api/shop', shopRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
@@ -138,6 +144,30 @@ io.on('connection', (socket) => {
       socket.data.leaderboardRoom = leaderboardRoom(requested);
     } catch (err) {
       // 未登录或 token 失效时不加入任何房间
+    }
+  });
+
+  // 加入竞赛房间：鉴权并校验活动归属校区，加入后立即推送一次进度
+  socket.on('activity:join', async (payload = {}) => {
+    try {
+      const decoded = jwt.verify(String(payload.token || ''), process.env.JWT_SECRET);
+      const user = await User.findById(decoded.userId).select('schoolId tokenVersion');
+      if (!user) return;
+      if ((Number(decoded.v) || 0) !== (Number(user.tokenVersion) || 0)) return;
+      const activityId = String(payload.activityId || '');
+      if (!mongoose.isValidObjectId(activityId)) return;
+      const activity = await Activity.findOne({
+        _id: activityId,
+        type: 'race',
+        isActive: true,
+        schoolId: user.schoolId
+      }).lean();
+      if (!activity) return;
+      socket.join(activityRoom(activityId));
+      socket.data.raceActivityId = activityId;
+      socket.emit('activity:progress', await buildRaceSnapshot(activity));
+    } catch (err) {
+      // 未登录或活动无效时静默忽略
     }
   });
 

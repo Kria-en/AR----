@@ -340,7 +340,7 @@ router.get('/export', auth, requireAdmin, async (req, res) => {
       const userMap = new Map(users.map((item) => [String(item._id), item.nickname]));
       const treasureMap = new Map(treasures.map((item) => [String(item._id), item.name]));
       const activityMap = new Map(activities.map((item) => [String(item._id), item.name]));
-      const typeLabels = { unlock: '解锁', answer: '答题', checkin: '签到' };
+      const typeLabels = { unlock: '解锁', answer: '答题', checkin: '签到', redeem: '兑换' };
 
       columns = [
         ['createdAt', '时间'],

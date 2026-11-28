@@ -1,10 +1,12 @@
 // 成就规则：基于用户已有统计自动判定，命中即写入 user.achievements 并发放奖励积分。
 // target / current 用于计算进度，test 用于判定是否达成。
-const CATEGORY_ORDER = ['explore', 'puzzle', 'points', 'special'];
+const CATEGORY_ORDER = ['explore', 'puzzle', 'chapter', 'points', 'social', 'special'];
 const CATEGORY_NAMES = {
   explore: '探索',
   puzzle: '解谜',
+  chapter: '剧情',
   points: '积分',
+  social: '社交',
   special: '特殊'
 };
 
@@ -82,6 +84,38 @@ const RULES = [
     target: () => 10,
     current: countTasks,
     test: (user) => countTasks(user) >= 10
+  },
+  {
+    id: 'chapter_first',
+    name: '序章开启',
+    description: '完成第一章主线剧情',
+    category: 'chapter',
+    rewardPoints: 20,
+    target: () => 1,
+    current: (user, options) => options.chaptersCompleted || 0,
+    test: (user, options) => (options.chaptersCompleted || 0) >= 1
+  },
+  {
+    id: 'chapter_all',
+    name: '主线通关',
+    description: '完成当前校区全部主线章节',
+    category: 'chapter',
+    rewardPoints: 50,
+    target: (user, options) => options.totalChapters || 1,
+    current: (user, options) => options.chaptersCompleted || 0,
+    test: (user, options) =>
+      (options.totalChapters || 0) > 0 &&
+      (options.chaptersCompleted || 0) >= options.totalChapters
+  },
+  {
+    id: 'friend_first',
+    name: '广结好友',
+    description: '添加第一位好友',
+    category: 'social',
+    rewardPoints: 10,
+    target: () => 1,
+    current: (user) => (user.friends || []).length,
+    test: (user) => (user.friends || []).length >= 1
   },
   {
     id: 'points_100',
@@ -165,6 +199,26 @@ const RULES = [
     target: () => 1,
     current: (user, options) => (options.checkedIn ? 1 : 0),
     test: (user, options) => Boolean(options.checkedIn)
+  },
+  {
+    id: 'checkin_3',
+    name: '活动常客',
+    description: '累计完成 3 次活动签到',
+    category: 'special',
+    rewardPoints: 15,
+    target: () => 3,
+    current: (user, options) => options.checkinCount || 0,
+    test: (user, options) => (options.checkinCount || 0) >= 3
+  },
+  {
+    id: 'shop_first',
+    name: '兑换达人',
+    description: '在积分商城完成首次兑换',
+    category: 'special',
+    rewardPoints: 10,
+    target: () => 1,
+    current: (user, options) => options.redemptionCount || 0,
+    test: (user, options) => (options.redemptionCount || 0) >= 1
   }
 ];
 
@@ -190,6 +244,10 @@ function evaluateAchievements(user, options = {}) {
     treasure: options.treasure || null,
     activity: options.activity || null,
     checkedIn: Boolean(options.checkedIn),
+    chaptersCompleted: options.chaptersCompleted || 0,
+    totalChapters: options.totalChapters || 0,
+    checkinCount: options.checkinCount || 0,
+    redemptionCount: options.redemptionCount || 0,
     now: options.now instanceof Date ? options.now : new Date()
   };
 
@@ -232,6 +290,10 @@ function evaluateAchievements(user, options = {}) {
 function describeAchievements(user, options = {}) {
   const ctx = {
     totalTreasures: options.totalTreasures || 0,
+    chaptersCompleted: options.chaptersCompleted || 0,
+    totalChapters: options.totalChapters || 0,
+    checkinCount: options.checkinCount || 0,
+    redemptionCount: options.redemptionCount || 0,
     now: options.now instanceof Date ? options.now : new Date()
   };
   const unlockedMap = new Map((user.achievements || []).map((a) => [a.id, a]));

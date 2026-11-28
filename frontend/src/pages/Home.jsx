@@ -8,11 +8,14 @@ import Icon from '../components/Icon'
 import ProgressRing from '../components/ProgressRing'
 import Skeleton from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
+import SharePoster from '../components/SharePoster'
 
 const QUICK_LINKS = [
   { to: '/map', icon: 'map', tone: 'tone-cyan', label: '校园地图', sub: '查看宝藏位置' },
   { to: '/ar', icon: 'scan', tone: 'tone-violet', label: 'AR 寻宝', sub: '识别地标解锁' },
   { to: '/tasks', icon: 'target', tone: 'tone-orange', label: '任务中心', sub: '答题解谜挑战' },
+  { to: '/chapters', icon: 'list', tone: 'tone-blue', label: '主线剧情', sub: '按章节探索校园' },
+  { to: '/shop', icon: 'gift', tone: 'tone-orange', label: '积分商城', sub: '积分兑换奖品' },
   { to: '/leaderboard', icon: 'trophy', tone: 'tone-blue', label: '排行榜', sub: '查看全校排名' }
 ]
 
@@ -21,6 +24,8 @@ function Home({ user, refreshUser }) {
   const { currentSchool, schools } = useSchool()
   const [treasures, setTreasures] = useState([])
   const [activities, setActivities] = useState([])
+  const [chapters, setChapters] = useState([])
+  const [shareOpen, setShareOpen] = useState(false)
   const [checkinBusy, setCheckinBusy] = useState('')
   const [loading, setLoading] = useState(true)
   const [guideTreasure, setGuideTreasure] = useState(null)
@@ -29,6 +34,7 @@ function Home({ user, refreshUser }) {
   useEffect(() => {
     loadTreasures()
     loadActivity()
+    loadChapters()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [schoolKey, user])
 
@@ -52,6 +58,15 @@ function Home({ user, refreshUser }) {
     }
   }
 
+  const loadChapters = async () => {
+    try {
+      const data = await api.chapters.list()
+      setChapters(Array.isArray(data) ? data : [])
+    } catch (err) {
+      setChapters([])
+    }
+  }
+
   const handleCheckin = async (activity) => {
     setCheckinBusy(activity._id)
     try {
@@ -70,6 +85,9 @@ function Home({ user, refreshUser }) {
 
   const unlockedCount = treasures.filter((t) => isUnlocked(t._id)).length
   const progress = treasures.length > 0 ? (unlockedCount / treasures.length) * 100 : 0
+  const currentChapter =
+    chapters.find((chapter) => !chapter.progress?.completed) ||
+    (chapters.length > 0 ? chapters[chapters.length - 1] : null)
 
   return (
     <div className="page">
@@ -141,6 +159,33 @@ function Home({ user, refreshUser }) {
         </div>
       ))}
 
+      {currentChapter && (
+        <Link to="/chapters" className="card chapter-home-card">
+          <div className="grow">
+            <div className="muted" style={{ fontSize: '12px' }}>
+              主线剧情
+            </div>
+            <div className="chapter-home-title">
+              {currentChapter.progress?.completed ? '全部章节已完成' : currentChapter.title}
+            </div>
+            <div className="muted" style={{ fontSize: '12px', marginTop: '4px' }}>
+              {currentChapter.progress?.completed
+                ? '恭喜通关，可回顾剧情结尾'
+                : `本章进度 ${currentChapter.progress?.unlocked || 0}/${currentChapter.progress?.total || 0}`}
+            </div>
+            <div className="progress" style={{ height: '6px', marginTop: '10px' }}>
+              <div
+                className="progress-bar"
+                style={{ width: `${currentChapter.progress?.percent || 0}%` }}
+              />
+            </div>
+          </div>
+          <span className="btn btn-secondary btn-sm">
+            进入主线 <Icon name="chevron" size={14} />
+          </span>
+        </Link>
+      )}
+
       <div className="home-stat-card">
         <div className="home-stat-ring">
           <ProgressRing value={progress} size={108} label="寻宝进度" />
@@ -162,6 +207,14 @@ function Home({ user, refreshUser }) {
               {user.completedTasks?.length || 0}
             </strong>
           </div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            style={{ marginTop: '10px' }}
+            onClick={() => setShareOpen(true)}
+          >
+            <Icon name="download" size={15} /> 分享海报
+          </button>
         </div>
       </div>
 
@@ -244,6 +297,19 @@ function Home({ user, refreshUser }) {
         open={Boolean(guideTreasure)}
         treasure={guideTreasure}
         onClose={() => setGuideTreasure(null)}
+      />
+
+      <SharePoster
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        data={{
+          schoolName: currentSchool ? currentSchool.name : '',
+          nickname: user.nickname,
+          points: user.points,
+          unlockedCount,
+          totalCount: treasures.length,
+          achievement: user.achievements?.[0]?.name || ''
+        }}
       />
     </div>
   )

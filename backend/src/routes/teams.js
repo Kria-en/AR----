@@ -30,7 +30,7 @@ async function findTeamActivity(activityId, schoolId) {
   return Activity.findOne({
     _id: activityId,
     schoolId,
-    type: 'team',
+    type: { $in: ['team', 'race'] },
     isActive: true,
     startAt: { $lte: new Date() },
     endAt: { $gte: new Date() }
@@ -65,7 +65,12 @@ router.get('/current', auth, async (req, res) => {
     }).populate('members', 'nickname');
     res.json({
       team: team ? serialize(team, activity.teamSize) : null,
-      activity: { _id: activity._id, name: activity.name, teamSize: activity.teamSize }
+      activity: {
+        _id: activity._id,
+        name: activity.name,
+        teamSize: activity.teamSize,
+        type: activity.type
+      }
     });
   } catch (error) {
     res.status(500).json({ error: '获取队伍失败' });

@@ -70,7 +70,7 @@ test('未解锁的隐藏成就在列表中打码', () => {
 test('成就口径按分类返回', () => {
   const list = describeAchievements(makeUser(), { totalTreasures: 5 });
   const categories = [...new Set(list.map((item) => item.categoryName))];
-  assert.deepEqual(categories, ['探索', '解谜', '积分', '特殊']);
+  assert.deepEqual(categories, ['探索', '解谜', '剧情', '积分', '社交', '特殊']);
 });
 
 test('活动适用范围与新人判定', () => {

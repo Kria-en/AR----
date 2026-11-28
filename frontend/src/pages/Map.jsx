@@ -12,6 +12,13 @@ import Skeleton from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
 import { useToast } from '../components/Toast'
 
+function formatCountdown(ms) {
+  const total = Math.max(0, Math.floor(ms / 1000))
+  const minutes = Math.floor(total / 60)
+  const seconds = total % 60
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+}
+
 function Map({ user }) {
   const { show } = useToast()
   const { currentSchool } = useSchool()
@@ -29,6 +36,8 @@ function Map({ user }) {
   const [teamName, setTeamName] = useState('')
   const [joinCode, setJoinCode] = useState('')
   const [teamBusy, setTeamBusy] = useState(false)
+  const [raceSnapshot, setRaceSnapshot] = useState(null)
+  const [clock, setClock] = useState(Date.now())
   const socketRef = useRef(null)
   const lastLocationRef = useRef(0)
   const schoolKey = currentSchool ? currentSchool._id : ''
@@ -61,18 +70,33 @@ function Map({ user }) {
   const loadTeam = async () => {
     try {
       const list = await api.activities.active()
-      const activity = (Array.isArray(list) ? list : []).find((item) => item.type === 'team')
+      const candidates = Array.isArray(list) ? list : []
+      // 竞赛优先展示，其次普通组队活动
+      const activity =
+        candidates.find((item) => item.type === 'race') ||
+        candidates.find((item) => item.type === 'team')
       setTeamActivity(activity || null)
       if (activity) {
         const data = await api.teams.current(activity._id)
         setTeam(data.team || null)
+        if (activity.type === 'race') {
+          try {
+            setRaceSnapshot(await api.activities.result(activity._id))
+          } catch (err) {
+            setRaceSnapshot(null)
+          }
+        } else {
+          setRaceSnapshot(null)
+        }
       } else {
         setTeam(null)
         setTeammates([])
+        setRaceSnapshot(null)
       }
     } catch (err) {
       setTeamActivity(null)
       setTeam(null)
+      setRaceSnapshot(null)
     }
   }
 
@@ -218,6 +242,29 @@ function Map({ user }) {
     })
   }, [coordsGcj, coords?.accuracy])
 
+  // 竞赛房间：实时接收各队进度
+  useEffect(() => {
+    if (!teamActivity || teamActivity.type !== 'race') return undefined
+    const socket = io()
+    socket.emit('activity:join', {
+      token: localStorage.getItem('token'),
+      activityId: teamActivity._id
+    })
+    const handler = (snapshot) => setRaceSnapshot(snapshot)
+    socket.on('activity:progress', handler)
+    return () => {
+      socket.off('activity:progress', handler)
+      socket.disconnect()
+    }
+  }, [teamActivity?._id, teamActivity?.type])
+
+  // 竞赛倒计时每秒刷新
+  useEffect(() => {
+    if (!teamActivity || teamActivity.type !== 'race') return undefined
+    const timer = setInterval(() => setClock(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [teamActivity?._id, teamActivity?.type])
+
   const selfId = String(user?._id || user?.id || '')
   const otherTeammates = teammates.filter((member) => String(member.userId) !== selfId)
 
@@ -293,10 +340,50 @@ function Map({ user }) {
               <Icon name="location" size={15} />
               {teamActivity.name}
             </strong>
-            <span className="badge badge-primary">组队寻宝</span>
+            <span className="badge badge-primary">
+              {teamActivity.type === 'race' ? '实时竞赛' : '组队寻宝'}
+            </span>
           </div>
           {teamActivity.bannerText && (
             <p className="muted team-hint">{teamActivity.bannerText}</p>
+          )}
+
+          {teamActivity.type === 'race' && (
+            <div className="race-board">
+              <div className="race-board-head">
+                <span className="muted" style={{ fontSize: '12px' }}>
+                  队伍实时进度
+                </span>
+                <strong style={{ fontSize: '13px' }}>
+                  {Math.max(0, new Date(teamActivity.endAt).getTime() - clock) > 0
+                    ? `剩余 ${formatCountdown(
+                        new Date(teamActivity.endAt).getTime() - clock
+                      )}`
+                    : '竞赛已结束'}
+                </strong>
+              </div>
+              {raceSnapshot && raceSnapshot.teams && raceSnapshot.teams.length > 0 ? (
+                <div className="race-ranks">
+                  {raceSnapshot.teams.map((item) => {
+                    const mine = team && String(team._id) === String(item.teamId)
+                    return (
+                      <div key={item.teamId} className={`race-rank ${mine ? 'mine' : ''}`}>
+                        <span className="race-rank-no">#{item.rank}</span>
+                        <span className="grow">
+                          {item.name}
+                          {mine ? ' · 我的队伍' : ''}
+                        </span>
+                        <span className="muted" style={{ fontSize: '12px' }}>
+                          {item.unlocks} 个 · {item.points} 分
+                        </span>
+                      </div>
+                    )
+                  })}
+                </div>
+              ) : (
+                <p className="muted team-hint">暂无队伍，创建队伍后开始竞赛。</p>
+              )}
+            </div>
           )}
 
           {!team ? (

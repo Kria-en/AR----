@@ -6,6 +6,8 @@ import StatsPanel from '../components/admin/StatsPanel'
 import ImportPanel from '../components/admin/ImportPanel'
 import ActivityPanel from '../components/admin/ActivityPanel'
 import ApplicationsPanel from '../components/admin/ApplicationsPanel'
+import ChapterPanel from '../components/admin/ChapterPanel'
+import ShopPanel from '../components/admin/ShopPanel'
 import TreasurePanel from './admin/TreasurePanel'
 import TaskPanel from './admin/TaskPanel'
 import RecognitionTestPanel from './admin/RecognitionTestPanel'
@@ -15,6 +17,8 @@ import { isSuperAdmin } from '../services/roles'
 const TABS = [
   { key: 'treasures', label: '宝藏' },
   { key: 'tasks', label: '任务' },
+  { key: 'chapters', label: '剧情章节' },
+  { key: 'shop', label: '积分商城' },
   { key: 'test', label: '识别测试' },
   { key: 'ai', label: 'AI 出题' },
   { key: 'stats', label: '数据看板' },
@@ -100,6 +104,10 @@ function Admin({ user }) {
       {activeTab === 'tasks' && (
         <TaskPanel tasks={tasks} treasures={treasures} loading={loading} onChanged={loadData} />
       )}
+
+      {activeTab === 'chapters' && <ChapterPanel treasures={treasures} />}
+
+      {activeTab === 'shop' && <ShopPanel />}
 
       {activeTab === 'stats' && <StatsPanel isSuperAdmin={superAdmin} />}
 

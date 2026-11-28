@@ -176,7 +176,18 @@ AI_TIMEOUT_MS=20000
 | `/api/schools/:id/invite-code/reset` | POST | 管理员 | 重置学校邀请码（超管任意校区，校区管理员限本校） |
 | `/api/users/me/school` | PUT | 登录 | 切换所属校区 |
 | `/api/activities/active` | GET | 公开 | 当前校区进行中的活动 |
-| `/api/activities` | GET / POST / PUT / DELETE | 管理员 | 活动配置（时间窗 + 积分倍率）；创建时可传 `notify` 同步站内通知 |
+| `/api/activities` | GET / POST / PUT / DELETE | 管理员 | 活动配置（时间窗 + 积分倍率，`type=solo|team|race`）；创建时可传 `notify` 同步站内通知 |
+| `/api/activities/:id/result` | GET | 登录 | 实时竞赛结算：按队伍聚合解锁数、积分与名次 |
+| `/api/chapters` | GET | 登录 | 主线章节时间线（含个人进度与解锁状态） |
+| `/api/chapters/manage` | GET | 管理员 | 含停用章节的完整列表 |
+| `/api/chapters`、`/api/chapters/:id` | POST / PUT / DELETE | 管理员 | 章节增删改（宝藏归属校验、前置章节） |
+| `/api/shop/items` | GET | 登录 | 本校上架商品（含个人已兑数量与剩余限兑） |
+| `/api/shop/redeem` | POST | 登录 | 原子扣分扣库存兑换，返回剩余积分与兑换记录 |
+| `/api/shop/redemptions` | GET | 登录 | 我的兑换记录 |
+| `/api/shop/items/admin` | GET | 管理员 | 含下架商品的完整列表 |
+| `/api/shop/items`、`/api/shop/items/:id` | POST / PUT / DELETE | 管理员 | 商品增删改 |
+| `/api/shop/redemptions/admin` | GET | 管理员 | 本校兑换记录（待核销优先） |
+| `/api/shop/redemptions/:id/fulfill\|reject` | POST | 管理员 | 核销发放 / 驳回并返还积分与库存 |
 | `/api/admin/stats` | GET | 管理员 | 运营看板，支持 `?days=7&schoolId=all` |
 | `/api/admin/export` | GET | 管理员 | CSV 报表导出：`?type=users|events|leaderboard&days=&schoolId=` |
 | `/api/admin/import/preview`、`/api/admin/import` | POST | 管理员 | JSON 批量导入预览 / 执行（`mode=upsert|create`） |
@@ -292,7 +303,7 @@ node scripts/smoke-ai.js       # 接口冒烟（需后端已启动）
 
 cd frontend
 npm run build                  # 构建验证
-npm test                       # 坐标转换/距离计算单元测试
+npm test                       # 坐标转换/距离计算/海报数据单元测试
 ```
 
 本地生产化检查（单测 + 构建 + preview 冒烟）：
@@ -337,10 +348,16 @@ npm test                       # 坐标转换/距离计算单元测试
 - 视觉复核依赖 `AI_VISION_MODEL`，未配置时只做本地识别，界面上会出现「AI 复核中」但会立即回退。
 - 参考图最多 3 张，跨角度/光照的鲁棒性仍取决于参考图质量；正式使用建议在同一地标多拍几张择优。
 - 高德 Key 需配置域名白名单与安全密钥，否则地图只显示错误提示；Key 变更后需在后台「校区管理」中重新保存。
-- Socket.io 暂未做鉴权与房间隔离。
+- Socket.io 的排行榜、组队与竞赛房间已按 token 鉴权并按校区隔离；组队实时位置仍保存在单进程内存，多实例部署需改用共享存储。
 - 演示数据中的校史与人物为虚构内容，正式部署需替换为真实校史资料。
 
 ## 十、更新日志
+
+### v4.0.0 · 多校区运营与玩法留存
+
+- 工程化：拆分 Admin / AR 巨型页面，新增 hooks、面板与接口集成测试、GitHub Actions、管理员审计日志、登出吊销与会话续签。
+- 规模化运营：学校自助申请审核、邀请码注册、校区管理员自助维护、模板校区克隆、CSV 报表导出与站内通知。
+- 玩法留存：主线剧情章节、限时实时竞赛（队伍进度实时广播与结算）、积分商城（原子扣分/库存、核销驳回返还）、Canvas 分享海报与好友功能接入。
 
 ### v3.0.0 · AI 原生叙事
 

@@ -1,13 +1,24 @@
 import { useEffect, useState } from 'react'
 import Icon from './Icon'
 import Confetti from './Confetti'
+import SharePoster from './SharePoster'
 
-function RewardModal({ open, title = '解锁成功', treasureName, points = 0, achievements = [], onClose }) {
+function RewardModal({
+  open,
+  title = '解锁成功',
+  treasureName,
+  points = 0,
+  achievements = [],
+  shareData,
+  onClose
+}) {
   const [display, setDisplay] = useState(0)
+  const [shareOpen, setShareOpen] = useState(false)
 
   useEffect(() => {
     if (!open) {
       setDisplay(0)
+      setShareOpen(false)
       return undefined
     }
     let raf = 0
@@ -75,6 +86,18 @@ function RewardModal({ open, title = '解锁成功', treasureName, points = 0, a
         <button className="btn btn-primary" onClick={onClose}>
           太棒了
         </button>
+        {shareData && (
+          <button
+            type="button"
+            className="btn btn-secondary"
+            style={{ marginTop: '8px' }}
+            onClick={() => setShareOpen(true)}
+          >
+            <Icon name="download" size={16} /> 分享海报
+          </button>
+        )}
+
+        <SharePoster open={shareOpen} onClose={() => setShareOpen(false)} data={shareData} />
       </div>
     </div>
   )

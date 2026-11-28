@@ -5,8 +5,8 @@ const activitySchema = new mongoose.Schema({
   schoolId: { type: mongoose.Schema.Types.ObjectId, ref: 'School', index: true },
   name: { type: String, required: true, trim: true, maxlength: 60 },
   description: { type: String, default: '' },
-  // solo：普通积分活动；team：多人组队寻宝
-  type: { type: String, enum: ['solo', 'team'], default: 'solo' },
+  // solo：普通积分活动；team：多人组队寻宝；race：限时实时竞赛
+  type: { type: String, enum: ['solo', 'team', 'race'], default: 'solo' },
   startAt: { type: Date, required: true },
   endAt: { type: Date, required: true },
   rewardMultiplier: { type: Number, default: 1, min: 1, max: 5 },
@@ -25,6 +25,8 @@ const activitySchema = new mongoose.Schema({
   checkinPoints: { type: Number, default: 0, min: 0, max: 100 },
   // 组队活动人数上限，0 表示不限
   teamSize: { type: Number, default: 0, min: 0, max: 20 },
+  // 竞赛时长（分钟），0 表示直接使用活动起止时间
+  raceDuration: { type: Number, default: 0, min: 0, max: 180 },
   isActive: { type: Boolean, default: true },
   createdAt: { type: Date, default: Date.now }
 });

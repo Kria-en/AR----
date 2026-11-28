@@ -31,4 +31,23 @@ function multiplierOf(activity) {
   return Number.isFinite(value) && value >= 1 ? value : 1;
 }
 
-module.exports = { getActiveActivity, listActiveActivities, multiplierOf };
+// 当前校区进行中的实时竞赛（用于解锁后广播进度）
+async function getActiveRaceActivity(schoolId, now = new Date()) {
+  if (!schoolId) return null;
+  return Activity.findOne({
+    schoolId,
+    type: 'race',
+    isActive: true,
+    startAt: { $lte: now },
+    endAt: { $gte: now }
+  })
+    .sort({ startAt: -1 })
+    .lean();
+}
+
+module.exports = {
+  getActiveActivity,
+  listActiveActivities,
+  multiplierOf,
+  getActiveRaceActivity
+};

@@ -32,6 +32,7 @@ function defaultForm() {
     checkinEnabled: false,
     checkinPoints: 0,
     teamSize: 0,
+    raceDuration: 0,
     notify: false,
     isActive: true
   }
@@ -77,7 +78,7 @@ function ActivityPanel() {
       id: activity._id,
       name: activity.name || '',
       description: activity.description || '',
-      type: activity.type === 'team' ? 'team' : 'solo',
+      type: ['solo', 'team', 'race'].includes(activity.type) ? activity.type : 'solo',
       bannerText: activity.bannerText || '',
       themeColor: activity.themeColor || '#f5b544',
       startAt: toInputValue(activity.startAt),
@@ -91,6 +92,7 @@ function ActivityPanel() {
       checkinEnabled: Boolean(activity.checkinEnabled),
       checkinPoints: activity.checkinPoints || 0,
       teamSize: activity.teamSize || 0,
+      raceDuration: activity.raceDuration || 0,
       notify: false,
       isActive: activity.isActive !== false
     })
@@ -116,6 +118,7 @@ function ActivityPanel() {
       checkinEnabled: form.checkinEnabled,
       checkinPoints: Number(form.checkinPoints),
       teamSize: Number(form.teamSize),
+      raceDuration: Number(form.raceDuration),
       notify: !form.id && Boolean(form.notify),
       isActive: form.isActive
     }
@@ -209,6 +212,7 @@ function ActivityPanel() {
                 >
                   <option value="solo">普通积分活动</option>
                   <option value="team">多人组队寻宝</option>
+                  <option value="race">限时实时竞赛</option>
                 </select>
               </div>
               <div className="input-group">
@@ -334,7 +338,7 @@ function ActivityPanel() {
               </div>
             </div>
             <div className="field-row">
-              {form.type === 'team' && (
+              {(form.type === 'team' || form.type === 'race') && (
                 <div className="input-group">
                   <label>队伍人数上限（0 不限）</label>
                   <input
@@ -343,6 +347,18 @@ function ActivityPanel() {
                     max="20"
                     value={form.teamSize}
                     onChange={(e) => setForm({ ...form, teamSize: e.target.value })}
+                  />
+                </div>
+              )}
+              {form.type === 'race' && (
+                <div className="input-group">
+                  <label>竞赛时长（分钟，0 用活动时间）</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="180"
+                    value={form.raceDuration}
+                    onChange={(e) => setForm({ ...form, raceDuration: e.target.value })}
                   />
                 </div>
               )}
@@ -407,7 +423,7 @@ function ActivityPanel() {
                     )}
                   </div>
                   <div className="admin-meta">
-                    {activity.type === 'team' ? '组队' : '积分'} · 倍率 x{activity.rewardMultiplier}
+                    {activity.type === 'race' ? '竞赛' : activity.type === 'team' ? '组队' : '积分'} · 倍率 x{activity.rewardMultiplier}
                     {activity.bonusPoints > 0 ? ` +${activity.bonusPoints}` : ''} ·{' '}
                     {activity.scope === 'treasures'
                       ? `指定 ${activity.treasureIds?.length || 0} 个宝藏`

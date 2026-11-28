@@ -140,7 +140,30 @@ export const api = {
     create: (data) => request('/activities', { method: 'POST', body: JSON.stringify(data) }),
     update: (id, data) => request(`/activities/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
     delete: (id) => request(`/activities/${id}`, { method: 'DELETE' }),
-    checkin: (id) => request(`/activities/${id}/checkin`, { method: 'POST' })
+    checkin: (id) => request(`/activities/${id}/checkin`, { method: 'POST' }),
+    result: (id) => request(`/activities/${id}/result`)
+  },
+  chapters: {
+    list: () => request('/chapters'),
+    manage: () => request('/chapters/manage'),
+    create: (data) => request('/chapters', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id, data) =>
+      request(`/chapters/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    remove: (id) => request(`/chapters/${id}`, { method: 'DELETE' })
+  },
+  shop: {
+    items: () => request('/shop/items'),
+    redeem: (itemId) =>
+      request('/shop/redeem', { method: 'POST', body: JSON.stringify({ itemId }) }),
+    myRedemptions: () => request('/shop/redemptions'),
+    adminRedemptions: () => request('/shop/redemptions/admin'),
+    adminItems: () => request('/shop/items/admin'),
+    createItem: (data) => request('/shop/items', { method: 'POST', body: JSON.stringify(data) }),
+    updateItem: (id, data) =>
+      request(`/shop/items/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    deleteItem: (id) => request(`/shop/items/${id}`, { method: 'DELETE' }),
+    fulfill: (id) => request(`/shop/redemptions/${id}/fulfill`, { method: 'POST' }),
+    reject: (id) => request(`/shop/redemptions/${id}/reject`, { method: 'POST' })
   },
   teams: {
     current: (activityId) => request(`/teams/current?activityId=${activityId}`),

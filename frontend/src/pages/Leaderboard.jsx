@@ -5,8 +5,10 @@ import { useSchool } from '../context/SchoolContext'
 import Icon from '../components/Icon'
 import Skeleton from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
+import { useToast } from '../components/Toast'
 
-function Leaderboard() {
+function Leaderboard({ user }) {
+  const { show } = useToast()
   const { currentSchool } = useSchool()
   const [leaderboard, setLeaderboard] = useState([])
   const [userRank, setUserRank] = useState(null)
@@ -45,6 +47,16 @@ function Leaderboard() {
   const podium = leaderboard.slice(0, 3)
   const rest = leaderboard.slice(3, 50)
   const podiumClass = ['first', 'second', 'third']
+  const selfId = String(user?._id || user?.id || '')
+
+  const addFriend = async (target) => {
+    try {
+      await api.users.addFriend(target._id)
+      show(`已添加 ${target.nickname} 为好友`, 'success')
+    } catch (err) {
+      show(err.message || '添加好友失败', 'error')
+    }
+  }
 
   return (
     <div className="page">
@@ -108,6 +120,11 @@ function Leaderboard() {
                 <div className="rank-name">{u.nickname}</div>
                 <div className="rank-sub">已解锁 {u.unlockedTreasures?.length || 0} 个宝藏</div>
               </div>
+              {String(u._id) !== selfId && (
+                <button className="btn btn-ghost btn-sm" onClick={() => addFriend(u)}>
+                  加好友
+                </button>
+              )}
               <div className="rank-points">
                 <b>{u.points}</b>
                 <div className="rank-sub">积分</div>
