@@ -27,10 +27,10 @@ router.get('/', auth, requireSchool, async (req, res) => {
     if (!mongoose.isValidObjectId(treasureId)) {
       return res.status(400).json({ error: '宝藏参数不合法', code: 'INVALID_TREASURE' });
     }
-    const rows = await Memory.find({ schoolId: req.schoolId, treasureId })
+    // 回忆属于个人隐私：只返回当前用户自己上传的照片
+    const rows = await Memory.find({ schoolId: req.schoolId, treasureId, userId: req.user._id })
       .sort({ createdAt: -1 })
       .limit(60)
-      .populate('userId', 'nickname')
       .lean();
     res.json(rows.map((row) => serialize(row, req.user._id)));
   } catch (error) {
