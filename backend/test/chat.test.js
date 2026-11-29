@@ -14,9 +14,13 @@ test('聊天权限：私聊仅参与者可访问', () => {
   assert.equal(canAccess(conversation, 'u3', 'school1'), false);
 });
 
-test('聊天权限：群聊同校区可访问，跨校区拒绝', () => {
-  const group = { schoolId: 'school1', type: 'group', participants: [] };
-  assert.equal(canAccess(group, 'u9', 'school1'), true);
-  assert.equal(canAccess(group, 'u9', 'school2'), false);
+test('聊天权限：校区广场同校可访问、跨校拒绝，自建群仅成员可见', () => {
+  const plaza = { schoolId: 'school1', type: 'group', key: 'group:main', participants: [] };
+  assert.equal(canAccess(plaza, 'u9', 'school1'), true);
+  assert.equal(canAccess(plaza, 'u9', 'school2'), false);
   assert.equal(canAccess(null, 'u9', 'school1'), false);
+
+  const custom = { schoolId: 'school1', type: 'group', key: 'group:custom', participants: ['u1'] };
+  assert.equal(canAccess(custom, 'u1', 'school1'), true);
+  assert.equal(canAccess(custom, 'u9', 'school1'), false);
 });

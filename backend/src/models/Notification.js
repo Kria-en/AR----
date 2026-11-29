@@ -7,6 +7,8 @@ const notificationSchema = new mongoose.Schema({
   content: { type: String, default: '', maxlength: 500 },
   type: { type: String, enum: ['system', 'activity'], default: 'system' },
   link: { type: String, default: '', maxlength: 200 },
+  // 指定接收人；为空表示全校广播（好友申请等个人提醒使用）
+  toId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   readBy: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
   createdAt: { type: Date, default: Date.now, index: true }

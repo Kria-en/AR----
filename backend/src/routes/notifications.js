@@ -20,16 +20,22 @@ function serialize(item, userId) {
   };
 }
 
+// 可见范围：全校广播 + 发给本人的个人提醒
+function visibleFilter(req) {
+  return {
+    schoolId: req.schoolId,
+    $or: [{ toId: null }, { toId: req.user._id }]
+  };
+}
+
 // 本人可见通知（含未读数）
 router.get('/', auth, requireSchool, async (req, res) => {
   try {
     const userId = String(req.user._id);
+    const filter = visibleFilter(req);
     const [items, unreadCount] = await Promise.all([
-      Notification.find({ schoolId: req.schoolId })
-        .sort({ createdAt: -1 })
-        .limit(50)
-        .lean(),
-      Notification.countDocuments({ schoolId: req.schoolId, readBy: { $ne: req.user._id } })
+      Notification.find(filter).sort({ createdAt: -1 }).limit(50).lean(),
+      Notification.countDocuments({ ...filter, readBy: { $ne: req.user._id } })
     ]);
     res.json({ items: items.map((item) => serialize(item, userId)), unreadCount });
   } catch (error) {
@@ -41,7 +47,7 @@ router.get('/', auth, requireSchool, async (req, res) => {
 router.post('/read-all', auth, requireSchool, async (req, res) => {
   try {
     await Notification.updateMany(
-      { schoolId: req.schoolId, readBy: { $ne: req.user._id } },
+      { ...visibleFilter(req), readBy: { $ne: req.user._id } },
       { $addToSet: { readBy: req.user._id } }
     );
     res.json({ ok: true });
@@ -54,7 +60,7 @@ router.post('/read-all', auth, requireSchool, async (req, res) => {
 router.post('/:id/read', auth, requireSchool, async (req, res) => {
   try {
     const item = await Notification.findOneAndUpdate(
-      { _id: req.params.id, schoolId: req.schoolId },
+      { _id: req.params.id, ...visibleFilter(req) },
       { $addToSet: { readBy: req.user._id } },
       { new: true }
     );
@@ -65,11 +71,14 @@ router.post('/:id/read', auth, requireSchool, async (req, res) => {
   }
 });
 
-// 管理员：已发布通知列表（含已读人数）
+// 管理员：已发布通知列表（含已读人数；不含个人提醒）
 router.get('/admin', auth, requireAdmin, requireSchool, async (req, res) => {
   try {
     const [items, totalUsers] = await Promise.all([
-      Notification.find({ schoolId: req.schoolId }).sort({ createdAt: -1 }).limit(100).lean(),
+      Notification.find({ schoolId: req.schoolId, toId: null })
+        .sort({ createdAt: -1 })
+        .limit(100)
+        .lean(),
       User.countDocuments({ schoolId: req.schoolId })
     ]);
     res.json({
@@ -120,7 +129,8 @@ router.delete('/:id', auth, requireAdmin, requireSchool, async (req, res) => {
   try {
     const item = await Notification.findOneAndDelete({
       _id: req.params.id,
-      schoolId: req.schoolId
+      schoolId: req.schoolId,
+      toId: null
     });
     if (!item) return res.status(404).json({ error: '通知不存在', code: 'NOT_FOUND' });
     res.json({ message: '删除成功' });

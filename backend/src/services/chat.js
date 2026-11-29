@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const Conversation = require('../models/Conversation');
 const Message = require('../models/Message');
 const User = require('../models/User');
+const { areFriends } = require('./friends');
 const { schoolRoom, userRoom } = require('../utils/realtime');
 
 const GROUP_KEY = 'group:main';
@@ -55,7 +56,11 @@ async function getOrCreateDirect(schoolId, meId, otherId) {
 function canAccess(conversation, userId, schoolId) {
   if (!conversation || !schoolId) return false;
   if (String(conversation.schoolId) !== String(schoolId)) return false;
-  if (conversation.type === 'group') return true;
+  // 校区广场对所有同校用户开放；自建群仅成员可见
+  if (conversation.type === 'group') {
+    if (conversation.key === GROUP_KEY) return true;
+    return (conversation.participants || []).some((id) => String(id) === String(userId));
+  }
   return (conversation.participants || []).some((id) => String(id) === String(userId));
 }
 
@@ -74,6 +79,7 @@ function serializeMessage(message, userId) {
 function serializeConversation(conversation, userId, userMap, unread) {
   let title = conversation.name || GROUP_NAME;
   let avatarText = title.slice(0, 1);
+  let memberCount = 0;
   if (conversation.type === 'direct') {
     const otherId = (conversation.participants || []).find(
       (id) => String(id) !== String(userId)
@@ -81,6 +87,9 @@ function serializeConversation(conversation, userId, userMap, unread) {
     const other = otherId ? userMap.get(String(otherId)) : null;
     title = other ? other.nickname : '私聊';
     avatarText = title.slice(0, 1);
+  } else if (conversation.key !== GROUP_KEY) {
+    // 自建群返回成员数，用于聊天页展示
+    memberCount = (conversation.participants || []).length;
   }
   return {
     _id: conversation._id,
@@ -88,6 +97,7 @@ function serializeConversation(conversation, userId, userMap, unread) {
     isGroup: conversation.type === 'group',
     title,
     avatarText,
+    memberCount,
     lastMessage: conversation.lastMessage || '',
     lastMessageAt: conversation.lastMessageAt || conversation.createdAt,
     unread: unread || 0
@@ -114,7 +124,8 @@ async function listConversations(schoolId, user) {
 
   const rows = await Conversation.find({
     schoolId,
-    $or: [{ type: 'group' }, { participants: user._id }]
+    // 校区广场对所有同校用户可见；自建群只展示自己参与的
+    $or: [{ key: GROUP_KEY }, { participants: user._id }]
   })
     .sort({ lastMessageAt: -1 })
     .limit(50)
@@ -152,6 +163,22 @@ async function listConversations(schoolId, user) {
     });
 }
 
+async function createGroup(schoolId, creatorId, name, memberIds) {
+  const participants = Array.from(
+    new Set([String(creatorId), ...(memberIds || []).map(String)])
+  );
+  return Conversation.create({
+    schoolId,
+    key: `group:${new mongoose.Types.ObjectId().toString()}`,
+    type: 'group',
+    name: String(name || '').slice(0, 40),
+    participants,
+    createdBy: creatorId,
+    lastMessage: '',
+    lastMessageAt: new Date()
+  });
+}
+
 async function getAccessibleConversation(conversationId, userId, schoolId) {
   if (!mongoose.isValidObjectId(conversationId)) return null;
   const conversation = await Conversation.findById(conversationId).lean();
@@ -184,6 +211,18 @@ async function sendMessage({ conversation, user, content, io }) {
     throw error;
   }
 
+  // 私聊必须是好友关系，解除好友后立即无法继续发送
+  if (conversation.type === 'direct') {
+    const otherId = (conversation.participants || []).find(
+      (id) => String(id) !== String(user._id)
+    );
+    if (!otherId || !(await areFriends(user._id, otherId))) {
+      const error = new Error('仅好友之间可以发送私聊');
+      error.code = 'NOT_FRIENDS';
+      throw error;
+    }
+  }
+
   const now = new Date();
   const message = await Message.create({
     conversationId: conversation._id,
@@ -209,8 +248,13 @@ async function sendMessage({ conversation, user, content, io }) {
       (conversation.participants || []).forEach((id) => {
         io.to(userRoom(id)).emit('chat:message', payload);
       });
-    } else {
+    } else if (conversation.key === GROUP_KEY) {
       io.to(schoolRoom(conversation.schoolId)).emit('chat:message', payload);
+    } else {
+      // 自建群只推送给群成员
+      (conversation.participants || []).forEach((id) => {
+        io.to(userRoom(id)).emit('chat:message', payload);
+      });
     }
   }
 
@@ -221,6 +265,7 @@ module.exports = {
   GROUP_NAME,
   ensureGroup,
   getOrCreateDirect,
+  createGroup,
   canAccess,
   decorate,
   listConversations,

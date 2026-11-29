@@ -8,6 +8,7 @@ const userSchema = new mongoose.Schema({
   passwordHash: { type: String, required: true },
   nickname: { type: String, required: true },
   studentId: { type: String },
+  avatar: { type: String, default: '' },
   points: { type: Number, default: 0 },
   achievements: [{
     id: String,

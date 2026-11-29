@@ -6,8 +6,10 @@ const Chapter = require('../models/Chapter');
 const EventLog = require('../models/EventLog');
 const Redemption = require('../models/Redemption');
 const User = require('../models/User');
-const { describeAchievements, evaluateAchievements } = require('../utils/achievements');
+const { describeAchievements } = require('../utils/achievements');
 const { countCompleted } = require('../services/chapter');
+const { sendRequest } = require('../services/friends');
+const { saveDataUrl } = require('../services/assetStore');
 const { auth, isAdminUser, isSuperAdmin } = require('../middleware/auth');
 const { schoolScope } = require('../middleware/school');
 const router = express.Router();
@@ -67,8 +69,26 @@ router.put('/me/school', auth, async (req, res) => {
 
 router.put('/profile', auth, async (req, res) => {
   try {
-    const { nickname, studentId } = req.body;
-    Object.assign(req.user, { nickname, studentId });
+    const { nickname, studentId, avatar } = req.body;
+    const update = { nickname, studentId };
+    if (avatar !== undefined) {
+      const value = String(avatar || '');
+      if (!value) {
+        update.avatar = '';
+      } else if (value.startsWith('data:image/')) {
+        if (value.length > 4 * 1024 * 1024) {
+          return res.status(400).json({ error: '头像图片过大，请换一张', code: 'IMAGE_TOO_LARGE' });
+        }
+        const url = await saveDataUrl(value, { dir: 'avatars', prefix: '/uploads/avatars' });
+        if (!url) {
+          return res.status(400).json({ error: '头像格式不支持', code: 'INVALID_IMAGE' });
+        }
+        update.avatar = url;
+      } else {
+        update.avatar = value.slice(0, 500);
+      }
+    }
+    Object.assign(req.user, update);
     await req.user.save();
     res.json(req.user);
   } catch (error) {
@@ -91,19 +111,28 @@ router.post('/friends/:friendId', auth, async (req, res) => {
     if (!mongoose.isValidObjectId(friendId)) {
       return res.status(400).json({ error: '好友参数不合法', code: 'INVALID_FRIEND' });
     }
-    if (String(friendId) === String(req.user._id)) {
+    // 统一走好友申请流程，通过后双方互为好友
+    const result = await sendRequest({
+      schoolId: req.schoolId || req.user.schoolId,
+      fromUser: req.user,
+      toId: friendId
+    });
+    if (result.status === 'self') {
       return res.status(400).json({ error: '不能添加自己为好友', code: 'INVALID_FRIEND' });
     }
-    const friend = await User.findById(friendId).select('_id');
-    if (!friend) return res.status(404).json({ error: '用户不存在', code: 'NOT_FOUND' });
-
-    const newAchievements = [];
-    if (!req.user.friends.some((id) => String(id) === String(friendId))) {
-      req.user.friends.push(friendId);
-      newAchievements.push(...evaluateAchievements(req.user, {}));
-      await req.user.save();
+    if (result.status === 'notfound') {
+      return res.status(404).json({ error: '用户不存在', code: 'NOT_FOUND' });
     }
-    res.json({ message: '添加成功', newAchievements });
+    if (result.status === 'friends') {
+      return res.status(409).json({ error: '你们已经是好友了', code: 'ALREADY_FRIENDS' });
+    }
+    if (result.status === 'pending') {
+      return res.status(409).json({ error: '申请已发送，等待对方处理', code: 'ALREADY_PENDING' });
+    }
+    res.json({
+      message: result.status === 'accepted' ? '已互相添加为好友' : '好友申请已发送',
+      status: result.status
+    });
   } catch (error) {
     res.status(500).json({ error: '添加好友失败' });
   }

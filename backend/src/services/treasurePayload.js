@@ -1,5 +1,7 @@
 // 宝藏写入参数清洗：参考图数量/体积、识别围栏半径。
 // 抽成独立服务便于单元测试，路由仅负责持久化。
+const mongoose = require('mongoose');
+
 const MAX_REFERENCE_IMAGES = 3;
 // base64 字符串约 300KB 图片
 const MAX_IMAGE_LENGTH = 400000;
@@ -26,6 +28,13 @@ function normalizeTreasurePayload(body) {
     payload.recognitionRadius = Number.isFinite(radius)
       ? Math.min(1000, Math.max(20, radius))
       : 150;
+  }
+
+  // 赞助商户：只接受合法 ObjectId，其余置空
+  if (payload.sponsorMerchantId !== undefined) {
+    payload.sponsorMerchantId = mongoose.isValidObjectId(payload.sponsorMerchantId)
+      ? payload.sponsorMerchantId
+      : null;
   }
 
   return payload;

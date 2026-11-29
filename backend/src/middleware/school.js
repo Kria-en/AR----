@@ -41,6 +41,7 @@ async function resolveSchool(req, res, next) {
       req.schoolId = own._id;
       req.school = own;
       req.isSuperAdmin = false;
+      req.isVisitor = false;
       return next();
     }
 
@@ -55,6 +56,13 @@ async function resolveSchool(req, res, next) {
     req.schoolId = school ? school._id : null;
     req.school = school || null;
     req.isSuperAdmin = superAdmin;
+    // 访客模式：浏览其他校区时只发徽章，不发积分
+    req.isVisitor = Boolean(
+      req.user &&
+        req.user.schoolId &&
+        school &&
+        String(school._id) !== String(req.user.schoolId)
+    );
     next();
   } catch (err) {
     next(err);

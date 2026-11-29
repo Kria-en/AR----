@@ -16,7 +16,11 @@ function makeUser(overrides = {}) {
 
 test('解锁第一个宝藏会获得成就和奖励积分', () => {
   const user = makeUser({ unlockedTreasures: ['t1'] });
-  const unlocked = evaluateAchievements(user, { totalTreasures: 5 });
+  // 固定为白天：夜间运行会额外触发“夜行者”隐藏成就，导致积分断言不稳定
+  const unlocked = evaluateAchievements(user, {
+    totalTreasures: 5,
+    now: new Date('2026-01-01T12:00:00')
+  });
 
   const first = unlocked.find((item) => item.id === 'first_treasure');
   assert.ok(first);

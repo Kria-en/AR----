@@ -156,6 +156,24 @@ router.get('/:id/result', auth, requireSchool, async (req, res) => {
   }
 });
 
+// 竞赛专属打卡点：只返回该活动配置的宝藏，供独立赛场和竞赛 AR 使用
+router.get('/:id/treasures', auth, requireSchool, async (req, res) => {
+  try {
+    const activity = await Activity.findOne({
+      _id: req.params.id,
+      ...schoolScope(req)
+    }).lean();
+    if (!activity) return res.status(404).json({ error: '活动不存在', code: 'NOT_FOUND' });
+    const treasures = await Treasure.find({
+      _id: { $in: activity.treasureIds || [] },
+      isActive: true
+    });
+    res.json(treasures);
+  } catch (error) {
+    res.status(500).json({ error: '获取竞赛打卡点失败' });
+  }
+});
+
 router.post('/', auth, requireAdmin, requireSchool, async (req, res) => {
   try {
     const result = parseBody(req.body);

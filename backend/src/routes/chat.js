@@ -5,6 +5,8 @@ const User = require('../models/User');
 const { auth } = require('../middleware/auth');
 const { requireSchool } = require('../middleware/school');
 const chat = require('../services/chat');
+const { areFriends } = require('../services/friends');
+const { userRoom } = require('../utils/realtime');
 const router = express.Router();
 
 router.use(auth, requireSchool);
@@ -40,6 +42,9 @@ router.post('/direct', async (req, res) => {
       'nickname'
     );
     if (!other) return res.status(404).json({ error: '用户不存在', code: 'NOT_FOUND' });
+    if (!(await areFriends(req.user._id, other._id))) {
+      return res.status(403).json({ error: '仅好友之间可以发起私聊', code: 'NOT_FRIENDS' });
+    }
 
     const conversation = await chat.getOrCreateDirect(req.schoolId, req.user._id, other._id);
     res.json(await chat.decorate(conversation.toObject(), req.user._id));
@@ -48,18 +53,61 @@ router.post('/direct', async (req, res) => {
   }
 });
 
-// 可发起私聊的校内用户
+// 建群：拉好友创建多人群聊，只有群成员可见
+router.post('/groups', async (req, res) => {
+  try {
+    const name = String((req.body && req.body.name) || '').trim().slice(0, 20);
+    if (!name) {
+      return res.status(400).json({ error: '请填写群名称', code: 'INVALID_NAME' });
+    }
+    const rawIds = Array.isArray(req.body && req.body.memberIds) ? req.body.memberIds : [];
+    const candidateIds = [
+      ...new Set(
+        rawIds
+          .filter((id) => mongoose.isValidObjectId(id))
+          .map(String)
+          .filter((id) => id !== String(req.user._id))
+      )
+    ];
+    if (candidateIds.length === 0) {
+      return res.status(400).json({ error: '请至少选择一位好友', code: 'NO_MEMBERS' });
+    }
+
+    const me = await User.findById(req.user._id).select('friends');
+    const friendSet = new Set(((me && me.friends) || []).map(String));
+    const memberIds = candidateIds.filter((id) => friendSet.has(id));
+    if (memberIds.length === 0) {
+      return res.status(403).json({ error: '只能邀请好友加入群聊', code: 'NOT_FRIENDS' });
+    }
+
+    const conversation = await chat.createGroup(req.schoolId, req.user._id, name, memberIds);
+    // 通知被邀请成员刷新会话列表
+    const io = req.app.get('io');
+    if (io) {
+      [req.user._id, ...memberIds].forEach((id) => {
+        io.to(userRoom(id)).emit('chat:conversation', {
+          conversationId: String(conversation._id)
+        });
+      });
+    }
+    res.json(await chat.decorate(conversation.toObject(), req.user._id));
+  } catch (error) {
+    res.status(500).json({ error: '创建群聊失败' });
+  }
+});
+
+// 可发起私聊的校内好友
 router.get('/contacts', async (req, res) => {
   try {
-    const users = await User.find({
-      schoolId: req.schoolId,
-      _id: { $ne: req.user._id }
-    })
-      .select('nickname points role')
-      .sort({ points: -1 })
-      .limit(100)
-      .lean();
-    res.json(users);
+    const user = await req.user.populate('friends', 'nickname points');
+    const friends = (user.friends || [])
+      .map((friend) => ({
+        _id: friend._id,
+        nickname: friend.nickname,
+        points: friend.points || 0
+      }))
+      .sort((a, b) => b.points - a.points);
+    res.json(friends);
   } catch (error) {
     res.status(500).json({ error: '获取联系人失败' });
   }
@@ -125,6 +173,9 @@ router.post('/conversations/:id/messages', async (req, res) => {
   } catch (error) {
     if (error.code === 'EMPTY_MESSAGE') {
       return res.status(400).json({ error: '消息不能为空', code: error.code });
+    }
+    if (error.code === 'NOT_FRIENDS') {
+      return res.status(403).json({ error: '仅好友之间可以发送私聊', code: error.code });
     }
     res.status(500).json({ error: '发送失败' });
   }

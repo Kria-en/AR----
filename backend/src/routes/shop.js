@@ -2,13 +2,60 @@ const express = require('express');
 const mongoose = require('mongoose');
 const ShopItem = require('../models/ShopItem');
 const Redemption = require('../models/Redemption');
+const Merchant = require('../models/Merchant');
 const EventLog = require('../models/EventLog');
 const User = require('../models/User');
 const { auth, requireAdmin } = require('../middleware/auth');
 const { requireSchool, schoolScope } = require('../middleware/school');
-const { normalizeShopItem, checkRedeemEligibility } = require('../services/shop');
+const {
+  normalizeShopItem,
+  checkRedeemEligibility,
+  CATEGORIES,
+  generateRedemptionCode,
+  normalizeRedemptionCode,
+  isCodeExpired
+} = require('../services/shop');
 const { evaluateAchievements } = require('../utils/achievements');
 const router = express.Router();
+
+// 生成兑换码并写入记录；唯一索引冲突时自动重试
+async function createRedemptionWithCode(doc) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      return await Redemption.create({ ...doc, code: generateRedemptionCode() });
+    } catch (error) {
+      if (error && error.code === 11000) continue;
+      throw error;
+    }
+  }
+  const error = new Error('CODE_GENERATION_FAILED');
+  error.code = 'CODE_GENERATION_FAILED';
+  throw error;
+}
+
+// 校验商品绑定的商户属于本校，返回商户文档或 null（自营）
+async function resolveMerchant(schoolId, merchantId) {
+  if (!merchantId) return null;
+  if (!mongoose.isValidObjectId(merchantId)) return null;
+  return Merchant.findOne({ _id: merchantId, schoolId }).lean();
+}
+
+// 批量取商户摘要，附带在商品上展示
+async function loadMerchantMap(schoolId) {
+  const rows = await Merchant.find({ schoolId }).select('name logo').lean();
+  const map = new Map();
+  rows.forEach((row) => map.set(String(row._id), row));
+  return map;
+}
+
+function merchantBrief(merchant) {
+  if (!merchant) return null;
+  return {
+    _id: merchant._id,
+    name: merchant.name,
+    logo: merchant.logo || ''
+  };
+}
 
 // 本人对各商品的已兑换数量（被驳回的不计入）
 async function redeemedCounts(userId) {
@@ -24,9 +71,12 @@ async function redeemedCounts(userId) {
 // 玩家：本校上架商品 + 个人剩余可兑换次数
 router.get('/items', auth, requireSchool, async (req, res) => {
   try {
-    const [items, counts] = await Promise.all([
-      ShopItem.find({ schoolId: req.schoolId, isActive: true }).sort({ cost: 1 }).lean(),
-      redeemedCounts(req.user._id)
+    const filter = { schoolId: req.schoolId, isActive: true };
+    if (CATEGORIES.includes(req.query.category)) filter.category = req.query.category;
+    const [items, counts, merchantMap] = await Promise.all([
+      ShopItem.find(filter).sort({ featured: -1, sortOrder: 1, cost: 1 }).lean(),
+      redeemedCounts(req.user._id),
+      loadMerchantMap(req.schoolId)
     ]);
     res.json(
       items.map((item) => {
@@ -34,6 +84,9 @@ router.get('/items', auth, requireSchool, async (req, res) => {
         const limit = Number(item.limitPerUser) || 0;
         return {
           ...item,
+          merchant: item.merchantId
+            ? merchantBrief(merchantMap.get(String(item.merchantId)))
+            : null,
           redeemedCount: redeemed,
           remainingLimit: limit > 0 ? Math.max(0, limit - redeemed) : null
         };
@@ -65,6 +118,13 @@ router.get('/redemptions', auth, async (req, res) => {
 
 router.post('/redeem', auth, requireSchool, async (req, res) => {
   try {
+    // 访客模式不允许跨校消费积分，避免「A 校赚分、B 校花分」
+    if (req.isVisitor) {
+      return res.status(403).json({
+        error: '当前为访客模式，请回到本校后再兑换',
+        code: 'VISITOR_FORBIDDEN'
+      });
+    }
     const itemId = req.body && req.body.itemId;
     if (!mongoose.isValidObjectId(itemId)) {
       return res.status(400).json({ error: '商品参数不合法', code: 'INVALID_ITEM' });
@@ -108,13 +168,31 @@ router.post('/redeem', auth, requireSchool, async (req, res) => {
       return res.status(409).json({ error: '商品已售罄', code: 'OUT_OF_STOCK' });
     }
 
-    const redemption = await Redemption.create({
-      schoolId: req.schoolId,
-      userId: req.user._id,
-      itemId: item._id,
-      itemName: item.name,
-      cost: item.cost
-    });
+    const merchant = item.merchantId
+      ? await resolveMerchant(req.schoolId, item.merchantId)
+      : null;
+    const validDays = Number(item.validDays) || 0;
+    const expiresAt =
+      validDays > 0 ? new Date(Date.now() + validDays * 24 * 60 * 60 * 1000) : null;
+
+    let redemption;
+    try {
+      redemption = await createRedemptionWithCode({
+        schoolId: req.schoolId,
+        userId: req.user._id,
+        itemId: item._id,
+        itemName: item.name,
+        cost: item.cost,
+        merchantId: merchant ? merchant._id : null,
+        merchantName: merchant ? merchant.name : '',
+        expiresAt
+      });
+    } catch (error) {
+      // 凭证写入失败时回滚积分与库存
+      await User.updateOne({ _id: req.user._id }, { $inc: { points: item.cost } });
+      await ShopItem.updateOne({ _id: item._id }, { $inc: { stock: 1 } });
+      throw error;
+    }
 
     EventLog.create({
       type: 'redeem',
@@ -142,7 +220,9 @@ router.post('/redeem', auth, requireSchool, async (req, res) => {
 // 管理员：包含停用商品的完整列表
 router.get('/items/admin', auth, requireAdmin, requireSchool, async (req, res) => {
   try {
-    const items = await ShopItem.find({ schoolId: req.schoolId }).sort({ createdAt: -1 }).lean();
+    const items = await ShopItem.find({ schoolId: req.schoolId })
+      .sort({ featured: -1, sortOrder: 1, createdAt: -1 })
+      .lean();
     res.json(items);
   } catch (error) {
     res.status(500).json({ error: '获取商品失败' });
@@ -153,6 +233,17 @@ router.post('/items', auth, requireAdmin, requireSchool, async (req, res) => {
   try {
     const result = normalizeShopItem(req.body);
     if (!result.ok) return res.status(400).json({ error: result.message, code: result.code });
+    if (result.value.merchantId) {
+      const merchant = await Merchant.findOne({
+        _id: result.value.merchantId,
+        schoolId: req.schoolId
+      })
+        .select('_id')
+        .lean();
+      if (!merchant) {
+        return res.status(400).json({ error: '商户不存在', code: 'INVALID_MERCHANT' });
+      }
+    }
     const item = await ShopItem.create({ ...result.value, schoolId: req.schoolId });
     res.json(item);
   } catch (error) {
@@ -164,6 +255,17 @@ router.put('/items/:id', auth, requireAdmin, async (req, res) => {
   try {
     const result = normalizeShopItem(req.body);
     if (!result.ok) return res.status(400).json({ error: result.message, code: result.code });
+    if (result.value.merchantId) {
+      const merchant = await Merchant.findOne({
+        _id: result.value.merchantId,
+        schoolId: req.schoolId
+      })
+        .select('_id')
+        .lean();
+      if (!merchant) {
+        return res.status(400).json({ error: '商户不存在', code: 'INVALID_MERCHANT' });
+      }
+    }
     const item = await ShopItem.findOneAndUpdate(
       { _id: req.params.id, ...schoolScope(req) },
       result.value,
@@ -186,10 +288,25 @@ router.delete('/items/:id', auth, requireAdmin, async (req, res) => {
   }
 });
 
-// 管理员：本校兑换记录（待核销优先）
+// 管理员：本校兑换记录（待核销优先），支持按状态与关键词筛选
 router.get('/redemptions/admin', auth, requireAdmin, requireSchool, async (req, res) => {
   try {
-    const rows = await Redemption.find({ schoolId: req.schoolId })
+    const filter = { schoolId: req.schoolId };
+    if (['pending', 'fulfilled', 'rejected'].includes(req.query.status)) {
+      filter.status = req.query.status;
+    }
+    const keyword = String(req.query.keyword || '').trim();
+    if (keyword) {
+      const pattern = new RegExp(keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      const users = await User.find({ nickname: pattern }).select('_id').limit(50).lean();
+      filter.$or = [
+        { code: new RegExp(normalizeRedemptionCode(keyword) || '^$', 'i') },
+        { itemName: pattern },
+        { merchantName: pattern },
+        { userId: { $in: users.map((user) => user._id) } }
+      ];
+    }
+    const rows = await Redemption.find(filter)
       .sort({ status: 1, createdAt: -1 })
       .limit(200)
       .populate('userId', 'nickname username')
@@ -200,11 +317,192 @@ router.get('/redemptions/admin', auth, requireAdmin, requireSchool, async (req, 
   }
 });
 
+// 管理员：按兑换码核销（扫码或手输）
+router.post('/redemptions/verify', auth, requireAdmin, requireSchool, async (req, res) => {
+  try {
+    const code = normalizeRedemptionCode(req.body && req.body.code);
+    if (code.length !== 8) {
+      return res.status(400).json({ error: '请输入 8 位兑换码', code: 'INVALID_CODE' });
+    }
+    const redemption = await Redemption.findOne({ schoolId: req.schoolId, code })
+      .populate('userId', 'nickname username')
+      .lean();
+    if (!redemption) {
+      return res.status(404).json({ error: '兑换码不存在', code: 'CODE_NOT_FOUND' });
+    }
+    if (redemption.status !== 'pending') {
+      return res.status(409).json({
+        error: redemption.status === 'fulfilled' ? '该兑换码已核销' : '该兑换码已作废',
+        code: 'NOT_PENDING'
+      });
+    }
+    if (isCodeExpired(redemption)) {
+      return res.status(410).json({ error: '兑换码已过期', code: 'CODE_EXPIRED' });
+    }
+    const now = new Date();
+    const updated = await Redemption.findOneAndUpdate(
+      { _id: redemption._id, status: 'pending' },
+      {
+        $set: {
+          status: 'fulfilled',
+          usedAt: now,
+          verifiedBy: req.user._id,
+          reviewedBy: req.user._id,
+          reviewedAt: now
+        }
+      },
+      { new: true }
+    )
+      .populate('userId', 'nickname username')
+      .lean();
+    if (!updated) {
+      return res.status(409).json({ error: '该兑换码已核销', code: 'NOT_PENDING' });
+    }
+    res.json({ message: '核销成功', redemption: updated });
+  } catch (error) {
+    res.status(500).json({ error: '核销失败' });
+  }
+});
+
+// 管理员：商城运营数据（兑换/核销/积分消耗 + 商户曝光转化）
+router.get('/admin/stats', auth, requireAdmin, requireSchool, async (req, res) => {
+  try {
+    const days = Math.min(90, Math.max(1, Number(req.query.days) || 7));
+    const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    const schoolObjectId = new mongoose.Types.ObjectId(req.schoolId);
+    const [byStatus, byItem, byMerchant, merchants] = await Promise.all([
+      Redemption.aggregate([
+        { $match: { schoolId: schoolObjectId, createdAt: { $gte: since } } },
+        { $group: { _id: '$status', count: { $sum: 1 }, points: { $sum: '$cost' } } }
+      ]),
+      Redemption.aggregate([
+        { $match: { schoolId: schoolObjectId, createdAt: { $gte: since } } },
+        { $group: { _id: '$itemName', count: { $sum: 1 } } },
+        { $sort: { count: -1 } },
+        { $limit: 5 }
+      ]),
+      Redemption.aggregate([
+        {
+          $match: {
+            schoolId: schoolObjectId,
+            createdAt: { $gte: since },
+            merchantId: { $ne: null }
+          }
+        },
+        {
+          $group: {
+            _id: { merchantId: '$merchantId', status: '$status' },
+            count: { $sum: 1 },
+            points: { $sum: '$cost' }
+          }
+        }
+      ]),
+      Merchant.find({ schoolId: req.schoolId })
+        .select('name viewCount clickCount isActive')
+        .lean()
+    ]);
+
+    const totals = { redemptions: 0, pending: 0, fulfilled: 0, rejected: 0, pointsSpent: 0 };
+    byStatus.forEach((row) => {
+      totals.redemptions += row.count;
+      if (row._id === 'pending') totals.pending = row.count;
+      if (row._id === 'fulfilled') totals.fulfilled = row.count;
+      if (row._id === 'rejected') totals.rejected = row.count;
+      if (row._id !== 'rejected') totals.pointsSpent += row.points;
+    });
+
+    const merchantStats = new Map();
+    byMerchant.forEach((row) => {
+      const id = String(row._id.merchantId);
+      if (!merchantStats.has(id)) {
+        merchantStats.set(id, { redemptions: 0, fulfilled: 0, points: 0 });
+      }
+      const stat = merchantStats.get(id);
+      stat.redemptions += row.count;
+      stat.points += row.points;
+      if (row._id.status === 'fulfilled') stat.fulfilled += row.count;
+    });
+
+    res.json({
+      days,
+      totals,
+      topItems: byItem.map((row) => ({ name: row._id, count: row.count })),
+      merchants: merchants.map((merchant) => {
+        const stat = merchantStats.get(String(merchant._id)) || {
+          redemptions: 0,
+          fulfilled: 0,
+          points: 0
+        };
+        return {
+          _id: merchant._id,
+          name: merchant.name,
+          isActive: merchant.isActive,
+          views: merchant.viewCount || 0,
+          clicks: merchant.clickCount || 0,
+          redemptions: stat.redemptions,
+          fulfilled: stat.fulfilled,
+          pointsSpent: stat.points
+        };
+      })
+    });
+  } catch (error) {
+    res.status(500).json({ error: '获取统计数据失败' });
+  }
+});
+
+// 管理员：导出核销明细 CSV（用于和商户对账）
+router.get('/redemptions/admin/export', auth, requireAdmin, requireSchool, async (req, res) => {
+  try {
+    const days = Math.min(180, Math.max(1, Number(req.query.days) || 30));
+    const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    const rows = await Redemption.find({ schoolId: req.schoolId, createdAt: { $gte: since } })
+      .sort({ createdAt: -1 })
+      .limit(5000)
+      .populate('userId', 'nickname username')
+      .lean();
+
+    const statusText = { pending: '待核销', fulfilled: '已核销', rejected: '已驳回' };
+    const cell = (value) => `"${String(value === null || value === undefined ? '' : value).replace(/"/g, '""')}"`;
+    const fmt = (value) => (value ? new Date(value).toISOString().slice(0, 19).replace('T', ' ') : '');
+    const lines = [
+      ['兑换时间', '兑换码', '商品', '商户', '学生', '积分', '状态', '有效期至', '核销时间'],
+      ...rows.map((row) => [
+        fmt(row.createdAt),
+        row.code || '',
+        row.itemName || '',
+        row.merchantName || '学校自营',
+        row.userId ? row.userId.nickname || row.userId.username : '',
+        row.cost,
+        statusText[row.status] || row.status,
+        fmt(row.expiresAt),
+        fmt(row.usedAt)
+      ])
+    ];
+    const csv = '\uFEFF' + lines.map((cols) => cols.map(cell).join(',')).join('\r\n');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="redemptions-${days}d.csv"`
+    );
+    res.send(csv);
+  } catch (error) {
+    res.status(500).json({ error: '导出失败' });
+  }
+});
+
 router.post('/redemptions/:id/fulfill', auth, requireAdmin, async (req, res) => {
   try {
     const redemption = await Redemption.findOneAndUpdate(
       { _id: req.params.id, ...schoolScope(req), status: 'pending' },
-      { $set: { status: 'fulfilled', reviewedBy: req.user._id, reviewedAt: new Date() } },
+      {
+        $set: {
+          status: 'fulfilled',
+          usedAt: new Date(),
+          verifiedBy: req.user._id,
+          reviewedBy: req.user._id,
+          reviewedAt: new Date()
+        }
+      },
       { new: true }
     );
     if (!redemption) {

@@ -1,6 +1,7 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const Team = require('../models/Team');
+const TeamLocation = require('../models/TeamLocation');
 const Activity = require('../models/Activity');
 const { auth } = require('../middleware/auth');
 const { requireSchool } = require('../middleware/school');
@@ -175,6 +176,79 @@ router.post('/leave', auth, async (req, res) => {
     res.json({ left: true, dissolved: false, leaderId: team.leaderId });
   } catch (error) {
     res.status(500).json({ error: '退出队伍失败' });
+  }
+});
+
+// 上报队伍位置：HTTP 轮询兜底，避免多实例部署时 Socket 房间不互通
+router.post('/:id/location', auth, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(404).json({ error: '队伍不存在', code: 'NOT_FOUND' });
+    }
+    const team = await Team.findOne({
+      _id: req.params.id,
+      members: req.user._id
+    }).select('_id');
+    if (!team) return res.status(403).json({ error: '不在该队伍中', code: 'FORBIDDEN' });
+
+    const lat = Number(req.body && req.body.lat);
+    const lng = Number(req.body && req.body.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      return res.status(400).json({ error: '坐标不合法', code: 'INVALID_COORDS' });
+    }
+    const accuracy = Number(req.body && req.body.accuracy);
+
+    await TeamLocation.findOneAndUpdate(
+      { teamId: team._id, userId: req.user._id },
+      {
+        $set: {
+          nickname: req.user.nickname || '',
+          lat,
+          lng,
+          accuracy: Number.isFinite(accuracy) ? accuracy : null,
+          updatedAt: new Date()
+        }
+      },
+      { upsert: true, new: true }
+    );
+    res.json({ ok: true });
+  } catch (error) {
+    res.status(500).json({ error: '位置上报失败' });
+  }
+});
+
+// 获取队友位置：只返回近 3 分钟内的最新位置
+router.get('/:id/locations', auth, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(404).json({ error: '队伍不存在', code: 'NOT_FOUND' });
+    }
+    const team = await Team.findOne({
+      _id: req.params.id,
+      members: req.user._id
+    }).select('_id');
+    if (!team) return res.status(403).json({ error: '不在该队伍中', code: 'FORBIDDEN' });
+
+    const since = new Date(Date.now() - 3 * 60 * 1000);
+    const rows = await TeamLocation.find({
+      teamId: team._id,
+      updatedAt: { $gte: since }
+    })
+      .select('userId nickname lat lng accuracy updatedAt')
+      .lean();
+
+    res.json(
+      rows.map((row) => ({
+        userId: String(row.userId),
+        nickname: row.nickname || '队友',
+        lat: row.lat,
+        lng: row.lng,
+        accuracy: row.accuracy,
+        at: new Date(row.updatedAt).getTime()
+      }))
+    );
+  } catch (error) {
+    res.status(500).json({ error: '获取队友位置失败' });
   }
 });
 

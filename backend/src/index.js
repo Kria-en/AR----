@@ -1,3 +1,4 @@
+const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const mongoose = require('mongoose');
@@ -17,6 +18,7 @@ const { auditWrites } = require('./middleware/audit');
 const { leaderboardRoom, activityRoom, schoolRoom, userRoom } = require('./utils/realtime');
 const { buildRaceSnapshot } = require('./services/race');
 const chat = require('./services/chat');
+const { UPLOAD_BASE_DIR } = require('./services/assetStore');
 const {
   createRequestLogger,
   securityHeaders,
@@ -43,6 +45,10 @@ const notificationRoutes = require('./routes/notifications');
 const chapterRoutes = require('./routes/chapters');
 const shopRoutes = require('./routes/shop');
 const chatRoutes = require('./routes/chat');
+const friendRoutes = require('./routes/friends');
+const memoryRoutes = require('./routes/memories');
+const assetRoutes = require('./routes/assets');
+const merchantRoutes = require('./routes/merchants');
 
 const config = assertConfig();
 
@@ -66,7 +72,7 @@ app.use(express.json({ limit: config.jsonBodyLimit }));
 // 地标图片资产目录（Phase 2 起使用）
 app.use(
   '/uploads',
-  express.static(path.join(__dirname, '../uploads'), { maxAge: '7d', immutable: true })
+  express.static(UPLOAD_BASE_DIR, { maxAge: '7d', immutable: true })
 );
 
 // 健康检查：DB 未就绪时返回 503，便于部署平台探活
@@ -121,6 +127,25 @@ app.use('/api/notifications', notificationRoutes);
 app.use('/api/chapters', chapterRoutes);
 app.use('/api/shop', shopRoutes);
 app.use('/api/chat', chatRoutes);
+app.use('/api/friends', friendRoutes);
+app.use('/api/memories', memoryRoutes);
+app.use('/api/assets', assetRoutes);
+app.use('/api/merchants', merchantRoutes);
+
+// 生产环境托管前端构建产物：API 之外的路由回退到 index.html
+const frontendDist = path.resolve(
+  process.env.FRONTEND_DIST || path.join(__dirname, '../../frontend/dist')
+);
+if (fs.existsSync(path.join(frontendDist, 'index.html'))) {
+  app.use(express.static(frontendDist, { index: false, maxAge: '1h' }));
+  app.get('*', (req, res, next) => {
+    const blocked = ['/api', '/uploads', '/socket.io'];
+    if (blocked.some((prefix) => req.path.startsWith(prefix))) return next();
+    if (!req.accepts('html')) return next();
+    res.set('Cache-Control', 'no-store');
+    res.sendFile(path.join(frontendDist, 'index.html'));
+  });
+}
 
 app.use(notFoundHandler);
 app.use(errorHandler);
@@ -204,7 +229,12 @@ io.on('connection', (socket) => {
       socket.emit('chat:sent', result);
     } catch (error) {
       socket.emit('chat:error', {
-        message: error.code === 'EMPTY_MESSAGE' ? '消息不能为空' : '发送失败'
+        message:
+          error.code === 'EMPTY_MESSAGE'
+            ? '消息不能为空'
+            : error.code === 'NOT_FRIENDS'
+              ? '仅好友之间可以发送私聊'
+              : '发送失败'
       });
     }
   });
@@ -251,10 +281,15 @@ io.on('connection', (socket) => {
       socket.data.userId = String(user._id);
       socket.data.nickname = user.nickname;
 
+      // 只返回 5 分钟内的位置，避免展示早已离线的队友
       const positions = teamLocations.get(teamId);
-      socket.emit('team:members', {
-        members: positions ? Array.from(positions.values()) : []
-      });
+      const members = positions
+        ? Array.from(positions.values()).filter(
+            (item) => Date.now() - Number(item.at || 0) < 5 * 60 * 1000
+          )
+        : [];
+      // 显式回执：客户端收到后再上报自己的位置，避免 join 未完成时位置被丢弃
+      socket.emit('team:joined', { teamId, members });
     } catch (err) {
       // 无效 token 或队伍不存在时静默忽略
     }

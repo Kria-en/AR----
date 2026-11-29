@@ -99,7 +99,7 @@ router.post('/:id/answer', auth, async (req, res) => {
       });
     }
 
-    const awardedPoints = reward.points;
+    const awardedPoints = req.isVisitor ? 0 : reward.points;
 
     // 原子领取：避免重复提交/并发请求导致重复加分
     const updatedUser = await User.findOneAndUpdate(

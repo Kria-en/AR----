@@ -36,7 +36,8 @@ function validateConfig(env = {}) {
   const mongoUri = String(env.MONGODB_URI || '').trim();
   if (!mongoUri) errors.push('MONGODB_URI 未配置，无法连接数据库');
 
-  const jwtSecret = String(env.JWT_SECRET || '').trim();
+  // AUTH_SIGNING_KEY 为部署平台可用别名：部分平台会拒绝名为 JWT_SECRET 的环境变量
+  const jwtSecret = String(env.JWT_SECRET || env.AUTH_SIGNING_KEY || '').trim();
   if (!jwtSecret) {
     if (isProduction) errors.push('JWT_SECRET 未配置，生产环境禁止启动');
     else warnings.push('JWT_SECRET 未配置，登录相关接口将不可用');
@@ -78,6 +79,10 @@ function assertConfig(env = process.env) {
   if (!result.ok) {
     result.errors.forEach((message) => console.error(`[config] ${message}`));
     process.exit(1);
+  }
+  // 使用别名时回填到 JWT_SECRET，其余模块统一从 process.env.JWT_SECRET 读取
+  if (!env.JWT_SECRET && env.AUTH_SIGNING_KEY) {
+    env.JWT_SECRET = result.config.jwtSecret;
   }
   return result.config;
 }

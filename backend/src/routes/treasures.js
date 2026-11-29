@@ -2,11 +2,14 @@ const express = require('express');
 const mongoose = require('mongoose');
 const Treasure = require('../models/Treasure');
 const Chapter = require('../models/Chapter');
+const Activity = require('../models/Activity');
 const EventLog = require('../models/EventLog');
+const Merchant = require('../models/Merchant');
+const User = require('../models/User');
 const { distanceMeters } = require('../utils/geo');
 const { evaluateAchievements } = require('../utils/achievements');
 const { countCompleted } = require('../services/chapter');
-const { auth, requireAdmin } = require('../middleware/auth');
+const { auth, requireAdmin, isSuperAdmin } = require('../middleware/auth');
 const { requireSchool, schoolScope } = require('../middleware/school');
 const { normalizeTreasurePayload } = require('../services/treasurePayload');
 const { materializeImages } = require('../services/assetStore');
@@ -16,23 +19,26 @@ const { buildRaceSnapshot } = require('../services/race');
 const { emitLeaderboardUpdate, activityRoom, emitRaceProgress } = require('../utils/realtime');
 const router = express.Router();
 
-// 把参考图统一落盘为 URL（dataURL 才会被转换）
-function normalizeImages(payload) {
+// 把参考图统一保存为 URL（dataURL 才会被转换，云端优先）
+async function normalizeImages(payload) {
   if (Array.isArray(payload.landmarkImages)) {
-    payload.landmarkImages = materializeImages(payload.landmarkImages);
+    payload.landmarkImages = await materializeImages(payload.landmarkImages);
     payload.landmarkImage = payload.landmarkImages[0] || '';
   } else if (payload.landmarkImage) {
-    payload.landmarkImage = materializeImages([payload.landmarkImage])[0] || '';
+    const converted = await materializeImages([payload.landmarkImage]);
+    payload.landmarkImage = converted[0] || '';
   }
   return payload;
 }
 
-// 列表接口保持轻量，排除体积较大的地标参考图
+// 列表接口保持轻量，排除体积较大的地标参考图与竞赛专属打卡点
 router.get('/', async (req, res) => {
   try {
-    const treasures = await Treasure.find({ isActive: true, ...schoolScope(req) }).select(
-      '-landmarkImage -landmarkImages'
-    );
+    const treasures = await Treasure.find({
+      isActive: true,
+      isCompetition: { $ne: true },
+      ...schoolScope(req)
+    }).select('-landmarkImage -landmarkImages');
     res.json(treasures);
   } catch (error) {
     res.status(500).json({ error: '获取宝藏列表失败' });
@@ -43,7 +49,17 @@ router.get('/', async (req, res) => {
 // 注意：必须定义在 /:id 之前，避免被动态路由吞掉
 router.get('/landmarks', async (req, res) => {
   try {
-    const raw = await Treasure.find({ isActive: true, ...schoolScope(req) }).select(
+    const raceId = String(req.query.race || '');
+    const filter = { isActive: true, ...schoolScope(req) };
+    if (raceId && mongoose.isValidObjectId(raceId)) {
+      const activity = await Activity.findOne({ _id: raceId, ...schoolScope(req) }).lean();
+      if (!activity) return res.json([]);
+      filter._id = { $in: activity.treasureIds || [] };
+    } else {
+      // 常规 AR 不识别竞赛专属打卡点
+      filter.isCompetition = { $ne: true };
+    }
+    const raw = await Treasure.find(filter).select(
       'name markerId description image landmarkImage landmarkImages modelUrl rewardPoints difficulty recognitionThreshold recognitionRadius location radius requireLocation aiPersona'
     );
     const landmarks = raw.map((item) => {
@@ -78,7 +94,13 @@ router.get('/:id', async (req, res) => {
     }
 
     if (!treasure) return res.status(404).json({ error: '宝藏不存在' });
-    res.json(treasure);
+    let sponsor = null;
+    if (treasure.sponsorMerchantId) {
+      sponsor = await Merchant.findById(treasure.sponsorMerchantId)
+        .select('name logo address phone location')
+        .lean();
+    }
+    res.json({ ...treasure.toObject(), sponsor });
   } catch (error) {
     res.status(500).json({ error: '获取宝藏失败' });
   }
@@ -92,6 +114,13 @@ router.post('/:id/unlock', auth, async (req, res) => {
     const hasUnlocked = req.user.unlockedTreasures.some(
       (tid) => tid.toString() === treasure._id.toString()
     );
+    // 赞助商户：开箱奖励弹窗展示
+    let sponsor = null;
+    if (treasure.sponsorMerchantId) {
+      sponsor = await Merchant.findById(treasure.sponsorMerchantId)
+        .select('name logo address phone location')
+        .lean();
+    }
     // 重复领取按幂等处理，避免前端把已领取当成失败
     if (hasUnlocked) {
       return res.json({
@@ -101,6 +130,7 @@ router.post('/:id/unlock', auth, async (req, res) => {
         awardedPoints: 0,
         multiplier: 1,
         distance: null,
+        sponsor,
         newAchievements: []
       });
     }
@@ -140,29 +170,51 @@ router.post('/:id/unlock', auth, async (req, res) => {
       treasureId: treasure._id,
       basePoints: treasure.rewardPoints
     });
-    const awardedPoints = reward.points;
+    // 访客模式（跨校浏览）只解锁徽章，不发放积分
+    const awardedPoints = req.isVisitor ? 0 : reward.points;
 
-    req.user.unlockedTreasures.push(treasure._id);
-    req.user.points += awardedPoints;
+    // 原子占用解锁：只有尚未解锁时才写入，避免并发双击重复加分
+    const updatedUser = await User.findOneAndUpdate(
+      { _id: req.user._id, unlockedTreasures: { $ne: treasure._id } },
+      {
+        $addToSet: { unlockedTreasures: treasure._id },
+        $inc: { points: awardedPoints }
+      },
+      { new: true }
+    );
+    if (!updatedUser) {
+      // 并发请求下已被另一个请求领取，按幂等返回
+      return res.json({
+        message: '该宝藏已领取过',
+        alreadyUnlocked: true,
+        points: req.user.points,
+        awardedPoints: 0,
+        multiplier: 1,
+        distance: distance === null ? null : Math.round(distance),
+        sponsor,
+        newAchievements: []
+      });
+    }
 
     const schoolId = treasure.schoolId || req.schoolId;
     const [totalTreasures, chapters] = await Promise.all([
       Treasure.countDocuments({
         isActive: true,
+        isCompetition: { $ne: true },
         ...schoolScope(req)
       }),
       Chapter.find({ isActive: true, ...(schoolId ? { schoolId } : {}) })
         .select('treasureIds')
         .lean()
     ]);
-    const newAchievements = evaluateAchievements(req.user, {
+    const newAchievements = evaluateAchievements(updatedUser, {
       totalTreasures,
       treasure,
       activity: reward.activityId ? activity : null,
-      chaptersCompleted: countCompleted(chapters, req.user.unlockedTreasures),
+      chaptersCompleted: countCompleted(chapters, updatedUser.unlockedTreasures),
       totalChapters: chapters.length
     });
-    await req.user.save();
+    await updatedUser.save();
 
     // 埋点失败不影响主流程；竞赛快照依赖本次事件，需等待写入完成
     await EventLog.create({
@@ -190,11 +242,12 @@ router.post('/:id/unlock', auth, async (req, res) => {
     res.json({
       message: '解锁成功',
       alreadyUnlocked: false,
-      points: req.user.points,
+      points: updatedUser.points,
       awardedPoints,
       multiplier: reward.multiplier,
       bonus: reward.bonus,
       distance: distance === null ? null : Math.round(distance),
+      sponsor,
       newAchievements
     });
   } catch (error) {
@@ -204,8 +257,12 @@ router.post('/:id/unlock', auth, async (req, res) => {
 
 router.post('/', auth, requireAdmin, requireSchool, async (req, res) => {
   try {
-    const payload = normalizeImages(normalizeTreasurePayload(req.body));
+    const payload = await normalizeImages(normalizeTreasurePayload(req.body));
     delete payload._id;
+    // 未填写 MarkerID 时自动生成，避免保存失败
+    if (!String(payload.markerId || '').trim()) {
+      payload.markerId = `marker-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    }
     payload.schoolId = req.schoolId;
     const treasure = new Treasure(payload);
     await treasure.save();
@@ -223,7 +280,7 @@ router.post('/', auth, requireAdmin, requireSchool, async (req, res) => {
 
 router.put('/:id', auth, requireAdmin, async (req, res) => {
   try {
-    const payload = normalizeImages(normalizeTreasurePayload(req.body));
+    const payload = await normalizeImages(normalizeTreasurePayload(req.body));
     // 不允许通过请求体改变归属校区或主键
     delete payload.schoolId;
     delete payload._id;
@@ -248,10 +305,14 @@ router.put('/:id', auth, requireAdmin, async (req, res) => {
 
 router.delete('/:id', auth, requireAdmin, async (req, res) => {
   try {
-    const treasure = await Treasure.findOneAndDelete({
+    let treasure = await Treasure.findOneAndDelete({
       _id: req.params.id,
       ...schoolScope(req)
     });
+    // 超级管理员可跨校区删除：校区上下文不一致时兜底按 ID 删除
+    if (!treasure && isSuperAdmin(req.user)) {
+      treasure = await Treasure.findOneAndDelete({ _id: req.params.id });
+    }
     if (!treasure) return res.status(404).json({ error: '宝藏不存在', code: 'NOT_FOUND' });
     res.json({ message: '删除成功' });
   } catch (error) {

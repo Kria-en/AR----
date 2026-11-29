@@ -9,12 +9,13 @@ const { normalizeTreasurePayload } = require('../services/treasurePayload');
 const { materializeImages } = require('../services/assetStore');
 const router = express.Router();
 
-function sanitizeImages(payload) {
+async function sanitizeImages(payload) {
   if (Array.isArray(payload.landmarkImages)) {
-    payload.landmarkImages = materializeImages(payload.landmarkImages);
+    payload.landmarkImages = await materializeImages(payload.landmarkImages);
     payload.landmarkImage = payload.landmarkImages[0] || '';
   } else if (payload.landmarkImage) {
-    payload.landmarkImage = materializeImages([payload.landmarkImage])[0] || '';
+    const converted = await materializeImages([payload.landmarkImage]);
+    payload.landmarkImage = converted[0] || '';
   }
   return payload;
 }
@@ -118,7 +119,7 @@ router.post('/import', auth, requireAdmin, requireSchool, async (req, res) => {
         continue;
       }
       try {
-        const payload = sanitizeImages(normalizeTreasurePayload(raw));
+        const payload = await sanitizeImages(normalizeTreasurePayload(raw));
         delete payload._id;
         payload.schoolId = schoolId;
         const existing = await Treasure.findOne({

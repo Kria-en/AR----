@@ -8,6 +8,15 @@ const redemptionSchema = new mongoose.Schema({
   // 商品名称快照，商品删除后仍可查看兑换历史
   itemName: { type: String, default: '' },
   cost: { type: Number, required: true, min: 0 },
+  // 线下核销凭证：8 位兑换码，展示为 XXXX-XXXX；历史记录可缺失
+  code: { type: String },
+  // 下单时的商户快照，便于按商户统计与结算
+  merchantId: { type: mongoose.Schema.Types.ObjectId, ref: 'Merchant', default: null },
+  merchantName: { type: String, default: '' },
+  // 兑换后的有效期，为空表示长期有效
+  expiresAt: { type: Date, default: null },
+  usedAt: { type: Date, default: null },
+  verifiedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   status: {
     type: String,
     enum: ['pending', 'fulfilled', 'rejected'],
@@ -20,5 +29,7 @@ const redemptionSchema = new mongoose.Schema({
 });
 
 redemptionSchema.index({ schoolId: 1, status: 1, createdAt: -1 });
+redemptionSchema.index({ schoolId: 1, code: 1 }, { unique: true, sparse: true });
+redemptionSchema.index({ merchantId: 1, status: 1 });
 
 module.exports = mongoose.model('Redemption', redemptionSchema);

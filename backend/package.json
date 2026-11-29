@@ -8,6 +8,7 @@
     "dev": "nodemon src/index.js",
     "test": "node --test",
     "seed": "node scripts/seedDemo.js",
+    "seed:jxau": "node scripts/seedJxauEast.js",
     "migrate:schools": "node scripts/migrateSchools.js",
     "migrate:images": "node scripts/migrateImages.js"
   },

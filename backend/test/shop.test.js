@@ -1,7 +1,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { normalizeShopItem, checkRedeemEligibility } = require('../src/services/shop');
+const {
+  normalizeShopItem,
+  checkRedeemEligibility,
+  generateRedemptionCode,
+  formatRedemptionCode,
+  normalizeRedemptionCode,
+  isCodeExpired
+} = require('../src/services/shop');
 
 test('商品参数：合法数据清洗通过', () => {
   const result = normalizeShopItem({
@@ -51,3 +58,26 @@ test('兑换资格：库存、限兑与积分三条分支', () => {
     'NOT_FOUND'
   );
 });
+
+test('兑换码：8 位且不含易混淆字符', () => {
+  for (let i = 0; i < 50; i += 1) {
+    const code = generateRedemptionCode();
+    assert.equal(code.length, 8);
+    assert.match(code, /^[0-9A-HJKMNP-TV-Z]{8}$/);
+  }
+});
+
+test('兑换码：展示格式与输入清洗', () => {
+  assert.equal(formatRedemptionCode('ABCD1234'), 'ABCD-1234');
+  assert.equal(formatRedemptionCode('ABC'), 'ABC');
+  assert.equal(normalizeRedemptionCode(' abcd-1234 '), 'ABCD1234');
+  assert.equal(normalizeRedemptionCode('ab cd_12'), 'ABCD12');
+});
+
+test('兑换码：过期判断', () => {
+  const now = new Date('2026-01-10T00:00:00Z');
+  assert.equal(isCodeExpired({ expiresAt: null }, now), false);
+  assert.equal(isCodeExpired({ expiresAt: new Date('2026-01-11T00:00:00Z') }, now), false);
+  assert.equal(isCodeExpired({ expiresAt: new Date('2026-01-09T00:00:00Z') }, now), true);
+});
+

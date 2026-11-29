@@ -37,6 +37,10 @@ const treasureSchema = new mongoose.Schema({
     knowledge: [{ type: String }]
   },
   isActive: { type: Boolean, default: true },
+  // 竞赛专属宝藏点：不出现在常规地图与常规 AR 识别中
+  isCompetition: { type: Boolean, default: false },
+  // 赞助商户：开箱奖励弹窗展示「本点位由 XX 赞助」
+  sponsorMerchantId: { type: mongoose.Schema.Types.ObjectId, ref: 'Merchant', default: null },
   createdAt: { type: Date, default: Date.now }
 });
 
