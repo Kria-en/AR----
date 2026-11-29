@@ -10,6 +10,7 @@ function MemoryPanel({ open, treasure, onClose, onOpenGuide }) {
   const [photos, setPhotos] = useState([])
   const [loading, setLoading] = useState(false)
   const [preview, setPreview] = useState('')
+  const [viewing, setViewing] = useState(-1)
   const [caption, setCaption] = useState('')
   const [uploading, setUploading] = useState(false)
   const fileRef = useRef(null)
@@ -34,6 +35,22 @@ function MemoryPanel({ open, treasure, onClose, onOpenGuide }) {
     load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, treasure?._id])
+
+  // 大图预览：Esc 关闭，左右方向键切换
+  useEffect(() => {
+    if (viewing < 0) return undefined
+    const onKey = (event) => {
+      if (event.key === 'Escape') setViewing(-1)
+      if (event.key === 'ArrowLeft') {
+        setViewing((index) => (index <= 0 ? photos.length - 1 : index - 1))
+      }
+      if (event.key === 'ArrowRight') {
+        setViewing((index) => (index + 1) % Math.max(photos.length, 1))
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [viewing, photos.length])
 
   if (!open || !treasure) return null
 
@@ -73,6 +90,7 @@ function MemoryPanel({ open, treasure, onClose, onOpenGuide }) {
     try {
       await api.memories.remove(photo._id)
       setPhotos((prev) => prev.filter((row) => row._id !== photo._id))
+      setViewing(-1)
       show('已删除', 'success')
     } catch (err) {
       show(err.message || '删除失败', 'error')
@@ -156,9 +174,14 @@ function MemoryPanel({ open, treasure, onClose, onOpenGuide }) {
           </div>
         ) : (
           <div className="memory-grid">
-            {photos.map((photo) => (
+            {photos.map((photo, index) => (
               <div key={photo._id} className="memory-card">
-                <img src={photo.image} alt={photo.caption || treasure.name} loading="lazy" />
+                <img
+                  src={photo.image}
+                  alt={photo.caption || treasure.name}
+                  loading="lazy"
+                  onClick={() => setViewing(index)}
+                />
                 <div className="memory-card-foot">
                   <span className="memory-caption">{photo.caption || '校园回忆'}</span>
                   {photo.mine && (
@@ -174,6 +197,60 @@ function MemoryPanel({ open, treasure, onClose, onOpenGuide }) {
                 </div>
               </div>
             ))}
+          </div>
+        )}
+
+        {viewing >= 0 && photos[viewing] && (
+          <div className="memory-lightbox" onClick={() => setViewing(-1)}>
+            <button
+              type="button"
+              className="memory-lightbox-close"
+              onClick={(event) => {
+                event.stopPropagation()
+                setViewing(-1)
+              }}
+              aria-label="关闭大图"
+            >
+              <Icon name="close" size={20} />
+            </button>
+            {photos.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  className="memory-lightbox-nav prev"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    setViewing((index) => (index <= 0 ? photos.length - 1 : index - 1))
+                  }}
+                  aria-label="上一张"
+                >
+                  <Icon name="chevron" size={22} />
+                </button>
+                <button
+                  type="button"
+                  className="memory-lightbox-nav next"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    setViewing((index) => (index + 1) % photos.length)
+                  }}
+                  aria-label="下一张"
+                >
+                  <Icon name="chevron" size={22} />
+                </button>
+              </>
+            )}
+            <img
+              src={photos[viewing].image}
+              alt={photos[viewing].caption || treasure.name}
+              onClick={(event) => event.stopPropagation()}
+            />
+            <div className="memory-lightbox-bar">
+              <span>{photos[viewing].caption || '校园回忆'}</span>
+              <span>
+                {viewing + 1} / {photos.length} ·{' '}
+                {new Date(photos[viewing].createdAt).toLocaleDateString('zh-CN')}
+              </span>
+            </div>
           </div>
         )}
       </div>

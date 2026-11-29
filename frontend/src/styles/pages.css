@@ -2620,6 +2620,73 @@
   width: 100%;
   aspect-ratio: 1 / 1;
   object-fit: cover;
+  cursor: zoom-in;
+}
+
+/* 回忆大图预览：点击缩略图全屏查看，左右切换 */
+.memory-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.92);
+}
+.memory-lightbox img {
+  max-width: 100%;
+  max-height: calc(100% - 90px);
+  object-fit: contain;
+  border-radius: 10px;
+  cursor: default;
+}
+.memory-lightbox-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  cursor: pointer;
+}
+.memory-lightbox-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  cursor: pointer;
+}
+.memory-lightbox-nav.prev {
+  left: 12px;
+  transform: translateY(-50%) rotate(180deg);
+}
+.memory-lightbox-nav.next {
+  right: 12px;
+}
+.memory-lightbox-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 18px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 20px;
+  color: #fff;
+  font-size: 12.5px;
 }
 .memory-card-foot {
   display: flex;
