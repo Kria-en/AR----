@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import Icon from './Icon'
 import Confetti from './Confetti'
 import SharePoster from './SharePoster'
@@ -9,6 +10,7 @@ function RewardModal({
   treasureName,
   points = 0,
   achievements = [],
+  sponsor = null,
   shareData,
   onClose
 }) {
@@ -81,6 +83,19 @@ function RewardModal({
               </div>
             ))}
           </div>
+        )}
+
+        {sponsor && (
+          <Link to={`/merchants/${sponsor._id}`} className="reward-sponsor" onClick={onClose}>
+            <span className="reward-sponsor-logo">
+              {sponsor.logo ? <img src={sponsor.logo} alt="" /> : sponsor.name.slice(0, 1)}
+            </span>
+            <span className="grow" style={{ textAlign: 'left' }}>
+              <span className="reward-sponsor-label">本点位由</span>
+              <strong style={{ display: 'block', fontSize: '13.5px' }}>{sponsor.name}</strong>
+            </span>
+            <span className="reward-sponsor-cta">去看看 ›</span>
+          </Link>
         )}
 
         <button className="btn btn-primary" onClick={onClose}>

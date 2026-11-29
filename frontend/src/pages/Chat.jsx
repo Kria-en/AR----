@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { io } from 'socket.io-client'
 import { api } from '../services/api'
 import Icon from '../components/Icon'
@@ -27,14 +28,21 @@ function formatDate(value) {
 // 聊天：会话列表 + 校园广场/私聊，Socket 实时收发
 function Chat({ user }) {
   const { show } = useToast()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const handledRef = useRef('')
   const [conversations, setConversations] = useState([])
   const [active, setActive] = useState(null)
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(true)
   const [sending, setSending] = useState(false)
-  const [contactsOpen, setContactsOpen] = useState(false)
+  const [showGroupForm, setShowGroupForm] = useState(false)
+  const [groupName, setGroupName] = useState('')
   const [contacts, setContacts] = useState([])
+  const [selectedMembers, setSelectedMembers] = useState([])
+  const [loadingContacts, setLoadingContacts] = useState(false)
+  const [creating, setCreating] = useState(false)
   const endRef = useRef(null)
   const activeRef = useRef(null)
 
@@ -75,9 +83,11 @@ function Chat({ user }) {
     }
     const onError = (payload) => show(payload.message || '发送失败', 'error')
     socket.on('chat:message', onMessage)
+    socket.on('chat:conversation', loadConversations)
     socket.on('chat:error', onError)
     return () => {
       socket.off('chat:message', onMessage)
+      socket.off('chat:conversation', loadConversations)
       socket.off('chat:error', onError)
       socket.disconnect()
     }
@@ -122,37 +132,71 @@ function Chat({ user }) {
     }
   }
 
-  const openContacts = async () => {
-    setContactsOpen(true)
+  // 建群：打开面板时加载好友列表
+  const openGroupForm = async () => {
+    setShowGroupForm(true)
+    setGroupName('')
+    setSelectedMembers([])
+    setLoadingContacts(true)
     try {
       const list = await api.chat.contacts()
       setContacts(Array.isArray(list) ? list : [])
     } catch (err) {
-      setContacts([])
+      show(err.message || '加载好友失败', 'error')
+    } finally {
+      setLoadingContacts(false)
     }
   }
 
-  const startDirect = async (contact) => {
+  const toggleMember = (id) => {
+    setSelectedMembers((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    )
+  }
+
+  const handleCreateGroup = async () => {
+    const name = groupName.trim()
+    if (!name || selectedMembers.length === 0 || creating) return
+    setCreating(true)
     try {
-      const conversation = await api.chat.direct(contact._id)
-      setContactsOpen(false)
-      await openConversation(conversation)
+      const conversation = await api.chat.createGroup(name, selectedMembers)
+      setShowGroupForm(false)
+      await loadConversations()
+      openConversation({ ...conversation, unread: 0 })
+      show('群聊已创建', 'success')
     } catch (err) {
-      show(err.message || '创建会话失败', 'error')
+      show(err.message || '创建群聊失败', 'error')
+    } finally {
+      setCreating(false)
     }
   }
+
+  // 从好友页「发消息」跳转过来时，直接打开对应会话
+  useEffect(() => {
+    const id = location.state && location.state.conversationId
+    if (!id || handledRef.current === String(id)) return
+    handledRef.current = String(id)
+    openConversation({ _id: id, title: '私聊', avatarText: '聊', isGroup: false, unread: 0 })
+    navigate('/chat', { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.state])
 
   if (!active) {
     return (
       <div className="page chat-page">
         <div className="page-head">
           <h1 className="page-title">消息</h1>
-          <p className="page-sub">校园广场与同学私聊，支持实时收发</p>
+          <p className="page-sub">校园广场、群聊与私聊，支持实时收发</p>
         </div>
 
-        <button className="btn btn-secondary mb-16" onClick={openContacts}>
-          <Icon name="user" size={17} /> 发起私聊
-        </button>
+        <div className="row gap-8 mb-16">
+          <button className="btn btn-secondary grow" onClick={() => navigate('/friends')}>
+            <Icon name="plus" size={17} /> 添加好友
+          </button>
+          <button className="btn btn-primary grow" onClick={openGroupForm}>
+            <Icon name="chat" size={17} /> 发起群聊
+          </button>
+        </div>
 
         {loading ? (
           <div className="card muted">加载中…</div>
@@ -199,42 +243,95 @@ function Chat({ user }) {
           </div>
         )}
 
-        {contactsOpen && (
-          <div className="modal-backdrop" onClick={() => setContactsOpen(false)}>
-            <div className="modal" onClick={(event) => event.stopPropagation()}>
-              <h3 style={{ fontSize: '17px', marginBottom: '12px' }}>选择聊天对象</h3>
-              {contacts.length === 0 ? (
-                <p className="muted" style={{ fontSize: '13px' }}>
-                  暂无可聊天的同学。
-                </p>
-              ) : (
-                <div className="chat-contacts">
-                  {contacts.map((contact) => (
-                    <button
-                      key={contact._id}
-                      className="chat-contact"
-                      onClick={() => startDirect(contact)}
-                    >
-                      <span className="chat-avatar small">
-                        {contact.nickname ? contact.nickname.slice(0, 1) : '?'}
-                      </span>
-                      <span className="grow" style={{ textAlign: 'left' }}>
-                        <span className="chat-conv-title">{contact.nickname}</span>
-                        <span className="chat-conv-last">{contact.points || 0} 积分</span>
-                      </span>
-                      <Icon name="chevron" size={15} />
-                    </button>
-                  ))}
-                </div>
-              )}
-              <button
-                type="button"
-                className="btn btn-secondary"
-                style={{ marginTop: '12px' }}
-                onClick={() => setContactsOpen(false)}
-              >
-                取消
-              </button>
+        {showGroupForm && (
+          <div className="modal-backdrop" onClick={() => setShowGroupForm(false)}>
+            <div className="modal" onClick={(e) => e.stopPropagation()}>
+              <div className="modal-head">
+                <h3 style={{ fontSize: '17px' }}>发起群聊</h3>
+                <button
+                  className="modal-close"
+                  onClick={() => setShowGroupForm(false)}
+                  aria-label="关闭"
+                >
+                  <Icon name="close" size={18} />
+                </button>
+              </div>
+
+              <div className="input-group">
+                <label>群名称 *</label>
+                <input
+                  type="text"
+                  value={groupName}
+                  maxLength={20}
+                  placeholder="给群聊起个名字"
+                  onChange={(e) => setGroupName(e.target.value)}
+                />
+              </div>
+
+              <div className="input-group">
+                <label>选择好友（已选 {selectedMembers.length} 人）</label>
+                {loadingContacts ? (
+                  <p className="muted" style={{ fontSize: '12.5px' }}>
+                    加载好友中…
+                  </p>
+                ) : contacts.length === 0 ? (
+                  <p className="muted" style={{ fontSize: '12.5px' }}>
+                    还没有好友，先去「添加好友」认识同学吧。
+                  </p>
+                ) : (
+                  <div style={{ maxHeight: '240px', overflowY: 'auto' }}>
+                    {contacts.map((contact) => {
+                      const checked = selectedMembers.includes(String(contact._id))
+                      return (
+                        <button
+                          key={contact._id}
+                          type="button"
+                          onClick={() => toggleMember(String(contact._id))}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '10px',
+                            width: '100%',
+                            padding: '9px 10px',
+                            marginBottom: '8px',
+                            borderRadius: '10px',
+                            textAlign: 'left',
+                            cursor: 'pointer',
+                            background: checked ? 'rgba(201,168,106,.14)' : 'transparent',
+                            border: `1px solid ${
+                              checked ? 'rgba(201,168,106,.45)' : 'var(--border)'
+                            }`
+                          }}
+                        >
+                          <span className="chat-avatar small">{contact.nickname?.slice(0, 1) || '?'}</span>
+                          <span className="grow" style={{ fontSize: '13.5px' }}>
+                            {contact.nickname}
+                          </span>
+                          <span
+                            className="muted"
+                            style={{ fontSize: '12px', color: checked ? 'var(--primary)' : 'var(--muted)' }}
+                          >
+                            {checked ? '已选' : '选择'}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="grid-2">
+                <button className="btn btn-secondary" onClick={() => setShowGroupForm(false)}>
+                  取消
+                </button>
+                <button
+                  className="btn btn-primary"
+                  onClick={handleCreateGroup}
+                  disabled={creating || !groupName.trim() || selectedMembers.length === 0}
+                >
+                  {creating ? '创建中…' : '创建群聊'}
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -260,7 +357,13 @@ function Chat({ user }) {
         </span>
         <div className="grow">
           <div className="chat-head-title">{active.title}</div>
-          <div className="chat-head-sub">{active.isGroup ? '校区群聊' : '私聊'}</div>
+          <div className="chat-head-sub">
+            {active.isGroup
+              ? active.memberCount
+                ? `群聊 · ${active.memberCount}人`
+                : '校区群聊'
+              : '私聊'}
+          </div>
         </div>
       </div>
 
@@ -307,11 +410,13 @@ function Chat({ user }) {
             </button>
           ))}
         </div>
-        <div className="row gap-8">
+        <div className="chat-input-row">
           <input
+            className="chat-input"
             type="text"
             value={input}
             maxLength={1000}
+            autoComplete="off"
             placeholder="说点什么…"
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
@@ -323,7 +428,7 @@ function Chat({ user }) {
           />
           <button
             type="button"
-            className="btn btn-primary"
+            className="btn btn-primary chat-send"
             onClick={handleSend}
             disabled={sending || !input.trim()}
           >

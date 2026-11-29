@@ -51,8 +51,8 @@ function Leaderboard({ user }) {
 
   const addFriend = async (target) => {
     try {
-      await api.users.addFriend(target._id)
-      show(`已添加 ${target.nickname} 为好友`, 'success')
+      const result = await api.friends.request(target._id)
+      show(result.message || '好友申请已发送', 'success')
     } catch (err) {
       show(err.message || '添加好友失败', 'error')
     }
@@ -65,7 +65,15 @@ function Leaderboard({ user }) {
         <p className="page-sub">全校寻宝高手实时排名</p>
       </div>
 
-      {userRank && (
+      {userRank?.isAdmin && (
+        <div className="card">
+          <p className="muted" style={{ fontSize: '12.5px', margin: 0 }}>
+            管理员账号不参与排行榜排名
+          </p>
+        </div>
+      )}
+
+      {userRank?.rank != null && (
         <div
           className="card"
           style={{

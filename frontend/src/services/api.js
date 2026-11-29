@@ -47,6 +47,35 @@ async function request(endpoint, options = {}) {
   return data
 }
 
+// 下载需要鉴权的文件（如核销明细 CSV）
+async function downloadFile(endpoint, filename) {
+  const token = localStorage.getItem('token')
+  const schoolId = localStorage.getItem('schoolId')
+  const headers = {}
+  if (token) headers.Authorization = `Bearer ${token}`
+  if (schoolId) headers['X-School-Id'] = schoolId
+  const response = await fetch(`${API_BASE}${endpoint}`, { headers })
+  if (!response.ok) {
+    const text = await response.text()
+    let message = '下载失败'
+    try {
+      message = JSON.parse(text).error || message
+    } catch (err) {
+      // 保持默认提示
+    }
+    throw new Error(message)
+  }
+  const blob = await response.blob()
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+}
+
 // 登录/注册后同步用户归属校区，减少一次上下文切换
 function rememberSchool(data) {
   const id = data && data.user && data.user.schoolId
@@ -141,7 +170,8 @@ export const api = {
     update: (id, data) => request(`/activities/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
     delete: (id) => request(`/activities/${id}`, { method: 'DELETE' }),
     checkin: (id) => request(`/activities/${id}/checkin`, { method: 'POST' }),
-    result: (id) => request(`/activities/${id}/result`)
+    result: (id) => request(`/activities/${id}/result`),
+    treasures: (id) => request(`/activities/${id}/treasures`)
   },
   chapters: {
     list: () => request('/chapters'),
@@ -152,11 +182,26 @@ export const api = {
     remove: (id) => request(`/chapters/${id}`, { method: 'DELETE' })
   },
   shop: {
-    items: () => request('/shop/items'),
+    items: (category) =>
+      request(`/shop/items${category ? `?category=${encodeURIComponent(category)}` : ''}`),
     redeem: (itemId) =>
       request('/shop/redeem', { method: 'POST', body: JSON.stringify({ itemId }) }),
     myRedemptions: () => request('/shop/redemptions'),
-    adminRedemptions: () => request('/shop/redemptions/admin'),
+    adminRedemptions: (params = {}) => {
+      const query = new URLSearchParams()
+      if (params.status) query.set('status', params.status)
+      if (params.keyword) query.set('keyword', params.keyword)
+      const qs = query.toString()
+      return request(`/shop/redemptions/admin${qs ? `?${qs}` : ''}`)
+    },
+    verifyRedemption: (code) =>
+      request('/shop/redemptions/verify', {
+        method: 'POST',
+        body: JSON.stringify({ code })
+      }),
+    adminStats: (days = 7) => request(`/shop/admin/stats?days=${days}`),
+    exportRedemptions: (days = 30) =>
+      downloadFile(`/shop/redemptions/admin/export?days=${days}`, `redemptions-${days}d.csv`),
     adminItems: () => request('/shop/items/admin'),
     createItem: (data) => request('/shop/items', { method: 'POST', body: JSON.stringify(data) }),
     updateItem: (id, data) =>
@@ -165,11 +210,24 @@ export const api = {
     fulfill: (id) => request(`/shop/redemptions/${id}/fulfill`, { method: 'POST' }),
     reject: (id) => request(`/shop/redemptions/${id}/reject`, { method: 'POST' })
   },
+  merchants: {
+    list: () => request('/merchants'),
+    get: (id) => request(`/merchants/${id}`),
+    click: (id) => request(`/merchants/${id}/click`, { method: 'POST' }),
+    adminList: () => request('/merchants/admin'),
+    create: (data) => request('/merchants/admin', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id, data) =>
+      request(`/merchants/admin/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    remove: (id) => request(`/merchants/admin/${id}`, { method: 'DELETE' })
+  },
   teams: {
     current: (activityId) => request(`/teams/current?activityId=${activityId}`),
     create: (data) => request('/teams', { method: 'POST', body: JSON.stringify(data) }),
     join: (code) => request('/teams/join', { method: 'POST', body: JSON.stringify({ code }) }),
-    leave: (teamId) => request('/teams/leave', { method: 'POST', body: JSON.stringify({ teamId }) })
+    leave: (teamId) => request('/teams/leave', { method: 'POST', body: JSON.stringify({ teamId }) }),
+    reportLocation: (teamId, payload) =>
+      request(`/teams/${teamId}/location`, { method: 'POST', body: JSON.stringify(payload) }),
+    locations: (teamId) => request(`/teams/${teamId}/locations`)
   },
   admin: {
     stats: (days = 7, schoolId) =>
@@ -198,11 +256,32 @@ export const api = {
     create: (data) => request('/notifications', { method: 'POST', body: JSON.stringify(data) }),
     remove: (id) => request(`/notifications/${id}`, { method: 'DELETE' })
   },
+  friends: {
+    list: () => request('/friends'),
+    requests: () => request('/friends/requests'),
+    suggestions: () => request('/friends/suggestions'),
+    search: (q) => request(`/friends/search?q=${encodeURIComponent(q)}`),
+    request: (userId) =>
+      request('/friends/requests', { method: 'POST', body: JSON.stringify({ userId }) }),
+    accept: (id) => request(`/friends/requests/${id}/accept`, { method: 'POST' }),
+    reject: (id) => request(`/friends/requests/${id}/reject`, { method: 'POST' }),
+    remove: (friendId) => request(`/friends/${friendId}`, { method: 'DELETE' })
+  },
+  memories: {
+    list: (treasureId) => request(`/memories?treasureId=${encodeURIComponent(treasureId)}`),
+    create: (data) => request('/memories', { method: 'POST', body: JSON.stringify(data) }),
+    remove: (id) => request(`/memories/${id}`, { method: 'DELETE' })
+  },
   chat: {
     conversations: () => request('/chat/conversations'),
     group: () => request('/chat/group'),
     direct: (userId) =>
       request('/chat/direct', { method: 'POST', body: JSON.stringify({ userId }) }),
+    createGroup: (name, memberIds) =>
+      request('/chat/groups', {
+        method: 'POST',
+        body: JSON.stringify({ name, memberIds })
+      }),
     contacts: () => request('/chat/contacts'),
     messages: (id, before) =>
       request(`/chat/conversations/${id}/messages${before ? `?before=${encodeURIComponent(before)}` : ''}`),

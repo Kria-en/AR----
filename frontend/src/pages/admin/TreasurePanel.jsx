@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../../services/api'
 import { QRCodeCanvas } from 'qrcode.react'
 import Icon from '../../components/Icon'
@@ -24,7 +24,13 @@ const emptyTreasure = {
   requireLocation: false,
   rewardPoints: 10,
   difficulty: 1,
+  sponsorMerchantId: '',
   storyFragment: ''
+}
+
+// 自动生成唯一 MarkerID，省去手动输入
+function createMarkerId() {
+  return `marker-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 }
 
 // 宝藏管理：列表、新增/编辑、参考图上传与二维码
@@ -32,9 +38,18 @@ function TreasurePanel({ treasures = [], loading = false, currentSchool, onChang
   const { show } = useToast()
   const [showForm, setShowForm] = useState(false)
   const [editingTreasure, setEditingTreasure] = useState(null)
+  const [merchants, setMerchants] = useState([])
+
+  useEffect(() => {
+    api.merchants
+      .adminList()
+      .then((list) => setMerchants(Array.isArray(list) ? list : []))
+      .catch(() => {})
+  }, [])
   const [uploading, setUploading] = useState(false)
   const [formData, setFormData] = useState(emptyTreasure)
   const [selectedTreasure, setSelectedTreasure] = useState(null)
+  const [pendingDelete, setPendingDelete] = useState(null)
   const qrRef = useRef(null)
 
   const cancelEdit = () => {
@@ -62,6 +77,7 @@ function TreasurePanel({ treasures = [], loading = false, currentSchool, onChang
         requireLocation: !!formData.requireLocation,
         rewardPoints: Number(formData.rewardPoints),
         difficulty: Number(formData.difficulty),
+        sponsorMerchantId: formData.sponsorMerchantId || null,
         storyFragment: formData.storyFragment
       }
       if (lat !== null && lng !== null && !Number.isNaN(lat) && !Number.isNaN(lng)) {
@@ -109,6 +125,7 @@ function TreasurePanel({ treasures = [], loading = false, currentSchool, onChang
         requireLocation: !!full.requireLocation,
         rewardPoints: full.rewardPoints || 10,
         difficulty: full.difficulty || 1,
+        sponsorMerchantId: full.sponsorMerchantId ? String(full.sponsorMerchantId) : '',
         storyFragment: full.storyFragment || ''
       })
       setShowForm(true)
@@ -117,14 +134,15 @@ function TreasurePanel({ treasures = [], loading = false, currentSchool, onChang
     }
   }
 
-  const handleDelete = async (treasureId) => {
-    if (!confirm('确定要删除这个宝藏吗？')) return
+  // 使用应用内确认弹窗，避免移动端浏览器屏蔽 window.confirm 导致无法删除
+  const handleDelete = async (treasure) => {
     try {
-      await api.treasures.delete(treasureId)
+      await api.treasures.delete(treasure._id)
       show('已删除', 'success')
+      setPendingDelete(null)
       onChanged?.()
     } catch (err) {
-      show(err.message, 'error')
+      show(err.message || '删除失败，请稍后重试', 'error')
     }
   }
 
@@ -185,7 +203,7 @@ function TreasurePanel({ treasures = [], loading = false, currentSchool, onChang
         <button
           className="btn btn-primary btn-sm"
           onClick={() => {
-            setFormData(emptyTreasure)
+            setFormData({ ...emptyTreasure, markerId: createMarkerId() })
             setEditingTreasure(null)
             setShowForm(true)
           }}
@@ -217,13 +235,42 @@ function TreasurePanel({ treasures = [], loading = false, currentSchool, onChang
             </div>
             <div className="input-group">
               <label>MarkerID *</label>
-              <input
-                type="text"
-                value={formData.markerId}
-                onChange={(e) => setFormData({ ...formData, markerId: e.target.value })}
-                required
-                placeholder="如 marker-library-001"
-              />
+              <div className="row gap-8">
+                <input
+                  type="text"
+                  className="grow"
+                  value={formData.markerId}
+                  onChange={(e) => setFormData({ ...formData, markerId: e.target.value })}
+                  required
+                  placeholder="如 marker-library-001"
+                />
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() =>
+                    setFormData({ ...formData, markerId: createMarkerId() })
+                  }
+                >
+                  自动生成
+                </button>
+              </div>
+            </div>
+
+            <div className="input-group">
+              <label>赞助商户（开箱奖励页展示）</label>
+              <select
+                value={formData.sponsorMerchantId || ''}
+                onChange={(e) =>
+                  setFormData({ ...formData, sponsorMerchantId: e.target.value })
+                }
+              >
+                <option value="">不设置</option>
+                {merchants.map((merchant) => (
+                  <option key={merchant._id} value={merchant._id}>
+                    {merchant.name}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="input-group">
@@ -468,7 +515,7 @@ function TreasurePanel({ treasures = [], loading = false, currentSchool, onChang
                 <button className="btn btn-secondary btn-sm" onClick={() => handleEdit(treasure)}>
                   编辑
                 </button>
-                <button className="btn btn-danger btn-sm" onClick={() => handleDelete(treasure._id)}>
+                <button className="btn btn-danger btn-sm" onClick={() => setPendingDelete(treasure)}>
                   删除
                 </button>
               </div>
@@ -512,6 +559,33 @@ function TreasurePanel({ treasures = [], loading = false, currentSchool, onChang
               </button>
               <button className="btn btn-primary" onClick={() => downloadQRCode(selectedTreasure.markerId)}>
                 下载二维码
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {pendingDelete && (
+        <div className="modal-backdrop" onClick={() => setPendingDelete(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3 style={{ fontSize: '17px' }}>删除宝藏</h3>
+              <button
+                className="modal-close"
+                onClick={() => setPendingDelete(null)}
+                aria-label="关闭"
+              >
+                <Icon name="close" size={18} />
+              </button>
+            </div>
+            <p className="muted" style={{ fontSize: '13.5px', lineHeight: 1.6, marginBottom: '16px' }}>
+              确定要删除「{pendingDelete.name}」吗？删除后该宝藏点及相关解锁记录将无法恢复。
+            </p>
+            <div className="grid-2">
+              <button className="btn btn-secondary" onClick={() => setPendingDelete(null)}>
+                取消
+              </button>
+              <button className="btn btn-danger" onClick={() => handleDelete(pendingDelete)}>
+                确认删除
               </button>
             </div>
           </div>

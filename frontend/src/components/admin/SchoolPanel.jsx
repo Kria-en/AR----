@@ -6,6 +6,7 @@ import AMapPicker from '../AMapPicker'
 import SchoolImportPanel from './SchoolImportPanel'
 import Icon from '../Icon'
 import { useToast } from '../Toast'
+import { wgs84ToGcj02 } from '../../services/coord'
 
 const emptyForm = {
   id: '',
@@ -39,6 +40,7 @@ function SchoolPanel({ isSuperAdmin = false }) {
   const [mapKeySaving, setMapKeySaving] = useState(false)
   const [showImport, setShowImport] = useState(false)
   const [geocoding, setGeocoding] = useState(false)
+  const [locating, setLocating] = useState(false)
   const [superAdmins, setSuperAdmins] = useState([])
   const [superForm, setSuperForm] = useState(null)
   const [superSaving, setSuperSaving] = useState(false)
@@ -335,10 +337,43 @@ function SchoolPanel({ isSuperAdmin = false }) {
       }))
       show('已根据地址定位，可在地图上微调', 'success')
     } catch (err) {
-      show(err.message || '地址解析失败', 'error')
+      const message = err.message || '地址解析失败'
+      // 未配置高德 Web 服务 Key 时不弹错误挡住页面，直接退回浏览器定位
+      if (message.includes('尚未配置高德')) {
+        handleUseCurrentLocation('未配置高德 Key，已改用当前位置作为校区中心')
+        return
+      }
+      show(message, 'error')
     } finally {
       setGeocoding(false)
     }
+  }
+
+  // 没有高德 Key 时也能定位：直接用浏览器 GPS，转换为 GCJ-02 后填入中心坐标
+  const handleUseCurrentLocation = (notice) => {
+    if (!navigator.geolocation) {
+      show('当前浏览器不支持定位', 'error')
+      return
+    }
+    setLocating(true)
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const gcj = wgs84ToGcj02(pos.coords.latitude, pos.coords.longitude)
+        setForm((prev) => ({ ...prev, lat: gcj.lat.toFixed(6), lng: gcj.lng.toFixed(6) }))
+        setLocating(false)
+        show(notice || '已使用当前位置作为校区中心', 'success')
+      },
+      (err) => {
+        setLocating(false)
+        show(
+          err && err.code === 1
+            ? '定位权限被拒绝，请在浏览器允许本站获取位置'
+            : '定位失败，请手动填写经纬度',
+          'error'
+        )
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    )
   }
 
   const effectiveMapKey = mapKeyForm.amapKey
@@ -423,7 +458,8 @@ function SchoolPanel({ isSuperAdmin = false }) {
       )}
 
       {showForm && (
-        <div className="card">
+        <div className="modal-backdrop" onClick={() => setShowForm(false)}>
+          <div className="modal" onClick={(event) => event.stopPropagation()}>
           <h3 className="card-title">{form.id ? '编辑校区' : '新增校区'}</h3>
           <form onSubmit={handleSubmit}>
             <div className="field-row">
@@ -473,13 +509,13 @@ function SchoolPanel({ isSuperAdmin = false }) {
 
             <div className="input-group">
               <label>学校地址</label>
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <input
-                  type="text"
-                  value={form.address}
-                  onChange={(e) => setForm({ ...form, address: e.target.value })}
-                  placeholder="如 江西省南昌市某某路 1 号"
-                />
+              <input
+                type="text"
+                value={form.address}
+                onChange={(e) => setForm({ ...form, address: e.target.value })}
+                placeholder="如 江西省南昌市某某路 1 号"
+              />
+              <div className="grid-2" style={{ marginTop: '8px' }}>
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
@@ -488,9 +524,17 @@ function SchoolPanel({ isSuperAdmin = false }) {
                 >
                   {geocoding ? '定位中…' : '按地址定位'}
                 </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={handleUseCurrentLocation}
+                  disabled={locating}
+                >
+                  {locating ? '获取中…' : '使用当前位置'}
+                </button>
               </div>
               <span className="upload-hint">
-                有地址即可自动定位；也可以直接在地图上点选或手填经纬度。
+                按地址定位需要配置高德 Web 服务 Key；没有 Key 可点「使用当前位置」，或直接手填经纬度。
               </span>
             </div>
 
@@ -579,6 +623,7 @@ function SchoolPanel({ isSuperAdmin = false }) {
               </button>
             </div>
           </form>
+          </div>
         </div>
       )}
 

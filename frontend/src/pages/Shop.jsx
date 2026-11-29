@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { QRCodeCanvas } from 'qrcode.react'
 import { api } from '../services/api'
 import Icon from '../components/Icon'
 import Skeleton from '../components/Skeleton'
@@ -6,27 +8,53 @@ import EmptyState from '../components/EmptyState'
 import { useToast } from '../components/Toast'
 
 const STATUS_TEXT = {
-  pending: '待发放',
-  fulfilled: '已发放',
+  pending: '待核销',
+  fulfilled: '已核销',
   rejected: '已驳回'
 }
 
-// 积分商城：商品兑换 + 我的兑换记录
+const CATEGORIES = [
+  { key: 'all', label: '全部' },
+  { key: 'merch', label: '文创周边' },
+  { key: 'coupon', label: '优惠券' },
+  { key: 'food', label: '美食饮品' },
+  { key: 'service', label: '校园服务' },
+  { key: 'virtual', label: '虚拟权益' }
+]
+
+function formatCode(code) {
+  const value = String(code || '').toUpperCase()
+  return value.length === 8 ? `${value.slice(0, 4)}-${value.slice(4)}` : value
+}
+
+function formatDate(value) {
+  if (!value) return ''
+  return new Date(value).toLocaleDateString()
+}
+
+// 积分商城：商户专区 + 分类浏览 + 商品兑换 + 兑换码/二维码
 function Shop({ user, refreshUser }) {
   const { show } = useToast()
   const [items, setItems] = useState([])
   const [redemptions, setRedemptions] = useState([])
+  const [merchants, setMerchants] = useState([])
+  const [category, setCategory] = useState('all')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState('')
+  const [pendingItem, setPendingItem] = useState(null)
+  const [redeemResult, setRedeemResult] = useState(null)
+  const [expanded, setExpanded] = useState('')
 
   const load = async () => {
     try {
-      const [itemList, records] = await Promise.all([
+      const [itemList, records, merchantList] = await Promise.all([
         api.shop.items(),
-        api.shop.myRedemptions()
+        api.shop.myRedemptions(),
+        api.merchants.list()
       ])
       setItems(Array.isArray(itemList) ? itemList : [])
       setRedemptions(Array.isArray(records) ? records : [])
+      setMerchants(Array.isArray(merchantList) ? merchantList : [])
     } catch (err) {
       show(err.message || '加载商城失败', 'error')
     } finally {
@@ -39,11 +67,28 @@ function Shop({ user, refreshUser }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const handleRedeem = async (item) => {
-    if (!window.confirm(`确认使用 ${item.cost} 积分兑换「${item.name}」吗？`)) return
+  const counts = useMemo(() => {
+    const map = { all: items.length }
+    items.forEach((item) => {
+      const key = item.category || 'merch'
+      map[key] = (map[key] || 0) + 1
+    })
+    return map
+  }, [items])
+
+  const visibleItems = useMemo(
+    () => (category === 'all' ? items : items.filter((item) => (item.category || 'merch') === category)),
+    [items, category]
+  )
+
+  const handleRedeem = async () => {
+    const item = pendingItem
+    if (!item || busy) return
     setBusy(item._id)
     try {
       const result = await api.shop.redeem(item._id)
+      setPendingItem(null)
+      setRedeemResult(result.redemption)
       show(`兑换成功，剩余 ${result.points} 积分`, 'success')
       await Promise.all([load(), refreshUser ? refreshUser() : null])
     } catch (err) {
@@ -57,7 +102,7 @@ function Shop({ user, refreshUser }) {
     <div className="page">
       <div className="page-head">
         <h1 className="page-title">积分商城</h1>
-        <p className="page-sub">用寻宝积分兑换校园限定奖品</p>
+        <p className="page-sub">用寻宝积分兑换校园限定奖品与商户优惠</p>
       </div>
 
       <div className="card shop-balance">
@@ -65,20 +110,77 @@ function Shop({ user, refreshUser }) {
           <div className="muted" style={{ fontSize: '12px' }}>
             可用积分
           </div>
-          <div className="shop-balance-value">{user.points || 0}</div>
+          <div className="shop-balance-value">{user?.points || 0}</div>
         </div>
-        <Icon name="gift" size={34} />
+        <div className="shop-earn">
+          <Link to="/ar" className="btn btn-secondary btn-sm">
+            <Icon name="scan" size={15} /> 去寻宝
+          </Link>
+          <Link to="/tasks" className="btn btn-secondary btn-sm">
+            <Icon name="target" size={15} /> 做任务
+          </Link>
+        </div>
       </div>
+
+      {!loading && merchants.length > 0 && (
+        <>
+          <div className="row between" style={{ margin: '16px 0 8px' }}>
+            <h3 style={{ fontSize: '16px' }}>校园商户</h3>
+            <span className="muted" style={{ fontSize: '12px' }}>
+              {merchants.length} 家合作商户
+            </span>
+          </div>
+          <div className="merchant-strip">
+            {merchants.map((merchant) => (
+              <Link key={merchant._id} to={`/merchants/${merchant._id}`} className="merchant-card">
+                <div className="merchant-logo">
+                  {merchant.logo ? (
+                    <img src={merchant.logo} alt={merchant.name} loading="lazy" />
+                  ) : (
+                    <span>{merchant.name.slice(0, 1)}</span>
+                  )}
+                </div>
+                <div className="merchant-info">
+                  <div className="merchant-name">{merchant.name}</div>
+                  <div className="merchant-meta">
+                    {merchant.offerCount > 0 ? `${merchant.offerCount} 个兑换` : '进店看看'}
+                  </div>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </>
+      )}
+
+      {!loading && (
+        <div className="shop-cats">
+          {CATEGORIES.map((cat) => (
+            <button
+              key={cat.key}
+              type="button"
+              className={`shop-cat${category === cat.key ? ' active' : ''}`}
+              onClick={() => setCategory(cat.key)}
+            >
+              {cat.label}
+              <span className="shop-cat-count">{counts[cat.key] || 0}</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {loading ? (
         <Skeleton rows={4} />
-      ) : items.length === 0 ? (
+      ) : visibleItems.length === 0 ? (
         <div className="card">
-          <EmptyState icon="gift" title="商城暂无商品" text="管理员上架商品后即可兑换" />
+          <EmptyState
+            icon="gift"
+            title={items.length === 0 ? '商城暂无商品' : '该分类暂无商品'}
+            text={items.length === 0 ? '管理员上架商品后即可兑换' : '看看其他分类的校园好物吧'}
+          />
         </div>
       ) : (
         <div className="shop-grid">
-          {items.map((item) => {
+          {visibleItems.map((item) => {
             const soldOut = Number(item.stock) <= 0
             const limitReached = item.remainingLimit === 0
             const disabled = soldOut || limitReached || busy === item._id
@@ -90,9 +192,19 @@ function Shop({ user, refreshUser }) {
                   ) : (
                     <Icon name="gift" size={30} />
                   )}
+                  {item.featured && <span className="shop-item-badge">热门</span>}
                 </div>
                 <div className="shop-item-body">
                   <div className="shop-item-name">{item.name}</div>
+                  {item.merchant && (
+                    <Link
+                      to={`/merchants/${item.merchant._id}`}
+                      className="shop-merchant-badge"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {item.merchant.name} 提供
+                    </Link>
+                  )}
                   {item.description && <div className="shop-item-desc">{item.description}</div>}
                   <div className="shop-item-meta">
                     <span className="shop-cost">
@@ -107,7 +219,7 @@ function Shop({ user, refreshUser }) {
                     type="button"
                     className="btn btn-primary btn-sm"
                     disabled={disabled}
-                    onClick={() => handleRedeem(item)}
+                    onClick={() => setPendingItem(item)}
                   >
                     {soldOut
                       ? '已售罄'
@@ -132,7 +244,7 @@ function Shop({ user, refreshUser }) {
       </div>
       {redemptions.length === 0 ? (
         <div className="card">
-          <EmptyState icon="gift" title="还没有兑换记录" text="兑换成功后可在这里查看发放状态" />
+          <EmptyState icon="gift" title="还没有兑换记录" text="兑换成功后可在这里查看兑换码与二维码" />
         </div>
       ) : (
         redemptions.map((row) => (
@@ -142,7 +254,35 @@ function Shop({ user, refreshUser }) {
                 <div style={{ fontWeight: 700 }}>{row.itemName || '已下架商品'}</div>
                 <div className="admin-meta">
                   {new Date(row.createdAt).toLocaleString()} · 消耗 {row.cost} 积分
+                  {row.merchantName ? ` · 商户：${row.merchantName}` : ''}
                 </div>
+                {row.code && (
+                  <div className="redeem-code-row">
+                    <span className="redeem-code">{formatCode(row.code)}</span>
+                    {row.status === 'pending' && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => setExpanded(expanded === row._id ? '' : row._id)}
+                      >
+                        {expanded === row._id ? '收起二维码' : '出示二维码'}
+                      </button>
+                    )}
+                    {row.expiresAt && (
+                      <span className="muted" style={{ fontSize: '12px' }}>
+                        有效期至 {formatDate(row.expiresAt)}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {expanded === row._id && row.code && (
+                  <div className="redeem-qr">
+                    <QRCodeCanvas value={row.code} size={140} bgColor="#ffffff" fgColor="#0b0f0c" />
+                    <div className="muted" style={{ fontSize: '12px' }}>
+                      到店出示二维码，由工作人员核销
+                    </div>
+                  </div>
+                )}
               </div>
               <span
                 className={`badge ${
@@ -158,6 +298,73 @@ function Shop({ user, refreshUser }) {
             </div>
           </div>
         ))
+      )}
+
+      {pendingItem && (
+        <div className="modal-backdrop" onClick={() => setPendingItem(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3 style={{ fontSize: '17px' }}>确认兑换</h3>
+              <button className="modal-close" onClick={() => setPendingItem(null)} aria-label="关闭">
+                <Icon name="close" size={18} />
+              </button>
+            </div>
+            <p className="muted" style={{ fontSize: '13.5px', lineHeight: 1.6 }}>
+              使用 <strong style={{ color: 'var(--primary)' }}>{pendingItem.cost}</strong> 积分兑换「
+              {pendingItem.name}」？
+              {pendingItem.validDays > 0
+                ? `兑换后 ${pendingItem.validDays} 天内有效。`
+                : '长期有效。'}
+              {pendingItem.terms ? `（${pendingItem.terms}）` : ''}
+            </p>
+            <div className="grid-2">
+              <button className="btn btn-secondary" onClick={() => setPendingItem(null)}>
+                取消
+              </button>
+              <button className="btn btn-primary" onClick={handleRedeem} disabled={Boolean(busy)}>
+                {busy ? '兑换中…' : '确认兑换'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {redeemResult && (
+        <div className="modal-backdrop" onClick={() => setRedeemResult(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3 style={{ fontSize: '17px' }}>兑换成功</h3>
+              <button className="modal-close" onClick={() => setRedeemResult(null)} aria-label="关闭">
+                <Icon name="close" size={18} />
+              </button>
+            </div>
+            <div className="redeem-success">
+              <div className="redeem-success-code">{formatCode(redeemResult.code)}</div>
+              <div className="redeem-qr">
+                <QRCodeCanvas
+                  value={redeemResult.code}
+                  size={160}
+                  bgColor="#ffffff"
+                  fgColor="#0b0f0c"
+                />
+              </div>
+              <p className="muted" style={{ fontSize: '13px', lineHeight: 1.6 }}>
+                到店出示兑换码或二维码，由工作人员核销。
+                {redeemResult.expiresAt
+                  ? `有效期至 ${formatDate(redeemResult.expiresAt)}。`
+                  : '长期有效。'}
+              </p>
+              {redeemResult.merchantName && (
+                <p style={{ fontSize: '13px' }}>
+                  兑换地点：<strong>{redeemResult.merchantName}</strong>
+                </p>
+              )}
+              <button className="btn btn-primary" onClick={() => setRedeemResult(null)}>
+                知道了
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   )

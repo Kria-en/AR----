@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { api } from '../services/api'
 import { useSchool } from '../context/SchoolContext'
 import { distanceMeters, formatDistance, bearing } from '../services/geo'
@@ -19,6 +20,8 @@ import { useLandmarkScanner } from '../hooks/useLandmarkScanner'
 function AR({ refreshUser, user }) {
   const { show } = useToast()
   const { currentSchool } = useSchool()
+  const [searchParams] = useSearchParams()
+  const raceId = searchParams.get('race') || ''
   const schoolKey = currentSchool ? currentSchool._id : ''
 
   const [mode, setMode] = useState('landmark') // landmark | qr
@@ -151,8 +154,8 @@ function AR({ refreshUser, user }) {
     setMatched(null)
     setCandidates([])
 
-    api.treasures
-      .landmarks()
+    const loader = raceId ? api.activities.treasures(raceId) : api.treasures.landmarks()
+    loader
       .then((data) => setLandmarks(Array.isArray(data) ? data : []))
       .catch(() => setLandmarks([]))
 
@@ -179,7 +182,7 @@ function AR({ refreshUser, user }) {
       scanner.dispose()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [schoolKey])
+  }, [schoolKey, raceId])
 
   // 页面切到后台时暂停识别，回到前台后自动恢复，降低耗电
   useEffect(() => {
@@ -309,7 +312,8 @@ function AR({ refreshUser, user }) {
             : matched.treasure.rewardPoints || 0,
         multiplier: res.multiplier || 1,
         name: matched.treasure.name,
-        achievements: res.newAchievements || []
+        achievements: res.newAchievements || [],
+        sponsor: res.sponsor || null
       })
       stageRef.current = 'unlocked'
       setStage('unlocked')
@@ -490,6 +494,7 @@ function AR({ refreshUser, user }) {
         treasureName={reward ? reward.name : ''}
         points={reward ? reward.points : 0}
         achievements={reward ? reward.achievements : []}
+        sponsor={reward ? reward.sponsor : null}
         shareData={{
           nickname: user.nickname,
           points: user.points,

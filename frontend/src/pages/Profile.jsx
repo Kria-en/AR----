@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useState, useEffect, useRef } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../services/api'
+import { compressImage } from '../utils/image'
 import { isAdminUser } from '../services/roles'
 import { useSchool } from '../context/SchoolContext'
 import Icon from '../components/Icon'
@@ -17,8 +18,11 @@ function Profile({ user, setUser }) {
   const [achievementList, setAchievementList] = useState([])
   const [redemptions, setRedemptions] = useState([])
   const [friends, setFriends] = useState([])
+  const [friendRequests, setFriendRequests] = useState(0)
   const [totalTreasures, setTotalTreasures] = useState(0)
   const [shareOpen, setShareOpen] = useState(false)
+  const [avatarBusy, setAvatarBusy] = useState(false)
+  const avatarRef = useRef(null)
   const [collapsedGroups, setCollapsedGroups] = useState({})
   const toggleGroup = (name) =>
     setCollapsedGroups((prev) => ({ ...prev, [name]: !prev[name] }))
@@ -45,10 +49,11 @@ function Profile({ user, setUser }) {
         if (active) setRedemptions(Array.isArray(list) ? list : [])
       })
       .catch(() => {})
-    api.users
-      .getFriends()
-      .then((list) => {
-        if (active) setFriends(Array.isArray(list) ? list : [])
+    Promise.all([api.friends.list(), api.friends.requests()])
+      .then(([list, requests]) => {
+        if (!active) return
+        setFriends(Array.isArray(list) ? list : [])
+        setFriendRequests(requests && requests.count ? requests.count : 0)
       })
       .catch(() => {})
     api.treasures
@@ -68,6 +73,12 @@ function Profile({ user, setUser }) {
       : (user.achievements || []).map((a) => ({ ...a, unlocked: true, percent: 100 }))
   const unlockedCount = achievements.filter((a) => a.unlocked).length
 
+  // 打开编辑弹窗前同步最新资料
+  const openEdit = () => {
+    setFormData({ nickname: user.nickname, studentId: user.studentId || '' })
+    setEditing(true)
+  }
+
   const handleSave = async () => {
     try {
       await api.users.updateProfile(formData)
@@ -81,16 +92,49 @@ function Profile({ user, setUser }) {
     }
   }
 
-  const handleSchoolChange = async (e) => {
-    const id = e.target.value
-    if (!id) return
+  const handleAvatar = async (event) => {
+    const file = event.target.files && event.target.files[0]
+    event.target.value = ''
+    if (!file) return
+    setAvatarBusy(true)
     try {
-      const updated = await api.users.updateSchool(id)
+      const avatar = await compressImage(file, 512, 0.85)
+      const updated = await api.users.updateProfile({
+        nickname: formData.nickname || user.nickname,
+        studentId: formData.studentId,
+        avatar
+      })
       const next = { ...user, ...updated }
       localStorage.setItem('user', JSON.stringify(next))
       setUser(next)
-      setSchool(id)
-      show('校区已切换', 'success')
+      show('头像已更新', 'success')
+    } catch (err) {
+      show(err.message || '头像上传失败', 'error')
+    } finally {
+      setAvatarBusy(false)
+    }
+  }
+
+  // 访客模式：只切换当前浏览校区，不改变账号归属
+  const isVisitor = Boolean(
+    user && user.schoolId && currentSchool && String(currentSchool._id) !== String(user.schoolId)
+  )
+
+  const handleBrowseSchoolChange = (e) => {
+    const id = e.target.value
+    if (!id) return
+    setSchool(id)
+    show('已切换浏览校区', 'success')
+  }
+
+  const handleSetHomeSchool = async () => {
+    if (!currentSchool) return
+    try {
+      const updated = await api.users.updateSchool(currentSchool._id)
+      const next = { ...user, ...updated }
+      localStorage.setItem('user', JSON.stringify(next))
+      setUser(next)
+      show('已设为我的校区', 'success')
     } catch (err) {
       show(err.message || '切换校区失败', 'error')
     }
@@ -113,103 +157,227 @@ function Profile({ user, setUser }) {
 
   return (
     <div className="page">
-      <div className="page-head">
-        <h1 className="page-title">个人中心</h1>
+      <div className="page-head row between" style={{ alignItems: 'flex-start' }}>
+        <div>
+          <h1 className="page-title">我的</h1>
+          <p className="page-sub">管理资料、好友与积分</p>
+        </div>
+        <div className="profile-head-actions">
+          <button
+            type="button"
+            className="qq-icon-btn"
+            onClick={() => setShareOpen(true)}
+            aria-label="分享海报"
+          >
+            <Icon name="download" size={16} />
+          </button>
+        </div>
       </div>
 
-      <div className="profile-hero">
-        <div className="avatar avatar-lg" style={{ margin: '0 auto' }}>
-          {user.nickname?.charAt(0).toUpperCase() || '?'}
+      <div
+        className="profile-hero-card"
+        role="button"
+        tabIndex={0}
+        onClick={openEdit}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault()
+            openEdit()
+          }
+        }}
+      >
+        <div className="profile-hero-top">
+          <div
+            className="profile-avatar-wrap"
+            role="button"
+            tabIndex={0}
+            title="点击更换头像"
+            onClick={(event) => {
+              event.stopPropagation()
+              if (!avatarBusy) avatarRef.current && avatarRef.current.click()
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                event.stopPropagation()
+                if (!avatarBusy) avatarRef.current && avatarRef.current.click()
+              }
+            }}
+          >
+            <div className="avatar avatar-lg">
+              {user.avatar ? (
+                <img src={user.avatar} alt={user.nickname} />
+              ) : (
+                user.nickname?.charAt(0).toUpperCase() || '?'
+              )}
+            </div>
+            <button
+              type="button"
+              className="profile-avatar-cam"
+              onClick={(event) => {
+                event.stopPropagation()
+                avatarRef.current && avatarRef.current.click()
+              }}
+              disabled={avatarBusy}
+              aria-label="更换头像"
+            >
+              <Icon name="camera" size={13} />
+            </button>
+            <input
+              ref={avatarRef}
+              type="file"
+              accept="image/*"
+              style={{ display: 'none' }}
+              onChange={handleAvatar}
+            />
+          </div>
+          <div className="grow">
+            <div className="profile-hero-name">{user.nickname}</div>
+            <div className="profile-hero-id">ID：{user.username}</div>
+            {user.studentId && <div className="profile-hero-id">学号：{user.studentId}</div>}
+          </div>
+          <Icon name="chevron" size={18} className="profile-hero-arrow" />
         </div>
-        <div className="profile-name">{user.nickname}</div>
-        <div className="profile-uid">{user.username}</div>
-        {user.studentId && <div className="profile-uid">学号：{user.studentId}</div>}
+      </div>
+
+      <div className="profile-stat-strip">
+        <div className="profile-stat">
+          <strong style={{ color: 'var(--warning)' }}>{user.points || 0}</strong>
+          <span>积分</span>
+        </div>
+        <div className="profile-stat">
+          <strong>{user.unlockedTreasures?.length || 0}</strong>
+          <span>宝藏</span>
+        </div>
+        <div className="profile-stat">
+          <strong>{user.completedTasks?.length || 0}</strong>
+          <span>任务</span>
+        </div>
+        <div className="profile-stat">
+          <strong>{friends.length}</strong>
+          <span>好友</span>
+        </div>
+      </div>
+
+      <div className="profile-identity">
+        <span className="profile-identity-icon">
+          <Icon name="shield" size={17} />
+        </span>
+        <div className="grow">
+          <div className="profile-identity-title">校区身份</div>
+          <div className="profile-identity-sub">
+            {currentSchool?.name || '未绑定校区'}
+            {user.studentId ? ` · 学号 ${user.studentId}` : ''}
+          </div>
+        </div>
+        <span className="badge badge-success">已加入</span>
+      </div>
+
+      {editing && (
+        <div className="modal-backdrop" onClick={() => setEditing(false)}>
+          <div className="modal" onClick={(event) => event.stopPropagation()}>
+            <h3 className="card-title">
+              <Icon name="edit" size={17} /> 编辑资料
+            </h3>
+            <div className="input-group">
+              <label>昵称</label>
+              <input
+                type="text"
+                value={formData.nickname}
+                onChange={(e) => setFormData({ ...formData, nickname: e.target.value })}
+              />
+            </div>
+            <div className="input-group">
+              <label>学号</label>
+              <input
+                type="text"
+                value={formData.studentId}
+                onChange={(e) => setFormData({ ...formData, studentId: e.target.value })}
+              />
+            </div>
+            <div className="grid-2">
+              <button className="btn btn-secondary" onClick={() => setEditing(false)}>
+                取消
+              </button>
+              <button className="btn btn-primary" onClick={handleSave}>
+                保存
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="profile-quick-grid">
+        <Link to="/chat" className="profile-quick">
+          <span className="profile-quick-icon">
+            <Icon name="chat" size={19} />
+          </span>
+          <span>我的消息</span>
+        </Link>
+        <Link to="/friends" className="profile-quick">
+          <span className="profile-quick-icon">
+            <Icon name="user" size={19} />
+            {friendRequests > 0 && <span className="profile-quick-badge">{friendRequests}</span>}
+          </span>
+          <span>我的好友</span>
+        </Link>
+        <Link to="/shop" className="profile-quick">
+          <span className="profile-quick-icon">
+            <Icon name="gift" size={19} />
+          </span>
+          <span>积分商城</span>
+        </Link>
+        <button type="button" className="profile-quick" onClick={() => setShareOpen(true)}>
+          <span className="profile-quick-icon">
+            <Icon name="download" size={19} />
+          </span>
+          <span>分享海报</span>
+        </button>
       </div>
 
       {!isAdmin && schools.length > 1 && (
         <div className="card">
           <div className="input-group" style={{ marginBottom: 0 }}>
-            <label>所属校区</label>
-            <select value={currentSchool ? currentSchool._id : ''} onChange={handleSchoolChange}>
+            <label>浏览校区{isVisitor ? ' · 访客模式' : ''}</label>
+            <select
+              value={currentSchool ? currentSchool._id : ''}
+              onChange={handleBrowseSchoolChange}
+            >
               {schools.map((school) => (
                 <option key={school._id} value={school._id}>
                   {school.name}
+                  {user && String(school._id) === String(user.schoolId) ? '（本校）' : ''}
                 </option>
               ))}
             </select>
             <div className="upload-hint" style={{ marginTop: '6px' }}>
-              切换后宝藏、任务与排行榜按所选校区展示，积分与成就保留。
+              访客模式可以浏览其他校区的宝藏、活动与排行榜；非本校打卡只发徽章、不加积分，商城兑换需回到本校。
             </div>
+            {isVisitor && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ marginTop: '10px' }}
+                onClick={handleSetHomeSchool}
+              >
+                将当前校区设为我的校区
+              </button>
+            )}
           </div>
         </div>
       )}
 
-      {editing ? (
-        <div className="card">
-          <h3 className="card-title">
-            <Icon name="edit" size={17} /> 编辑资料
-          </h3>
-          <div className="input-group">
-            <label>昵称</label>
-            <input
-              type="text"
-              value={formData.nickname}
-              onChange={(e) => setFormData({ ...formData, nickname: e.target.value })}
-            />
-          </div>
-          <div className="input-group">
-            <label>学号</label>
-            <input
-              type="text"
-              value={formData.studentId}
-              onChange={(e) => setFormData({ ...formData, studentId: e.target.value })}
-            />
-          </div>
-          <div className="grid-2">
-            <button className="btn btn-secondary" onClick={() => setEditing(false)}>
-              取消
-            </button>
-            <button className="btn btn-primary" onClick={handleSave}>
-              保存
-            </button>
-          </div>
-        </div>
-      ) : (
-        <>
-          <div className="stat-grid mb-16">
-            <div className="stat">
-              <div className="stat-value" style={{ color: 'var(--warning)' }}>
-                {user.points || 0}
-              </div>
-              <div className="stat-label">积分</div>
-            </div>
-            <div className="stat">
-              <div className="stat-value" style={{ color: 'var(--success)' }}>
-                {user.unlockedTreasures?.length || 0}
-              </div>
-              <div className="stat-label">宝藏</div>
-            </div>
-            <div className="stat">
-              <div className="stat-value" style={{ color: 'var(--primary)' }}>
-                {user.completedTasks?.length || 0}
-              </div>
-              <div className="stat-label">任务</div>
-            </div>
-          </div>
-
-          <div className="grid-2 mb-16">
-            <button className="btn btn-secondary" onClick={() => setEditing(true)}>
-              <Icon name="edit" size={17} /> 编辑资料
-            </button>
-            <button className="btn btn-primary" onClick={() => setShareOpen(true)}>
-              <Icon name="download" size={17} /> 分享海报
-            </button>
-          </div>
-          <button className="btn btn-secondary mb-16" onClick={() => navigate('/shop')}>
-            <Icon name="gift" size={17} /> 积分商城
-          </button>
-        </>
-      )}
+      <Link to="/shop" className="profile-wallet mb-16">
+        <span>
+          <span className="muted" style={{ fontSize: '12px' }}>
+            我的积分
+          </span>
+          <strong className="profile-wallet-points">{user.points || 0}</strong>
+        </span>
+        <span className="btn btn-secondary btn-sm">
+          <Icon name="gift" size={15} /> 积分商城 <Icon name="chevron" size={13} />
+        </span>
+      </Link>
 
       <div className="card">
         <h3 className="card-title">
@@ -317,30 +485,6 @@ function Profile({ user, setUser }) {
         <button className="btn btn-ghost btn-sm" onClick={() => navigate('/shop')}>
           前往积分商城 <Icon name="chevron" size={14} />
         </button>
-      </div>
-
-      <div className="card">
-        <h3 className="card-title">
-          <Icon name="user" size={17} /> 我的好友
-          <span className="muted" style={{ fontSize: '12px', marginLeft: 'auto' }}>
-            {friends.length} 位
-          </span>
-        </h3>
-        {friends.length === 0 ? (
-          <EmptyState icon="user" title="还没有好友" text="在排行榜中给同学点「加好友」" />
-        ) : (
-          friends.map((friend) => (
-            <div key={friend._id} className="list-row" style={{ padding: '8px 0' }}>
-              <div className="avatar" style={{ width: 34, height: 34, fontSize: 14 }}>
-                {friend.nickname?.charAt(0).toUpperCase() || '?'}
-              </div>
-              <div className="grow">
-                <div className="rank-name">{friend.nickname}</div>
-                <div className="rank-sub">{friend.points || 0} 积分</div>
-              </div>
-            </div>
-          ))
-        )}
       </div>
 
       {isAdmin && (

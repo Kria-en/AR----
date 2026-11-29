@@ -41,7 +41,11 @@ export function SchoolProvider({ user, children }) {
   }, [schoolId])
 
   const setSchool = useCallback((id) => {
-    setSchoolIdState(String(id))
+    const next = String(id)
+    // 同步写入 localStorage：子组件的 effect 先于 Provider 执行，
+    // 若等 effect 再写，切换校区后的首次请求仍会带上旧校区 ID
+    if (next) localStorage.setItem('schoolId', next)
+    setSchoolIdState(next)
   }, [])
 
   const value = useMemo(

@@ -75,7 +75,6 @@ function Login({ setUser }) {
       <p className="auth-hint">
         学校入驻？<Link to="/apply">申请开通学校</Link>
       </p>
-      <p className="auth-hint">演示管理员账号：admin / admin123</p>
     </div>
   )
 }

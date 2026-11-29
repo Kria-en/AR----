@@ -2,6 +2,123 @@
 // 只负责场景内容与动画，不包含 renderer / 相机 / 尺寸管理。
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+
+const BUILTIN_CHEST_PATH = '/models/treasure-chest.glb'
+
+// 内置宝箱路径（含留空）统一走程序化模型，避免使用粗糙的旧 GLB
+function isBuiltinChest(modelUrl) {
+  if (!modelUrl) return true
+  try {
+    return new URL(String(modelUrl), 'https://local.invalid').pathname === BUILTIN_CHEST_PATH
+  } catch (err) {
+    return String(modelUrl) === BUILTIN_CHEST_PATH
+  }
+}
+
+// 程序化宝箱：圆角木质箱体 + 金色包边 + 锁扣，箱盖可绕后缘开启
+function buildProceduralChest() {
+  const root = new THREE.Group()
+  const wood = new THREE.MeshStandardMaterial({
+    color: 0x6a3b1f,
+    roughness: 0.6,
+    metalness: 0.06
+  })
+  const woodDark = new THREE.MeshStandardMaterial({
+    color: 0x532d16,
+    roughness: 0.66,
+    metalness: 0.06
+  })
+  const gold = new THREE.MeshStandardMaterial({
+    color: 0xefc06a,
+    roughness: 0.22,
+    metalness: 0.85,
+    emissive: 0x4a3208,
+    emissiveIntensity: 0.45
+  })
+  const velvet = new THREE.MeshStandardMaterial({
+    color: 0x2a1408,
+    roughness: 0.95,
+    metalness: 0
+  })
+
+  const body = new THREE.Mesh(new RoundedBoxGeometry(2.2, 0.95, 1.5, 5, 0.07), wood)
+  body.position.y = 0.5
+  root.add(body)
+
+  const cloth = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.04, 1.24), velvet)
+  cloth.position.y = 1.0
+  root.add(cloth)
+
+  // 金属包角
+  ;[
+    [-0.98, -0.62],
+    [-0.98, 0.62],
+    [0.98, -0.62],
+    [0.98, 0.62]
+  ].forEach(([x, z]) => {
+    const foot = new THREE.Mesh(new RoundedBoxGeometry(0.16, 0.16, 0.16, 2, 0.03), gold)
+    foot.position.set(x, 0.08, z)
+    root.add(foot)
+  })
+
+  // 竖向金属条
+  ;[-0.68, 0.68].forEach((x) => {
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.98, 1.57), gold)
+    strap.position.set(x, 0.5, 0)
+    root.add(strap)
+  })
+
+  // 箱口金属沿
+  const rim = new THREE.Mesh(new THREE.BoxGeometry(2.24, 0.06, 1.54), gold)
+  rim.position.y = 0.985
+  root.add(rim)
+
+  // 箱盖：铰链在箱体后缘，半圆拱形盖更有宝箱感
+  const lid = new THREE.Group()
+  lid.position.set(0, 1.0, -0.75)
+  root.add(lid)
+
+  const lidBoard = new THREE.Mesh(new RoundedBoxGeometry(2.2, 0.12, 1.5, 4, 0.05), woodDark)
+  lidBoard.position.set(0, 0.06, 0.75)
+  lid.add(lidBoard)
+
+  // 半圆柱拱顶：轴向沿箱宽，局部 z 拉伸到箱深
+  const archGeo = new THREE.CylinderGeometry(0.5, 0.5, 2.2, 36, 1, false, 0, Math.PI)
+  const arch = new THREE.Mesh(archGeo, woodDark)
+  arch.rotation.z = Math.PI / 2
+  arch.scale.set(1, 1, 1.5)
+  arch.position.set(0, 0.12, 0.75)
+  lid.add(arch)
+
+  // 拱顶金属箍
+  ;[-0.68, 0.68].forEach((x) => {
+    const band = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.52, 0.52, 0.09, 36, 1, false, 0, Math.PI),
+      gold
+    )
+    band.rotation.z = Math.PI / 2
+    band.scale.set(1, 1, 1.5)
+    band.position.set(x, 0.12, 0.75)
+    lid.add(band)
+  })
+
+  // 锁扣与锁孔
+  const lock = new THREE.Mesh(new RoundedBoxGeometry(0.28, 0.3, 0.1, 3, 0.04), gold)
+  lock.position.set(0, 0.1, 1.5)
+  lid.add(lock)
+
+  const keyhole = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.045, 0.045, 0.04, 16),
+    new THREE.MeshStandardMaterial({ color: 0x2a1a06, roughness: 0.9 })
+  )
+  keyhole.rotation.x = Math.PI / 2
+  keyhole.position.set(0, 0.11, 1.56)
+  lid.add(keyhole)
+
+  return { root, lid: lid }
+}
+
 
 // 程序化内置模型：发光水晶 + 双环
 function buildCrystal() {
@@ -129,7 +246,11 @@ export function createChestScene({ modelUrl, quality = 'high' } = {}) {
     group.add(buildCrystal())
   }
 
-  if (modelUrl) {
+  if (isBuiltinChest(modelUrl)) {
+    const chest = buildProceduralChest()
+    lidPivot = chest.lid
+    group.add(chest.root)
+  } else if (modelUrl) {
     const loader = new GLTFLoader()
     loader.load(
       modelUrl,
@@ -189,8 +310,6 @@ export function createChestScene({ modelUrl, quality = 'high' } = {}) {
       undefined,
       () => useFallback()
     )
-  } else {
-    useFallback()
   }
 
   function setOpenProgress(value) {

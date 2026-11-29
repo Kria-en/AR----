@@ -91,17 +91,19 @@ h5 {
 
 .page {
   padding: 22px 18px 32px;
-  animation: pageIn 0.35s var(--ease) both;
+  /* 不使用 fill-mode：动画结束后必须彻底移除合成层，
+     否则 .page 会成为 stacking context，弹窗会被底部导航等外部元素盖住 */
+  animation: pageIn 0.35s var(--ease);
 }
 
 @keyframes pageIn {
+  /* 只做透明度动画：.page 一旦带 transform（哪怕动画帧），
+     就会成为内部 position: fixed 弹窗的包含块，导致弹窗相对整页定位、偏向屏幕上方 */
   from {
     opacity: 0;
-    transform: translateY(10px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
   }
 }
 

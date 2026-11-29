@@ -1,8 +1,8 @@
 /* 校园AR寻宝 Service Worker：离线壳 + 静态资源缓存优先，API 始终走网络 */
-const VERSION = 'v4-p4-1'
+const VERSION = 'v6'
 const SHELL_CACHE = `shell-${VERSION}`
 const RUNTIME_CACHE = `runtime-${VERSION}`
-const SHELL_ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg']
+const SHELL_ASSETS = ['/index.html', '/manifest.webmanifest', '/icon.svg']
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -39,8 +39,9 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (request.mode === 'navigate') {
+    // HTML 永远优先取网络，避免部署后旧页面引用已删除的构建资源
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-store' })
         .then((response) => {
           const copy = response.clone()
           caches.open(SHELL_CACHE).then((cache) => cache.put('/index.html', copy))
@@ -51,13 +52,14 @@ self.addEventListener('fetch', (event) => {
     return undefined
   }
 
+  // 带哈希的构建资源可长期缓存；请求失败时回退缓存
   event.respondWith(
     caches.match(request).then(
       (cached) =>
         cached ||
         fetch(request)
           .then((response) => {
-            if (response.ok) {
+            if (response.ok && response.type === 'basic') {
               const copy = response.clone()
               caches.open(RUNTIME_CACHE).then((cache) => cache.put(request, copy))
             }

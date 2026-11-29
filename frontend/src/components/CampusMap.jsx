@@ -13,6 +13,7 @@ function CampusMap({
   treasures = [],
   unlockedIds = [],
   userCoords = null,
+  userName = '',
   focusSignal = 0,
   teammates = [],
   onSelectTreasure,
@@ -113,6 +114,11 @@ function CampusMap({
     if (userCoords && typeof userCoords.lat === 'number' && typeof userCoords.lng === 'number') {
       const dot = document.createElement('div')
       dot.className = 'campus-user-dot'
+      if (userName) {
+        const name = document.createElement('em')
+        name.textContent = userName
+        dot.append(name)
+      }
       const marker = new AMap.Marker({
         position: [userCoords.lng, userCoords.lat],
         content: dot,
@@ -146,7 +152,7 @@ function CampusMap({
       markersRef.current.forEach((marker) => marker.setMap(null))
       markersRef.current = []
     }
-  }, [ready, treasures, unlockedIds, userCoords, teammates])
+  }, [ready, treasures, unlockedIds, userCoords, userName, teammates])
 
   // 首次获得定位时自动居中；点击“定位”按钮时通过 focusSignal 再次居中
   useEffect(() => {

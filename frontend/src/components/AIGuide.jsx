@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from '../services/api'
+import { bearing, distanceMeters, formatDistance } from '../services/geo'
 import Icon from './Icon'
 
 const DEFAULT_SUGGESTIONS = ['这里有什么故事？', '给点提示', '这题到底考什么？']
+const DIRECTION_NAMES = ['正北', '东北', '正东', '东南', '正南', '西南', '正西', '西北']
 
-function AIGuide({ open, treasure, onClose }) {
+function AIGuide({ open, treasure, userCoords, onClose }) {
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
@@ -20,6 +22,16 @@ function AIGuide({ open, treasure, onClose }) {
     treasure && treasure.aiPersona && treasure.aiPersona.name ? treasure.aiPersona : null
   const personaName = persona ? persona.name : '校园向导'
   const personaTitle = persona ? persona.title : 'AI 寻宝助手'
+  const location = treasure && treasure.location
+  const canGuide = Boolean(userCoords && userCoords.lat && location && location.lat)
+  const distance = canGuide ? distanceMeters(userCoords, location) : null
+  const degree = canGuide ? bearing(userCoords, location) : 0
+  const directionName = DIRECTION_NAMES[Math.round(degree / 45) % 8]
+  const navUrl = location && location.lat
+    ? `https://uri.amap.com/navigation?to=${location.lng},${location.lat},${encodeURIComponent(
+        treasure.name || '宝藏点'
+      )}&mode=walk&coordinate=gaode&callnative=1`
+    : ''
 
   useEffect(() => {
     ttsRef.current = tts
@@ -205,6 +217,24 @@ function AIGuide({ open, treasure, onClose }) {
         </div>
 
         <div className="ai-guide-body" ref={bodyRef}>
+          {canGuide && (
+            <div className="ai-direction">
+              <span className="ai-direction-arrow" style={{ transform: `rotate(${degree}deg)` }}>
+                ↑
+              </span>
+              <div className="grow">
+                <strong>距你 {formatDistance(distance)}</strong>
+                <span>
+                  {directionName}方向 · 点右侧打开步行导航
+                </span>
+              </div>
+              {navUrl && (
+                <a className="ai-direction-nav" href={navUrl} target="_blank" rel="noreferrer">
+                  导航
+                </a>
+              )}
+            </div>
+          )}
           {messages.map((message) => (
             <div key={message.id} className={`ai-bubble ${message.role}`}>
               {message.content}

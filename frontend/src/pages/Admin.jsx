@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { api } from '../services/api'
 import AdminAIPanel from '../components/AdminAIPanel'
 import SchoolPanel from '../components/admin/SchoolPanel'
@@ -8,6 +8,7 @@ import ActivityPanel from '../components/admin/ActivityPanel'
 import ApplicationsPanel from '../components/admin/ApplicationsPanel'
 import ChapterPanel from '../components/admin/ChapterPanel'
 import ShopPanel from '../components/admin/ShopPanel'
+import MerchantPanel from '../components/admin/MerchantPanel'
 import NotificationPanel from '../components/admin/NotificationPanel'
 import TreasurePanel from './admin/TreasurePanel'
 import TaskPanel from './admin/TaskPanel'
@@ -20,6 +21,7 @@ const TABS = [
   { key: 'tasks', label: '任务' },
   { key: 'chapters', label: '剧情章节' },
   { key: 'shop', label: '积分商城' },
+  { key: 'merchants', label: '校园商户' },
   { key: 'test', label: '识别测试' },
   { key: 'ai', label: 'AI 出题' },
   { key: 'stats', label: '数据看板' },
@@ -94,6 +96,8 @@ function Admin({ user }) {
         ))}
       </div>
 
+      {/* key 绑定校区：切换校区时强制卸载重挂各面板，让它们各自按新校区重新拉取数据 */}
+      <Fragment key={schoolKey}>
       {activeTab === 'treasures' && (
         <TreasurePanel
           treasures={treasures}
@@ -110,6 +114,7 @@ function Admin({ user }) {
       {activeTab === 'chapters' && <ChapterPanel treasures={treasures} />}
 
       {activeTab === 'shop' && <ShopPanel />}
+      {activeTab === 'merchants' && <MerchantPanel />}
 
       {activeTab === 'stats' && <StatsPanel isSuperAdmin={superAdmin} />}
 
@@ -126,6 +131,7 @@ function Admin({ user }) {
       {activeTab === 'ai' && <AdminAIPanel onApplied={loadData} />}
 
       {activeTab === 'test' && <RecognitionTestPanel />}
+      </Fragment>
     </div>
   )
 }

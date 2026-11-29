@@ -85,26 +85,36 @@ function NavBar() {
     return ''
   })()
 
+  // 聊天页与后台页面隐藏悬浮快捷按钮，避免遮挡输入框、表单按钮
+  const showQuickActions =
+    !location.pathname.startsWith('/chat') && !location.pathname.startsWith('/admin')
+
   return (
     <nav className="nav-bar">
-      <button
-        className={`nav-chat ${location.pathname.startsWith('/chat') ? 'active' : ''}`}
-        onClick={() => navigate('/chat')}
-        aria-label="消息"
-      >
-        <Icon name="chat" size={20} />
-        {chatUnread > 0 && (
-          <span className="nav-bell-dot">{chatUnread > 99 ? '99+' : chatUnread}</span>
-        )}
-      </button>
-      <button
-        className={`nav-bell ${location.pathname.startsWith('/notifications') ? 'active' : ''}`}
-        onClick={() => navigate('/notifications')}
-        aria-label="通知"
-      >
-        <Icon name="bell" size={20} />
-        {unread > 0 && <span className="nav-bell-dot">{unread > 99 ? '99+' : unread}</span>}
-      </button>
+      {showQuickActions && (
+        <>
+          <button
+            className={`nav-chat ${location.pathname.startsWith('/chat') ? 'active' : ''}`}
+            onClick={() => navigate('/chat')}
+            aria-label="消息"
+          >
+            <Icon name="chat" size={20} />
+            {chatUnread > 0 && (
+              <span className="nav-bell-dot">{chatUnread > 99 ? '99+' : chatUnread}</span>
+            )}
+          </button>
+          <button
+            className={`nav-bell ${
+              location.pathname.startsWith('/notifications') ? 'active' : ''
+            }`}
+            onClick={() => navigate('/notifications')}
+            aria-label="通知"
+          >
+            <Icon name="bell" size={20} />
+            {unread > 0 && <span className="nav-bell-dot">{unread > 99 ? '99+' : unread}</span>}
+          </button>
+        </>
+      )}
       {navItems.map((item) => {
         const active = activeTab === item.id
         if (item.fab) {

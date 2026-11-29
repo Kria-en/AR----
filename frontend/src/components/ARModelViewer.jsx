@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { createChestScene } from '../services/chestScene'
 
 // 3D 宝箱渲染容器：负责 renderer / 相机 / 尺寸，场景内容见 services/chestScene.js
@@ -36,6 +37,17 @@ function ARModelViewer({ modelUrl, open = false, className = 'ar-model', quality
 
     const chest = createChestScene({ modelUrl, quality })
 
+    // 室内环境贴图：让金属包边与木质表面有真实反射，避免发黑
+    let envTexture = null
+    let pmrem = null
+    try {
+      pmrem = new THREE.PMREMGenerator(renderer)
+      envTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
+      chest.scene.environment = envTexture
+    } catch (err) {
+      // 环境贴图生成失败不影响渲染
+    }
+
     let lastTime = performance.now()
     let raf = 0
     const animate = () => {
@@ -65,6 +77,8 @@ function ARModelViewer({ modelUrl, open = false, className = 'ar-model', quality
       cancelAnimationFrame(raf)
       observer.disconnect()
       chest.dispose()
+      if (envTexture) envTexture.dispose()
+      if (pmrem) pmrem.dispose()
       renderer.dispose()
       if (renderer.domElement.parentNode) {
         renderer.domElement.parentNode.removeChild(renderer.domElement)

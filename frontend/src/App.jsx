@@ -1,10 +1,11 @@
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { lazy, Suspense, useState, useEffect } from 'react'
 import Login from './pages/Login'
 import Register from './pages/Register'
 import Apply from './pages/Apply'
 import Notifications from './pages/Notifications'
 import NavBar from './components/NavBar'
+import Icon from './components/Icon'
 import { ToastProvider } from './components/Toast'
 import { SchoolProvider } from './context/SchoolContext'
 import { api } from './services/api'
@@ -16,8 +17,12 @@ const Map = lazy(() => import('./pages/Map'))
 const AR = lazy(() => import('./pages/AR'))
 const Tasks = lazy(() => import('./pages/Tasks'))
 const Chapters = lazy(() => import('./pages/Chapters'))
+const Activities = lazy(() => import('./pages/Activities'))
+const RaceArena = lazy(() => import('./pages/RaceArena'))
 const Shop = lazy(() => import('./pages/Shop'))
+const MerchantDetail = lazy(() => import('./pages/MerchantDetail'))
 const Chat = lazy(() => import('./pages/Chat'))
+const Friends = lazy(() => import('./pages/Friends'))
 const Leaderboard = lazy(() => import('./pages/Leaderboard'))
 const Profile = lazy(() => import('./pages/Profile'))
 const Admin = lazy(() => import('./pages/Admin'))
@@ -31,11 +36,31 @@ function PageFallback() {
   )
 }
 
+// 二级页面统一显示左上角返回按钮（底部导航的一级页面除外）
+const BACK_ROUTE = /^\/(shop|tasks|chapters|friends|notifications|admin|activities|merchants)(\/|$)/
+
 function Shell({ user, children }) {
   const location = useLocation()
+  const navigate = useNavigate()
   const hideNav = location.pathname === '/ar-preview'
+  const showBack = BACK_ROUTE.test(location.pathname)
+
+  const goBack = () => {
+    // 有站内历史时返回上一页，直接打开链接时回到首页
+    if (window.history.state && window.history.state.idx > 0) navigate(-1)
+    else navigate('/')
+  }
+
   return (
     <div className={`app-container ${user ? '' : 'no-nav'} ${hideNav ? 'no-nav' : ''}`}>
+      {showBack && (
+        <div className="back-bar">
+          <button type="button" className="back-btn" onClick={goBack} aria-label="返回">
+            <Icon name="chevron" size={18} />
+            <span>返回</span>
+          </button>
+        </div>
+      )}
       {children}
       {user && !hideNav && <NavBar />}
     </div>
@@ -102,10 +127,27 @@ function App() {
               <Route path="/tasks" element={user ? <Tasks user={user} setUser={setUser} /> : <Navigate to="/login" />} />
               <Route path="/chapters" element={user ? <Chapters user={user} /> : <Navigate to="/login" />} />
               <Route
+                path="/activities"
+                element={user ? <Activities user={user} refreshUser={refreshUser} /> : <Navigate to="/login" />}
+              />
+              <Route
+                path="/activities/:id/race"
+                element={user ? <RaceArena user={user} /> : <Navigate to="/login" />}
+              />
+              <Route
+                path="/activities/:id"
+                element={user ? <Activities user={user} refreshUser={refreshUser} /> : <Navigate to="/login" />}
+              />
+              <Route
                 path="/shop"
                 element={user ? <Shop user={user} refreshUser={refreshUser} /> : <Navigate to="/login" />}
               />
+              <Route
+                path="/merchants/:id"
+                element={user ? <MerchantDetail /> : <Navigate to="/login" />}
+              />
               <Route path="/chat" element={user ? <Chat user={user} /> : <Navigate to="/login" />} />
+              <Route path="/friends" element={user ? <Friends /> : <Navigate to="/login" />} />
               <Route path="/leaderboard" element={user ? <Leaderboard user={user} /> : <Navigate to="/login" />} />
               <Route
                 path="/notifications"
