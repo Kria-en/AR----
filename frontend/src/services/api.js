@@ -163,6 +163,31 @@ export const api = {
       request(`/admins/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
     remove: (id) => request(`/admins/${id}`, { method: 'DELETE' })
   },
+  adminUsers: {
+    list: ({ keyword = '', role = 'all', schoolId = '', page = 1, pageSize = 20 } = {}) => {
+      const params = new URLSearchParams({
+        keyword,
+        role,
+        page: String(page),
+        pageSize: String(pageSize)
+      })
+      if (schoolId) params.set('schoolId', schoolId)
+      return request(`/admin/users?${params.toString()}`)
+    },
+    update: (id, data) =>
+      request(`/admin/users/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    resetPassword: (id, password) =>
+      request(`/admin/users/${id}/reset-password`, {
+        method: 'POST',
+        body: JSON.stringify({ password })
+      }),
+    remove: (id) => request(`/admin/users/${id}`, { method: 'DELETE' }),
+    bulkRemove: (ids) =>
+      request('/admin/users/bulk-delete', {
+        method: 'POST',
+        body: JSON.stringify({ ids })
+      })
+  },
   activities: {
     active: () => request('/activities/active'),
     list: () => request('/activities'),
@@ -172,6 +197,31 @@ export const api = {
     checkin: (id) => request(`/activities/${id}/checkin`, { method: 'POST' }),
     result: (id) => request(`/activities/${id}/result`),
     treasures: (id) => request(`/activities/${id}/treasures`)
+  },
+  journey: {
+    get: () => request('/journey/jxau-first-stop'),
+    answer: (stationId, stepId, answer) =>
+      request('/journey/jxau-first-stop/answer', {
+        method: 'POST',
+        body: JSON.stringify({ stationId, stepId, answer })
+      }),
+    hint: (stationId, stepId, level, mode) =>
+      request('/journey/jxau-first-stop/hint', {
+        method: 'POST',
+        body: JSON.stringify({ stationId, stepId, level, mode })
+      }),
+    // 现场 AR 识别成功后登记地标事件（幂等）
+    verifyLandmark: (stationId, markerId) =>
+      request('/journey/jxau-first-stop/landmark', {
+        method: 'POST',
+        body: JSON.stringify({ stationId, markerId, source: 'ar' })
+      }),
+    // 仅开发环境可用：模拟地标识别事件
+    mockLandmark: (stationId, markerId) =>
+      request('/journey/jxau-first-stop/landmark', {
+        method: 'POST',
+        body: JSON.stringify({ stationId, markerId })
+      })
   },
   chapters: {
     list: () => request('/chapters'),
@@ -309,3 +359,6 @@ export const api = {
       request('/ai/identify', { method: 'POST', body: JSON.stringify({ image, candidates }) })
   }
 }
+
+// 兼容部分页面使用默认导入（与具名导出指向同一实例）
+export default api

@@ -146,12 +146,14 @@ async function chat(options) {
   }
 
   let lastError = null;
-  for (let attempt = 0; attempt < 2; attempt++) {
+  // 提示类请求对延迟敏感，可传 retry:false 只尝试一次，超时后立刻由调用方降级
+  const attempts = options && options.retry === false ? 1 : 2;
+  for (let attempt = 0; attempt < attempts; attempt++) {
     try {
       return await requestOnce({ ...options, json: Boolean(options.json) });
     } catch (error) {
       lastError = error;
-      if (!isRetryable(error) || attempt === 1) break;
+      if (!isRetryable(error) || attempt === attempts - 1) break;
       await sleep(400);
     }
   }

@@ -12,12 +12,14 @@ const { assertConfig } = require('./config');
 const { optionalAuth } = require('./middleware/auth');
 const User = require('./models/User');
 const Team = require('./models/Team');
+const TeamLocation = require('./models/TeamLocation');
 const Activity = require('./models/Activity');
 const { resolveSchool } = require('./middleware/school');
 const { auditWrites } = require('./middleware/audit');
 const { leaderboardRoom, activityRoom, schoolRoom, userRoom } = require('./utils/realtime');
 const { buildRaceSnapshot } = require('./services/race');
 const chat = require('./services/chat');
+const { initRedis, initRealtime, closeRedis } = require('./services/redis');
 const { UPLOAD_BASE_DIR } = require('./services/assetStore');
 const {
   createRequestLogger,
@@ -37,6 +39,7 @@ const schoolRoutes = require('./routes/schools');
 const activityRoutes = require('./routes/activities');
 const adminStatsRoutes = require('./routes/adminStats');
 const adminContentRoutes = require('./routes/adminContent');
+const adminUserRoutes = require('./routes/adminUsers');
 const aiRoutes = require('./routes/ai');
 const teamRoutes = require('./routes/teams');
 const systemRoutes = require('./routes/system');
@@ -49,6 +52,7 @@ const friendRoutes = require('./routes/friends');
 const memoryRoutes = require('./routes/memories');
 const assetRoutes = require('./routes/assets');
 const merchantRoutes = require('./routes/merchants');
+const journeyRoutes = require('./routes/journey');
 
 const config = assertConfig();
 
@@ -117,6 +121,7 @@ app.use('/api/tasks', taskRoutes);
 app.use('/api/leaderboard', leaderboardRoutes);
 app.use('/api/schools', schoolRoutes);
 app.use('/api/activities', activityRoutes);
+app.use('/api/admin/users', adminUserRoutes);
 app.use('/api/admin', adminStatsRoutes);
 app.use('/api/admin', adminContentRoutes);
 app.use('/api/ai', aiRoutes);
@@ -131,6 +136,7 @@ app.use('/api/friends', friendRoutes);
 app.use('/api/memories', memoryRoutes);
 app.use('/api/assets', assetRoutes);
 app.use('/api/merchants', merchantRoutes);
+app.use('/api/journey', journeyRoutes);
 
 // 生产环境托管前端构建产物：API 之外的路由回退到 index.html
 const frontendDist = path.resolve(
@@ -150,8 +156,7 @@ if (fs.existsSync(path.join(frontendDist, 'index.html'))) {
 app.use(notFoundHandler);
 app.use(errorHandler);
 
-// 组队位置：内存保存最近一次上报，用于新加入成员的快照
-const teamLocations = new Map();
+// 组队位置：统一存 TeamLocation（带 TTL），多实例共享
 const teamRoom = (teamId) => `team:${teamId}`;
 
 io.on('connection', (socket) => {
@@ -282,12 +287,21 @@ io.on('connection', (socket) => {
       socket.data.nickname = user.nickname;
 
       // 只返回 5 分钟内的位置，避免展示早已离线的队友
-      const positions = teamLocations.get(teamId);
-      const members = positions
-        ? Array.from(positions.values()).filter(
-            (item) => Date.now() - Number(item.at || 0) < 5 * 60 * 1000
-          )
-        : [];
+      const since = new Date(Date.now() - 5 * 60 * 1000);
+      const rows = await TeamLocation.find({
+        teamId,
+        updatedAt: { $gte: since }
+      })
+        .select('userId nickname lat lng accuracy updatedAt')
+        .lean();
+      const members = rows.map((row) => ({
+        userId: String(row.userId),
+        nickname: row.nickname || '队友',
+        lat: row.lat,
+        lng: row.lng,
+        accuracy: row.accuracy,
+        at: new Date(row.updatedAt).getTime()
+      }));
       // 显式回执：客户端收到后再上报自己的位置，避免 join 未完成时位置被丢弃
       socket.emit('team:joined', { teamId, members });
     } catch (err) {
@@ -295,7 +309,7 @@ io.on('connection', (socket) => {
     }
   });
 
-  // 队员位置上报：只接受合法经纬度，内存保留最新位置
+  // 队员位置上报：只接受合法经纬度，落库后广播给同队成员
   socket.on('team:location', (payload = {}) => {
     const teamId = socket.data.teamId;
     if (!teamId || !socket.data.userId) return;
@@ -313,19 +327,25 @@ io.on('connection', (socket) => {
       accuracy: Number.isFinite(accuracy) ? accuracy : null,
       at: Date.now()
     };
-    if (!teamLocations.has(teamId)) teamLocations.set(teamId, new Map());
-    teamLocations.get(teamId).set(socket.data.userId, entry);
+    TeamLocation.findOneAndUpdate(
+      { teamId, userId: socket.data.userId },
+      {
+        $set: {
+          nickname: socket.data.nickname || '',
+          lat,
+          lng,
+          accuracy: Number.isFinite(accuracy) ? accuracy : null,
+          updatedAt: new Date()
+        }
+      },
+      { upsert: true }
+    ).catch((err) => console.error('[team] 位置入库失败:', err.message));
     io.to(teamRoom(teamId)).emit('team:location', entry);
   });
 
   socket.on('disconnect', () => {
     const teamId = socket.data.teamId;
     if (teamId) {
-      const positions = teamLocations.get(teamId);
-      if (positions) {
-        positions.delete(socket.data.userId);
-        if (positions.size === 0) teamLocations.delete(teamId);
-      }
       io.to(teamRoom(teamId)).emit('team:left', { userId: socket.data.userId });
     }
     console.log('User disconnected:', socket.id);
@@ -360,6 +380,11 @@ function shutdown(signal) {
 
   server.close(async () => {
     try {
+      await closeRedis();
+    } catch (err) {
+      console.error('[server] 关闭 Redis 连接失败:', err.message);
+    }
+    try {
       await mongoose.connection.close();
     } catch (err) {
       console.error('[server] 关闭数据库连接失败:', err.message);
@@ -393,6 +418,18 @@ async function start() {
     connected = await connectDatabase();
   }
   if (!connected) process.exit(1);
+
+  try {
+    await initRedis();
+    const realtime = await initRealtime();
+    if (realtime) {
+      const { createAdapter } = require('@socket.io/redis-adapter');
+      io.adapter(createAdapter(realtime.pubClient, realtime.subClient));
+      console.log('[realtime] Redis adapter enabled');
+    }
+  } catch (err) {
+    console.error('[realtime] Redis 初始化失败，退回单进程模式:', err.message);
+  }
 
   server.on('error', (err) => {
     if (err.code === 'EADDRINUSE') {

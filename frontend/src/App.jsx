@@ -6,6 +6,7 @@ import Apply from './pages/Apply'
 import Notifications from './pages/Notifications'
 import NavBar from './components/NavBar'
 import Icon from './components/Icon'
+import UpdateBanner from './components/UpdateBanner'
 import { ToastProvider } from './components/Toast'
 import { SchoolProvider } from './context/SchoolContext'
 import { api } from './services/api'
@@ -27,6 +28,9 @@ const Leaderboard = lazy(() => import('./pages/Leaderboard'))
 const Profile = lazy(() => import('./pages/Profile'))
 const Admin = lazy(() => import('./pages/Admin'))
 const ARPreview = lazy(() => import('./pages/ARPreview'))
+const Journey = lazy(() => import('./pages/Journey'))
+const JourneyAR = lazy(() => import('./pages/JourneyAR'))
+const TryTrial = lazy(() => import('./pages/TryTrial'))
 
 function PageFallback() {
   return (
@@ -37,13 +41,16 @@ function PageFallback() {
 }
 
 // 二级页面统一显示左上角返回按钮（底部导航的一级页面除外）
-const BACK_ROUTE = /^\/(shop|tasks|chapters|friends|notifications|admin|activities|merchants)(\/|$)/
+const BACK_ROUTE = /^\/(shop|tasks|chapters|journey|friends|notifications|admin|activities|merchants)(\/|$)/
 
 function Shell({ user, children }) {
   const location = useLocation()
   const navigate = useNavigate()
-  const hideNav = location.pathname === '/ar-preview'
-  const showBack = BACK_ROUTE.test(location.pathname)
+  const hideNav =
+    location.pathname === '/ar-preview' ||
+    location.pathname === '/try' ||
+    /^\/journey\/[^/]+\/ar$/.test(location.pathname)
+  const showBack = BACK_ROUTE.test(location.pathname) && !/\/ar$/.test(location.pathname)
 
   const goBack = () => {
     // 有站内历史时返回上一页，直接打开链接时回到首页
@@ -126,6 +133,15 @@ function App() {
               />
               <Route path="/tasks" element={user ? <Tasks user={user} setUser={setUser} /> : <Navigate to="/login" />} />
               <Route path="/chapters" element={user ? <Chapters user={user} /> : <Navigate to="/login" />} />
+              {/* 公开试玩 /try 无需登录；现场识别沿用受保护的三站路线 */}
+              <Route path="/try" element={<TryTrial />} />
+              <Route
+                path="/journey/:stationId/ar"
+                element={user ? <JourneyAR /> : <Navigate to="/login" />}
+              />
+              <Route path="/journey" element={user ? <Journey user={user} /> : <Navigate to="/login" />} />
+              <Route path="/journey/complete" element={user ? <Journey user={user} /> : <Navigate to="/login" />} />
+              <Route path="/journey/:stationId" element={user ? <Journey user={user} /> : <Navigate to="/login" />} />
               <Route
                 path="/activities"
                 element={user ? <Activities user={user} refreshUser={refreshUser} /> : <Navigate to="/login" />}
@@ -180,6 +196,7 @@ function App() {
           </Shell>
         </BrowserRouter>
       </SchoolProvider>
+      <UpdateBanner />
     </ToastProvider>
   )
 }

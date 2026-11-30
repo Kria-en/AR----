@@ -30,6 +30,8 @@ const userSchema = new mongoose.Schema({
   isAdmin: { type: Boolean, default: false },
   // 会话版本：登出时自增，使已签发的 JWT 立即失效
   tokenVersion: { type: Number, default: 0 },
+  // 探索手册进度："journeyId:stationId:stepId"，重复提交只保留一条
+  journeySteps: [{ type: String }],
   createdAt: { type: Date, default: Date.now }
 });
 

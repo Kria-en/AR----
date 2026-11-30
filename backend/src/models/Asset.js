@@ -1,13 +1,16 @@
 const mongoose = require('mongoose');
 
-// 云端图片资产：直接存入数据库（Atlas），避免部署重启后本地文件丢失
+// 图片资产：新数据写入对象存储，仅历史数据保留在数据库。
+// 迁移后 data 被清空，读取接口会 301 跳转到 url。
 const assetSchema = new mongoose.Schema(
   {
     hash: { type: String, required: true, unique: true, index: true },
     contentType: { type: String, required: true },
     ext: { type: String, default: 'jpg' },
     size: { type: Number, default: 0 },
-    data: { type: Buffer, required: true }
+    storage: { type: String, enum: ['mongo', 's3'], default: 'mongo' },
+    url: { type: String },
+    data: { type: Buffer }
   },
   { timestamps: true }
 );

@@ -16,8 +16,8 @@ function signToken(user) {
 }
 
 // 登录/注册限流：单进程内存实现，单实例部署足够；多实例需换 Redis
-const loginLimiter = createRateLimiter({ windowMs: 60000, max: 10 });
-const registerLimiter = createRateLimiter({ windowMs: 60000, max: 5 });
+const loginLimiter = createRateLimiter({ windowMs: 60000, max: 10, name: 'login' });
+const registerLimiter = createRateLimiter({ windowMs: 60000, max: 5, name: 'register' });
 
 function clientKey(req) {
   return req.ip || (req.connection && req.connection.remoteAddress) || 'unknown';
@@ -29,7 +29,7 @@ function rateLimited(res) {
 
 router.post('/register', async (req, res) => {
   try {
-    if (!registerLimiter(clientKey(req))) return rateLimited(res);
+    if (!(await registerLimiter(clientKey(req)))) return rateLimited(res);
 
     const body = req.body || {};
     const username = String(body.username || '').trim();
@@ -95,7 +95,7 @@ router.post('/register', async (req, res) => {
 
 router.post('/login', async (req, res) => {
   try {
-    if (!loginLimiter(clientKey(req))) return rateLimited(res);
+    if (!(await loginLimiter(clientKey(req)))) return rateLimited(res);
 
     const { username, password } = req.body || {};
     const user = await User.findOne({ username });

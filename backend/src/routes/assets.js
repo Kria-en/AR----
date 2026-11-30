@@ -10,9 +10,14 @@ router.get('/:id', async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(404).json({ error: '图片不存在' });
     }
-    const asset = await Asset.findById(req.params.id).select('data contentType').lean();
-    if (!asset || !asset.data) {
+    const asset = await Asset.findById(req.params.id).select('url data contentType').lean();
+    if (!asset) {
       return res.status(404).json({ error: '图片不存在' });
+    }
+    // 已迁移到对象存储的历史图片：直接跳转，浏览器会缓存 301
+    if (asset.url) {
+      res.set('Cache-Control', 'public, max-age=86400');
+      return res.redirect(301, asset.url);
     }
     // lean() 读取 Buffer 字段会得到 BSON Binary，需转回 Node Buffer 再返回；
     // 直接 res.send(Binary) 会被当成对象序列化成 base64 文本，导致 img 破图

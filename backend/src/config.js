@@ -50,6 +50,33 @@ function validateConfig(env = {}) {
     errors.push('CORS_ORIGIN 未配置，生产环境必须显式指定允许的前端域名');
   }
 
+  // 对象存储为可选项；支持独立 S3_* 变量或单个 ASSET_STORAGE JSON 变量
+  const assetStorageRaw = String(env.ASSET_STORAGE || '').trim();
+  if (assetStorageRaw) {
+    let parsed = null;
+    try {
+      parsed = JSON.parse(assetStorageRaw);
+    } catch (err) {
+      parsed = null;
+    }
+    if (!parsed || typeof parsed !== 'object') {
+      errors.push('ASSET_STORAGE 必须是合法的 JSON 对象');
+    } else {
+      const required = ['endpoint', 'bucket', 'accessKeyId', 'secretAccessKey', 'publicBaseUrl'];
+      const missing = required.filter((key) => !String(parsed[key] || '').trim());
+      if (missing.length > 0) {
+        errors.push(`ASSET_STORAGE 缺少字段：${missing.join('、')}`);
+      }
+    }
+  } else {
+    const s3Keys = ['S3_BUCKET', 'S3_ENDPOINT', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY', 'S3_PUBLIC_BASE_URL'];
+    const s3Provided = s3Keys.filter((key) => String(env[key] || '').trim());
+    if (s3Provided.length > 0 && s3Provided.length < s3Keys.length) {
+      const missing = s3Keys.filter((key) => !String(env[key] || '').trim());
+      errors.push(`对象存储配置不完整，缺少：${missing.join('、')}`);
+    }
+  }
+
   const logLevel = LOG_LEVELS.includes(env.LOG_LEVEL) ? env.LOG_LEVEL : 'info';
 
   return {

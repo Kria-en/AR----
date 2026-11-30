@@ -10,16 +10,20 @@
     "seed": "node scripts/seedDemo.js",
     "seed:jxau": "node scripts/seedJxauEast.js",
     "migrate:schools": "node scripts/migrateSchools.js",
-    "migrate:images": "node scripts/migrateImages.js"
+    "migrate:images": "node scripts/migrateImages.js",
+    "migrate:assets": "node scripts/migrateAssetsToS3.js"
   },
   "dependencies": {
-    "express": "^4.18.2",
-    "mongoose": "^8.0.0",
+    "@aws-sdk/client-s3": "^3.1180.0",
+    "@socket.io/redis-adapter": "^8.3.0",
     "bcryptjs": "^2.4.3",
-    "jsonwebtoken": "^9.0.2",
-    "socket.io": "^4.6.1",
     "cors": "^2.8.5",
-    "dotenv": "^16.3.1"
+    "dotenv": "^16.3.1",
+    "express": "^4.18.2",
+    "jsonwebtoken": "^9.0.2",
+    "mongoose": "^8.0.0",
+    "redis": "^4.7.1",
+    "socket.io": "^4.6.1"
   },
   "devDependencies": {
     "nodemon": "^3.0.1"

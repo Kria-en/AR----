@@ -1,16 +1,18 @@
-/* 校园AR寻宝 Service Worker：离线壳 + 静态资源缓存优先，API 始终走网络 */
-const VERSION = 'v6'
+/* 校园AR寻宝 Service Worker：离线壳 + 静态资源缓存优先，API 始终走网络。
+   版本号在构建时注入，每次部署都会生成新的缓存命名空间，避免旧缓存长期堆积。 */
+const VERSION = '__SW_VERSION__'
 const SHELL_CACHE = `shell-${VERSION}`
 const RUNTIME_CACHE = `runtime-${VERSION}`
 const SHELL_ASSETS = ['/index.html', '/manifest.webmanifest', '/icon.svg']
+const MAX_RUNTIME_ENTRIES = 80
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches
-      .open(SHELL_CACHE)
-      .then((cache) => cache.addAll(SHELL_ASSETS))
-      .then(() => self.skipWaiting())
-  )
+  event.waitUntil(caches.open(SHELL_CACHE).then((cache) => cache.addAll(SHELL_ASSETS)))
+})
+
+// 更新由页面提示后主动触发，避免静默刷新打断用户操作
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting()
 })
 
 self.addEventListener('activate', (event) => {
@@ -18,11 +20,21 @@ self.addEventListener('activate', (event) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(keys.filter((key) => !key.includes(VERSION)).map((key) => caches.delete(key)))
+        Promise.all(
+          keys.filter((key) => !key.endsWith(`-${VERSION}`)).map((key) => caches.delete(key))
+        )
       )
       .then(() => self.clients.claim())
   )
 })
+
+// 控制运行时缓存体积：超出的按插入顺序删除最旧条目
+async function trimCache(cacheName, maxEntries) {
+  const cache = await caches.open(cacheName)
+  const keys = await cache.keys()
+  if (keys.length <= maxEntries) return
+  await Promise.all(keys.slice(0, keys.length - maxEntries).map((key) => cache.delete(key)))
+}
 
 self.addEventListener('fetch', (event) => {
   const { request } = event
@@ -61,7 +73,11 @@ self.addEventListener('fetch', (event) => {
           .then((response) => {
             if (response.ok && response.type === 'basic') {
               const copy = response.clone()
-              caches.open(RUNTIME_CACHE).then((cache) => cache.put(request, copy))
+              caches
+                .open(RUNTIME_CACHE)
+                .then((cache) => cache.put(request, copy))
+                .then(() => trimCache(RUNTIME_CACHE, MAX_RUNTIME_ENTRIES))
+                .catch(() => {})
             }
             return response
           })

@@ -6,7 +6,7 @@ const { geocodeAddress } = require('../services/geocode');
 const router = express.Router();
 
 // 地址解析限流：每 IP 每分钟 20 次，避免被刷高德配额
-const geocodeLimiter = createRateLimiter({ windowMs: 60000, max: 20 });
+const geocodeLimiter = createRateLimiter({ windowMs: 60000, max: 20, name: 'geocode' });
 
 async function readConfig() {
   const config = await SystemConfig.findOne({ key: 'default' }).lean();
@@ -45,7 +45,7 @@ router.put('/map-key', auth, requireSuperAdmin, async (req, res) => {
 
 // 地址转坐标：由后端使用 Web 服务 Key 完成
 router.post('/geocode', auth, requireSuperAdmin, async (req, res) => {
-  if (!geocodeLimiter(req.ip || 'unknown')) {
+  if (!(await geocodeLimiter(req.ip || 'unknown'))) {
     return res.status(429).json({ error: '操作过于频繁，请稍后再试', code: 'RATE_LIMITED' });
   }
   try {

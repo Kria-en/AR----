@@ -18,19 +18,27 @@ const { AIError } = require('../services/llm');
 
 const router = express.Router();
 
-const generateLimiter = createRateLimiter({ windowMs: 60000, max: 20 });
-const guideLimiter = createRateLimiter({ windowMs: 60000, max: 15 });
-const identifyLimiter = createRateLimiter({ windowMs: 60000, max: 10 });
-const schoolJobLimiter = createRateLimiter({ windowMs: 10 * 60000, max: 2 });
+const generateLimiter = createRateLimiter({ windowMs: 60000, max: 20, name: 'ai-generate' });
+const guideLimiter = createRateLimiter({ windowMs: 60000, max: 15, name: 'ai-guide' });
+const identifyLimiter = createRateLimiter({ windowMs: 60000, max: 10, name: 'ai-identify' });
+const schoolJobLimiter = createRateLimiter({
+  windowMs: 10 * 60000,
+  max: 2,
+  name: 'ai-school-job'
+});
 const MAX_IMAGE_LENGTH = 1.5 * 1024 * 1024;
 
 function guard(limiter) {
-  return (req, res, next) => {
-    const key = String(req.user._id);
-    if (!limiter(key)) {
-      return res.status(429).json({ error: '操作太频繁，请稍后再试', code: 'RATE_LIMITED' });
+  return async (req, res, next) => {
+    try {
+      const key = String(req.user._id);
+      if (!(await limiter(key))) {
+        return res.status(429).json({ error: '操作太频繁，请稍后再试', code: 'RATE_LIMITED' });
+      }
+      next();
+    } catch (err) {
+      next(err);
     }
-    next();
   };
 }
 
@@ -92,9 +100,9 @@ router.post('/apply', auth, requireAdmin, guard(generateLimiter), async (req, re
 });
 
 // 整校批量生成：返回 jobId，进度通过 SSE 推送
-router.post('/generate-school', auth, requireAdmin, requireSchool, (req, res) => {
+router.post('/generate-school', auth, requireAdmin, requireSchool, async (req, res) => {
   const key = String(req.user._id);
-  if (!schoolJobLimiter(key)) {
+  if (!(await schoolJobLimiter(key))) {
     return res.status(429).json({ error: '整校生成过于频繁，请 10 分钟后再试', code: 'RATE_LIMITED' });
   }
   const job = createJob({

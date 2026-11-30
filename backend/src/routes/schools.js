@@ -25,7 +25,7 @@ const PUBLIC_FIELDS =
 const CODE_RE = /^[a-z0-9_-]{2,32}$/;
 
 // 公开申请限流：每 IP 每小时最多 5 次
-const applyLimiter = createRateLimiter({ windowMs: 60 * 60 * 1000, max: 5 });
+const applyLimiter = createRateLimiter({ windowMs: 60 * 60 * 1000, max: 5, name: 'school-apply' });
 
 // 生成未被占用的邀请码
 async function uniqueInviteCode() {
@@ -151,7 +151,7 @@ router.get('/', optionalAuth, async (req, res) => {
 router.post('/apply', async (req, res) => {
   try {
     const key = req.ip || (req.connection && req.connection.remoteAddress) || 'unknown';
-    if (!applyLimiter(key)) {
+    if (!(await applyLimiter(key))) {
       return res.status(429).json({ error: '申请过于频繁，请稍后再试', code: 'RATE_LIMITED' });
     }
 

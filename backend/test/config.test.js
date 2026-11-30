@@ -65,3 +65,54 @@ test('开发环境未配置 CORS 时使用本地默认值', () => {
   assert.ok(result.config.corsOrigin.includes('http://localhost:5174'));
   assert.ok(result.config.corsOrigin.includes('http://localhost:4173'));
 });
+
+test('对象存储配置不完整会报错', () => {
+  const result = validateConfig({
+    ...BASE,
+    S3_BUCKET: 'campus-assets',
+    S3_ENDPOINT: 'https://s3.example.com'
+  });
+  assert.equal(result.ok, false);
+  assert.ok(result.errors.some((msg) => msg.includes('对象存储配置不完整')));
+});
+
+test('对象存储配置完整时通过', () => {
+  const result = validateConfig({
+    ...BASE,
+    S3_BUCKET: 'campus-assets',
+    S3_ENDPOINT: 'https://s3.example.com',
+    S3_ACCESS_KEY_ID: 'key',
+    S3_SECRET_ACCESS_KEY: 'secret',
+    S3_PUBLIC_BASE_URL: 'https://cdn.example.com'
+  });
+  assert.equal(result.ok, true);
+});
+
+test('ASSET_STORAGE 单个 JSON 变量配置完整时通过', () => {
+  const result = validateConfig({
+    ...BASE,
+    ASSET_STORAGE: JSON.stringify({
+      endpoint: 'https://s3.example.com',
+      bucket: 'campus-assets',
+      accessKeyId: 'key',
+      secretAccessKey: 'secret',
+      publicBaseUrl: 'https://cdn.example.com'
+    })
+  });
+  assert.equal(result.ok, true);
+});
+
+test('ASSET_STORAGE 非法 JSON 被拒绝', () => {
+  const result = validateConfig({ ...BASE, ASSET_STORAGE: 'not-json' });
+  assert.equal(result.ok, false);
+  assert.ok(result.errors.some((msg) => msg.includes('ASSET_STORAGE')));
+});
+
+test('ASSET_STORAGE 缺少字段被拒绝', () => {
+  const result = validateConfig({
+    ...BASE,
+    ASSET_STORAGE: JSON.stringify({ endpoint: 'https://s3.example.com' })
+  });
+  assert.equal(result.ok, false);
+  assert.ok(result.errors.some((msg) => msg.includes('ASSET_STORAGE')));
+});
