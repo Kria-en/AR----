@@ -335,7 +335,8 @@ function ShopPanel() {
       </div>
 
       {showForm && (
-        <div className="card">
+        <div className="modal-backdrop" onClick={() => setShowForm(false)}>
+          <div className="modal" onClick={(event) => event.stopPropagation()}>
           <h3 className="card-title">{form.id ? '编辑商品' : '上架商品'}</h3>
           <form onSubmit={handleSubmit}>
             <div className="input-group">
@@ -492,6 +493,7 @@ function ShopPanel() {
               </button>
             </div>
           </form>
+          </div>
         </div>
       )}
 

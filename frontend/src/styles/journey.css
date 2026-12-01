@@ -22,12 +22,12 @@
   overflow: hidden;
   padding: 24px 20px 22px;
   border-radius: 18px;
-  border: 1px solid rgba(201, 168, 106, 0.38);
+  border: 1px solid rgba(143, 106, 36, 0.42);
   background:
-    radial-gradient(120% 90% at 100% 0%, rgba(201, 168, 106, 0.2), transparent 55%),
-    repeating-linear-gradient(0deg, rgba(239, 233, 220, 0.045) 0 1px, transparent 1px 27px),
-    linear-gradient(160deg, #1c2219 0%, #10140f 70%);
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.38);
+    radial-gradient(120% 90% at 100% 0%, rgba(143, 106, 36, 0.16), transparent 55%),
+    repeating-linear-gradient(0deg, rgba(74, 58, 34, 0.045) 0 1px, transparent 1px 27px),
+    linear-gradient(160deg, #f8f1e0 0%, #e7d9bd 72%);
+  box-shadow: 0 18px 44px rgba(72, 54, 30, 0.16);
   margin-bottom: 18px;
 }
 
@@ -114,7 +114,7 @@
   position: relative;
   margin-top: 20px;
   padding-top: 14px;
-  border-top: 1px dashed rgba(239, 233, 220, 0.18);
+  border-top: 1px dashed rgba(74, 58, 34, 0.16);
 }
 
 .journey-cover-progress-head {
@@ -135,7 +135,7 @@
   height: 6px;
   margin-top: 8px;
   border-radius: 999px;
-  background: rgba(239, 233, 220, 0.12);
+  background: rgba(74, 58, 34, 0.12);
   overflow: hidden;
 }
 
@@ -165,8 +165,8 @@
   justify-content: center;
   gap: 1px;
   border-radius: 50%;
-  border: 1.5px dashed rgba(239, 233, 220, 0.28);
-  color: rgba(239, 233, 220, 0.34);
+  border: 1.5px dashed rgba(74, 58, 34, 0.28);
+  color: rgba(74, 58, 34, 0.34);
   transition: color 0.3s var(--ease), border-color 0.3s var(--ease), background 0.3s var(--ease);
 }
 
@@ -296,7 +296,7 @@
     transparent 0 27px,
     var(--paper-line) 27px 28px
   );
-  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.26);
+  box-shadow: 0 12px 26px rgba(72, 54, 30, 0.14);
 }
 
 .journey-station-card::after {
@@ -417,12 +417,12 @@
 }
 
 .journey-btn.primary {
-  background: #303a2b;
-  color: #f4ecd9;
+  background: var(--primary);
+  color: var(--on-primary);
 }
 
 .journey-btn.primary:hover {
-  background: #3b4734;
+  background: var(--primary-2);
 }
 
 .journey-btn.seal {
@@ -446,8 +446,8 @@
 }
 
 .journey-btn.light {
-  border-color: rgba(239, 233, 220, 0.24);
-  background: rgba(239, 233, 220, 0.06);
+  border-color: rgba(74, 58, 34, 0.24);
+  background: var(--surface);
   color: var(--text);
 }
 
@@ -761,8 +761,8 @@
 .journey-task {
   padding: 17px 16px;
   border-radius: 12px;
-  border: 1px solid rgba(201, 168, 106, 0.3);
-  background: #141a13;
+  border: 1px solid rgba(143, 106, 36, 0.32);
+  background: var(--bg-elev);
 }
 
 .journey-task-kicker {
@@ -799,7 +799,7 @@
   padding: 12px 13px;
   border: 1px solid var(--border-strong);
   border-radius: 10px;
-  background: rgba(239, 233, 220, 0.045);
+  background: var(--surface);
   color: var(--text);
   text-align: left;
   transition: border-color 0.2s var(--ease), background 0.2s var(--ease);
@@ -929,7 +929,7 @@
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background: rgba(239, 233, 220, 0.1);
+  background: rgba(74, 58, 34, 0.1);
 }
 
 .journey-feedback.correct .journey-feedback-icon,
@@ -997,8 +997,8 @@
   margin-top: 14px;
   padding: 16px;
   border-radius: 12px;
-  border: 1px solid rgba(201, 168, 106, 0.3);
-  background: #141a13;
+  border: 1px solid rgba(143, 106, 36, 0.32);
+  background: var(--bg-elev);
 }
 
 .journey-done-head {
@@ -1080,9 +1080,9 @@
   gap: 12px;
   margin-top: 16px;
   padding: 12px 13px;
-  border: 1px dashed rgba(239, 233, 220, 0.26);
+  border: 1px dashed rgba(74, 58, 34, 0.26);
   border-radius: 10px;
-  background: rgba(239, 233, 220, 0.035);
+  background: var(--surface);
 }
 
 .journey-dev strong {
@@ -1144,7 +1144,7 @@
   background-image:
     radial-gradient(120% 90% at 50% 0%, rgba(255, 255, 255, 0.5), transparent 60%),
     repeating-linear-gradient(0deg, transparent 0 31px, rgba(43, 36, 28, 0.055) 31px 32px);
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.36);
+  box-shadow: 0 20px 50px rgba(72, 54, 30, 0.16);
   text-align: center;
 }
 
@@ -1240,8 +1240,8 @@
   margin-top: 16px;
   padding: 14px;
   border-radius: 12px;
-  border: 1px solid rgba(201, 168, 106, 0.26);
-  background: #141a13;
+  border: 1px solid rgba(143, 106, 36, 0.32);
+  background: var(--bg-elev);
 }
 
 .journey-next-stage strong {
@@ -1271,17 +1271,17 @@
   margin-bottom: 14px;
   padding: 14px 16px;
   border-radius: 14px;
-  border: 1px solid rgba(201, 168, 106, 0.3);
+  border: 1px solid rgba(143, 106, 36, 0.32);
   background:
-    linear-gradient(120deg, rgba(201, 168, 106, 0.1), transparent 55%),
-    #141a13;
+    linear-gradient(120deg, rgba(143, 106, 36, 0.1), transparent 55%),
+    var(--bg-elev);
 }
 
 .journey-guidance.done {
-  border-color: rgba(143, 174, 134, 0.4);
+  border-color: rgba(76, 122, 80, 0.4);
   background:
-    linear-gradient(120deg, rgba(143, 174, 134, 0.12), transparent 55%),
-    #141a13;
+    linear-gradient(120deg, rgba(76, 122, 80, 0.12), transparent 55%),
+    var(--bg-elev);
 }
 
 .journey-guidance-copy {
@@ -1325,7 +1325,7 @@
   padding: 12px 14px;
   border-radius: 12px;
   border: 1px solid var(--border);
-  background: rgba(236, 228, 210, 0.035);
+  background: var(--surface);
 }
 
 .journey-mode.remote {
@@ -1363,7 +1363,7 @@
   padding: 3px;
   border-radius: 999px;
   border: 1px solid var(--border);
-  background: #0d110c;
+  background: var(--surface);
 }
 
 .journey-mode-switch button {
@@ -1389,8 +1389,8 @@
   border-radius: 14px;
   border: 1px solid rgba(201, 168, 106, 0.26);
   background:
-    radial-gradient(120% 100% at 0% 0%, rgba(201, 168, 106, 0.08), transparent 60%),
-    #121711;
+    radial-gradient(120% 100% at 0% 0%, rgba(143, 106, 36, 0.08), transparent 60%),
+    var(--bg-elev);
 }
 
 .journey-guide-head {
@@ -1488,8 +1488,8 @@
   margin-top: 10px;
   padding: 11px 12px;
   border-radius: 10px;
-  border: 1px dashed rgba(201, 168, 106, 0.28);
-  background: rgba(0, 0, 0, 0.14);
+  border: 1px dashed rgba(143, 106, 36, 0.32);
+  background: var(--surface);
 }
 
 .journey-guide-answer-head {
@@ -1592,7 +1592,7 @@
   padding: 15px 16px;
   border-radius: 14px;
   border: 1px solid var(--border);
-  background: #121711;
+  background: var(--bg-elev);
 }
 
 .journey-tips-head {
@@ -1692,12 +1692,12 @@
   border-radius: 13px;
   border: 1px solid rgba(201, 168, 106, 0.28);
   background:
-    radial-gradient(120% 100% at 0% 0%, rgba(201, 168, 106, 0.08), transparent 60%),
-    #121711;
+    radial-gradient(120% 100% at 0% 0%, rgba(143, 106, 36, 0.08), transparent 60%),
+    var(--bg-elev);
 }
 
 .station-guide.remote {
-  border-color: rgba(217, 143, 179, 0.28);
+  border-color: rgba(170, 90, 125, 0.32);
 }
 
 .station-guide-head {
@@ -1792,8 +1792,8 @@
   margin-top: 9px;
   padding: 10px 11px;
   border-radius: 9px;
-  border: 1px dashed rgba(201, 168, 106, 0.3);
-  background: rgba(0, 0, 0, 0.14);
+  border: 1px dashed rgba(143, 106, 36, 0.32);
+  background: var(--surface);
 }
 
 .station-guide-answer-head {

@@ -1,0 +1,42 @@
+﻿[
+    {
+        "markerId":  "jxufe-001",
+        "name":  "蛟桥园校门",
+        "sourceUrl":  "https://p1.ssl.qhimg.com/t01c31b162563e2cd8a.jpg",
+        "query":  "江西财经大学 蛟桥园 校门",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "jxufe-002",
+        "name":  "图文信息大楼",
+        "sourceUrl":  "https://news.jxufe.edu.cn/Files/201437/132848269619.jpg",
+        "query":  "江西财经大学 蛟桥园 图文信息大楼",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "jxufe-003",
+        "name":  "蛟湖",
+        "sourceUrl":  "https://www.jxufe.edu.cn/uploadfile/69/Attachment/d93f60f1a0.jpg",
+        "query":  "江西财经大学 蛟桥园 蛟湖",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "jxufe-004",
+        "name":  "北区体育馆",
+        "sourceUrl":  "https://img.redocn.com/sheying/20160525/jiangxicaijingdaxuetiyuguan_6370443.jpg",
+        "query":  "江西财经大学 体育馆",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "jxufe-005",
+        "name":  "大礼堂",
+        "sourceUrl":  "http://mnews.jxufe.edu.cn/files/RemoteFiles/20130608/372131001.jpg",
+        "query":  "江西财经大学 大礼堂",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    }
+]

@@ -1,0 +1,107 @@
+@use '@/styles/variables.scss' as *;
+
+.card {
+  display: flex;
+  align-items: stretch;
+  padding: $spacing-md;
+  margin-bottom: $spacing-md;
+  background-color: $color-bg-card;
+  border-radius: $radius-lg;
+  box-shadow: $shadow-card;
+  transition: all $transition-base;
+
+  &:active {
+    opacity: 0.9;
+    transform: scale(0.99);
+  }
+}
+
+.cover {
+  width: 140rpx;
+  height: 140rpx;
+  flex-shrink: 0;
+  border-radius: $radius-md;
+  background-color: $color-bg-hover;
+}
+
+.body {
+  flex: 1;
+  min-width: 0;
+  margin-left: $spacing-md;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  font-size: $font-size-lg;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+  @include text-ellipsis;
+}
+
+.badge {
+  flex-shrink: 0;
+  margin-left: $spacing-sm;
+  padding: 4rpx 16rpx;
+  font-size: $font-size-xs;
+  color: $color-primary;
+  background-color: $color-primary-soft;
+  border-radius: $radius-round;
+  white-space: nowrap;
+}
+
+.badgeDone {
+  flex-shrink: 0;
+  margin-left: $spacing-sm;
+  padding: 4rpx 16rpx;
+  font-size: $font-size-xs;
+  color: $color-success;
+  background-color: rgba(48, 209, 88, 0.14);
+  border-radius: $radius-round;
+  white-space: nowrap;
+}
+
+.desc {
+  margin-top: $spacing-xs;
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+  line-height: $line-height-normal;
+  @include text-ellipsis-multi(2);
+}
+
+.meta {
+  display: flex;
+  align-items: center;
+  margin-top: $spacing-sm;
+}
+
+.metaText {
+  margin-right: $spacing-sm;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.dot {
+  width: 10rpx;
+  height: 10rpx;
+  margin-right: 8rpx;
+  border-radius: $radius-round;
+  background-color: $color-border;
+}
+
+.dotActive {
+  width: 10rpx;
+  height: 10rpx;
+  margin-right: 8rpx;
+  border-radius: $radius-round;
+  background-color: $color-primary;
+}

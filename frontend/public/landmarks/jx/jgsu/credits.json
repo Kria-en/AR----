@@ -1,0 +1,42 @@
+﻿[
+    {
+        "markerId":  "jgsu-001",
+        "name":  "井冈山大学新大门",
+        "sourceUrl":  "http://p6.qhimg.com/t0159e2505fc9286e1f.png",
+        "query":  "井冈山大学 新大门",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "jgsu-002",
+        "name":  "井冈山精神博物馆",
+        "sourceUrl":  "https://newbbs-fd.zol-img.com.cn/t_s800x2000/g5/M00/0A/0F/ChMkJ1e696qIN9gUAAN2XKVus0sAAUpCQDvmiAAA3Z0506.jpg",
+        "query":  "井冈山大学 井冈山精神博物馆",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "jgsu-003",
+        "name":  "图书馆",
+        "sourceUrl":  "https://pic.nximg.cn/file/20150302/19291311_102026797000_2.jpg",
+        "query":  "井冈山大学 图书馆",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "jgsu-004",
+        "name":  "映山红文化广场",
+        "sourceUrl":  "http://n.sinaimg.cn/sinacn14/336/w640h496/20180318/b13f-fyshfur2287839.jpg",
+        "query":  "井冈山大学 映山红广场",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "jgsu-005",
+        "name":  "校训石广场",
+        "sourceUrl":  "https://www.niit.edu.cn/_upload/article/images/23/4f/0921548f4248bb37da5468d820dd/784e2368-76d2-4c21-a07a-aa95594faf57.jpg",
+        "query":  "井冈山大学 校训石广场",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    }
+]

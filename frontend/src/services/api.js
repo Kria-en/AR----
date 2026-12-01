@@ -311,6 +311,7 @@ export const api = {
     requests: () => request('/friends/requests'),
     suggestions: () => request('/friends/suggestions'),
     search: (q) => request(`/friends/search?q=${encodeURIComponent(q)}`),
+    profile: (userId) => request(`/friends/users/${userId}`),
     request: (userId) =>
       request('/friends/requests', { method: 'POST', body: JSON.stringify({ userId }) }),
     accept: (id) => request(`/friends/requests/${id}/accept`, { method: 'POST' }),

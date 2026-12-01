@@ -1,0 +1,42 @@
+﻿[
+    {
+        "markerId":  "jxust-001",
+        "name":  "红旗校区大门",
+        "sourceUrl":  "https://www.jxust.edu.cn/__local/2/83/C5/65D06A9584A71489329C443059E_385CE8D0_1696E.jpg",
+        "query":  "江西理工大学 红旗校区 大门",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "jxust-002",
+        "name":  "八角塘",
+        "sourceUrl":  "https://www.jxust.edu.cn/__local/A/23/00/C32B406DBE7149652EC6F3E93E2_CF262A08_1D9374.jpg",
+        "query":  "江西理工大学 八角塘",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "jxust-003",
+        "name":  "图书馆",
+        "sourceUrl":  "https://www.jxust.edu.cn/__local/7/90/E6/BE5AD837078C6F84ADADC0FC305_E59182E2_17BE70.jpg",
+        "query":  "江西理工大学 红旗校区 图书馆",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "jxust-004",
+        "name":  "大礼堂",
+        "sourceUrl":  "https://img.redocn.com/sheying/20171219/yangguangxiadeligongdalitang_9073279.jpg",
+        "query":  "江西理工大学 大礼堂",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "jxust-005",
+        "name":  "教学主楼",
+        "sourceUrl":  "http://news.9ihome.com/upload/images/2023/02/28/188168095551.jpg",
+        "query":  "江西理工大学 教学主楼",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    }
+]

@@ -19,8 +19,12 @@ const { buildRaceSnapshot } = require('../services/race');
 const { emitLeaderboardUpdate, activityRoom, emitRaceProgress } = require('../utils/realtime');
 const router = express.Router();
 
-// 把参考图统一保存为 URL（dataURL 才会被转换，云端优先）
+// 把参考图/封面图统一保存为 URL（dataURL 才会被转换，云端优先）
 async function normalizeImages(payload) {
+  if (payload.image) {
+    const convertedCover = await materializeImages([payload.image]);
+    payload.image = convertedCover[0] || '';
+  }
   if (Array.isArray(payload.landmarkImages)) {
     payload.landmarkImages = await materializeImages(payload.landmarkImages);
     payload.landmarkImage = payload.landmarkImages[0] || '';
@@ -31,15 +35,27 @@ async function normalizeImages(payload) {
   return payload;
 }
 
-// 列表接口保持轻量，排除体积较大的地标参考图与竞赛专属打卡点
+// 列表接口：未设置封面时复用第一张地标参考图；参考图本身不直接返回，控制接口体积
 router.get('/', async (req, res) => {
   try {
     const treasures = await Treasure.find({
       isActive: true,
       isCompetition: { $ne: true },
       ...schoolScope(req)
-    }).select('-landmarkImage -landmarkImages');
-    res.json(treasures);
+    });
+    const list = treasures.map((item) => {
+      const obj = item.toObject();
+      const refs = Array.isArray(obj.landmarkImages) ? obj.landmarkImages.filter(Boolean) : [];
+      const fallback = refs[0] || obj.landmarkImage || '';
+      // 历史 base64 参考图不参与兜底，避免列表接口体积过大
+      if (!obj.image && fallback && !String(fallback).startsWith('data:')) {
+        obj.image = fallback;
+      }
+      delete obj.landmarkImage;
+      delete obj.landmarkImages;
+      return obj;
+    });
+    res.json(list);
   } catch (error) {
     res.status(500).json({ error: '获取宝藏列表失败' });
   }

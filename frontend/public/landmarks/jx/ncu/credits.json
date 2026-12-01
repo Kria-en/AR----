@@ -1,0 +1,42 @@
+﻿[
+    {
+        "markerId":  "ncu-001",
+        "name":  "一号门",
+        "sourceUrl":  "https://youimg1.c-ctrip.com/target/100p0y000000mdyzbDC60.jpg",
+        "query":  "南昌大学 前湖校区 一号门",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "ncu-002",
+        "name":  "前湖图书馆",
+        "sourceUrl":  "https://lib.ncu.edu.cn/engine2/file/download/aeab07630faa0111ef0970c353e948d31cc7",
+        "query":  "南昌大学 前湖校区 图书馆",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "ncu-003",
+        "name":  "龙腾湖",
+        "sourceUrl":  "https://youimg1.c-ctrip.com/target/fd/tg/g5/M02/03/B2/CggYr1dAIeSAZ4L9ABj2vAtGZk4002.jpg",
+        "query":  "南昌大学 前湖校区 龙腾湖",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "ncu-004",
+        "name":  "香樟林",
+        "sourceUrl":  "https://news.ncu.edu.cn/images/2026-05/dab5bb225ce8475faeae4263c78d6997.png",
+        "query":  "南昌大学 香樟林",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "ncu-005",
+        "name":  "正气广场",
+        "sourceUrl":  "http://img2.baa.bitautotech.com/img/V2img2.baa.bitautotech.com/usergroup/2014/7/11/340cbb5d62cb4868a455680af201e002_990_0_max_JPG.jpg",
+        "query":  "南昌大学 前湖校区 正气广场",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    }
+]

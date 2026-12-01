@@ -26,8 +26,9 @@ function typeText(type) {
   return '积分活动'
 }
 
-// 活动卡片封面：复用校园地标图，保持和宝藏卡片一致的视觉
+// 活动卡片封面：优先使用活动自带封面，未配置时回退到江农东区默认图
 function activityCover(activity) {
+  if (activity.coverImage) return activity.coverImage
   if (/定向|竞赛|香樟杯/.test(activity.name)) return '/landmarks/gym_1.jpg'
   if (/寝室|组队/.test(activity.name)) return '/landmarks/cherry_1.jpg'
   if (/新生/.test(activity.name)) return '/landmarks/library_1.jpg'

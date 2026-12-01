@@ -1,0 +1,42 @@
+﻿[
+    {
+        "markerId":  "jxnu-001",
+        "name":  "正大坊",
+        "sourceUrl":  "https://img1.qunarzz.com/travel/poi/1501/b6/3e479bb56eeaec.jpg",
+        "query":  "江西师范大学 瑶湖校区 正大坊",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "jxnu-002",
+        "name":  "静湖",
+        "sourceUrl":  "https://pic4.zhimg.com/50/v2-5fe4b2ca96c4e8384808a96f020d595d_hd.jpg?source=1940ef5c",
+        "query":  "江西师范大学 静湖",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "jxnu-003",
+        "name":  "图文信息中心",
+        "sourceUrl":  "https://www.xdsisu.edu.cn/_upload/article/images/72/aa/caf79cb74c4db58ff5d3f6a26975/01b7deb5-1fb1-4d02-aca7-9e57ee85e159.jpg",
+        "query":  "江西师范大学 图文信息中心",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "jxnu-004",
+        "name":  "先骕楼",
+        "sourceUrl":  "https://pic.nximg.cn/file/20150509/20954745_202202367000_2.jpg",
+        "query":  "江西师范大学 先骕楼",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "jxnu-005",
+        "name":  "瑶湖体育场",
+        "sourceUrl":  "https://www.sport.gov.cn/n315/n20066836/c25408093/part/25408203.jpg",
+        "query":  "江西师范大学 瑶湖 体育场",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    }
+]

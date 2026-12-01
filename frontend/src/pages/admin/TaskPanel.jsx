@@ -101,7 +101,8 @@ function TaskPanel({ tasks = [], treasures = [], loading = false, onChanged }) {
       </div>
 
       {showForm && (
-        <div className="card">
+        <div className="modal-backdrop" onClick={cancelEdit}>
+          <div className="modal" onClick={(event) => event.stopPropagation()}>
           <h3 className="card-title">{editingTask ? '编辑任务' : '添加新任务'}</h3>
           <form onSubmit={handleSubmit}>
             <div className="input-group">
@@ -207,6 +208,7 @@ function TaskPanel({ tasks = [], treasures = [], loading = false, onChanged }) {
               </button>
             </div>
           </form>
+          </div>
         </div>
       )}
 

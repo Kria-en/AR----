@@ -1,0 +1,42 @@
+﻿[
+    {
+        "markerId":  "nchu-001",
+        "name":  "前湖校区北门",
+        "sourceUrl":  "https://www.nchu.edu.cn/upload/main/contentmanage/article/image/2025/01/20/2022年10月航拍-副本(3)-副本.png",
+        "query":  "南昌航空大学 前湖校区 北门",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "nchu-002",
+        "name":  "图书馆",
+        "sourceUrl":  "https://p1.ssl.qhimg.com/t0168312af0bf1cd3f1.jpg",
+        "query":  "南昌航空大学 前湖校区 图书馆",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "nchu-003",
+        "name":  "航空科技馆",
+        "sourceUrl":  "https://x0.ifengimg.com/ucms/2024_45/081C554CA1625B00565DD65740BC770B065BD7B9_size427_w768_h512.jpg",
+        "query":  "南昌航空大学 航空科技馆",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "nchu-004",
+        "name":  "航空文化广场",
+        "sourceUrl":  "https://www.nchu.edu.cn/Upload/History/main/ckfinder/userfiles/images/5_大学生活动中心长征5号运载火箭模型(图：纪兴  李言金).jpg",
+        "query":  "南昌航空大学 航空文化广场",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "nchu-005",
+        "name":  "卧龙湖",
+        "sourceUrl":  "https://static-data.gaokao.cn/upload/school/201914/1552529512_5711_thumb.jpg",
+        "query":  "南昌航空大学 卧龙湖",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    }
+]

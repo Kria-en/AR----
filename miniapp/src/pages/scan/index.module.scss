@@ -1,0 +1,341 @@
+@use '@/styles/variables.scss' as *;
+
+.page {
+  min-height: 100vh;
+  background-color: #000000;
+}
+
+.cameraWrap {
+  position: relative;
+  width: 100%;
+  height: 62vh;
+  background-color: #05080b;
+  overflow: hidden;
+}
+
+.camera {
+  width: 100%;
+  height: 100%;
+}
+
+.previewPlaceholder {
+  @include flex-center;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(circle at 50% 40%, #1b2733 0%, #05080b 70%);
+}
+
+.placeholderIcon {
+  font-size: 96rpx;
+  color: $color-primary;
+  line-height: 1;
+}
+
+.placeholderTitle {
+  margin-top: $spacing-md;
+  font-size: $font-size-lg;
+  color: $color-text-primary;
+}
+
+.placeholderDesc {
+  margin-top: $spacing-xs;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.simulateBtn {
+  @include button-reset;
+  height: $button-height-sm;
+  margin-top: $spacing-lg;
+  padding: 0 $spacing-xl;
+  min-width: 260rpx;
+  font-size: $font-size-sm;
+  color: #1a1405;
+  white-space: nowrap;
+  background: linear-gradient(135deg, $color-primary-light 0%, $color-primary 100%);
+  border: 1rpx solid transparent;
+  border-radius: $radius-button;
+
+  &:active {
+    opacity: 0.9;
+    transform: scale(0.98);
+  }
+}
+
+.frame {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 480rpx;
+  height: 480rpx;
+  margin: -240rpx 0 0 -240rpx;
+  pointer-events: none;
+}
+
+.cornerTL,
+.cornerTR,
+.cornerBL,
+.cornerBR {
+  position: absolute;
+  width: 64rpx;
+  height: 64rpx;
+  border-color: $color-primary;
+  border-style: solid;
+}
+
+.cornerTL {
+  top: 0;
+  left: 0;
+  border-width: 6rpx 0 0 6rpx;
+  border-top-left-radius: $radius-md;
+}
+
+.cornerTR {
+  top: 0;
+  right: 0;
+  border-width: 6rpx 6rpx 0 0;
+  border-top-right-radius: $radius-md;
+}
+
+.cornerBL {
+  bottom: 0;
+  left: 0;
+  border-width: 0 0 6rpx 6rpx;
+  border-bottom-left-radius: $radius-md;
+}
+
+.cornerBR {
+  bottom: 0;
+  right: 0;
+  border-width: 0 6rpx 6rpx 0;
+  border-bottom-right-radius: $radius-md;
+}
+
+.scanLine {
+  position: absolute;
+  left: 12rpx;
+  right: 12rpx;
+  height: 4rpx;
+  background: linear-gradient(90deg, rgba(240, 180, 41, 0) 0%, $color-primary 50%, rgba(240, 180, 41, 0) 100%);
+  animation: scanMove 1.8s ease-in-out infinite;
+}
+
+@keyframes scanMove {
+  0% {
+    top: 12rpx;
+    opacity: 0.2;
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    top: 460rpx;
+    opacity: 0.2;
+  }
+}
+
+.hud {
+  position: absolute;
+  left: $page-padding;
+  right: $page-padding;
+  bottom: $spacing-md;
+  display: flex;
+  justify-content: space-between;
+  padding: $spacing-sm $spacing-lg;
+  background-color: rgba(8, 14, 20, 0.72);
+  border: 1rpx solid rgba(255, 255, 255, 0.08);
+  border-radius: $radius-md;
+}
+
+.hudItem {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.hudValue {
+  font-size: $font-size-md;
+  font-weight: $font-weight-semibold;
+  color: $color-primary-light;
+}
+
+.hudLabel {
+  margin-top: 4rpx;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.panel {
+  padding: $spacing-lg $page-padding $spacing-xl;
+}
+
+.tipBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: $spacing-md;
+  padding: $spacing-sm $spacing-lg;
+  background-color: rgba(255, 159, 10, 0.12);
+  border: 1rpx solid rgba(255, 159, 10, 0.3);
+  border-radius: $radius-md;
+}
+
+.tipText {
+  flex: 1;
+  min-width: 0;
+  font-size: $font-size-xs;
+  color: $color-warning;
+  @include text-ellipsis;
+}
+
+.tipAction {
+  flex-shrink: 0;
+  margin-left: $spacing-sm;
+  font-size: $font-size-xs;
+  color: $color-primary;
+  white-space: nowrap;
+}
+
+.error {
+  display: block;
+  margin-bottom: $spacing-md;
+  font-size: $font-size-sm;
+  color: $color-error;
+}
+
+.notice {
+  display: block;
+  margin-bottom: $spacing-sm;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.resultCard {
+  padding: $spacing-lg;
+  margin-bottom: $spacing-md;
+  background-color: $color-bg-card;
+  border-radius: $radius-lg;
+  box-shadow: $shadow-card;
+}
+
+.resultHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.resultLabel {
+  font-size: $font-size-xs;
+  color: $color-success;
+  letter-spacing: 2rpx;
+}
+
+.resultScore {
+  font-size: $font-size-lg;
+  font-weight: $font-weight-semibold;
+  color: $color-primary;
+}
+
+.resultName {
+  display: block;
+  margin-top: $spacing-sm;
+  font-size: 40rpx;
+  font-weight: $font-weight-bold;
+  color: $color-text-primary;
+  @include text-ellipsis;
+}
+
+.resultLabelEmpty {
+  font-size: $font-size-md;
+  color: $color-text-secondary;
+}
+
+.barTrack {
+  height: 10rpx;
+  margin-top: $spacing-md;
+  background-color: $color-bg-hover;
+  border-radius: $radius-round;
+  overflow: hidden;
+}
+
+.barFill {
+  height: 100%;
+  background: linear-gradient(90deg, $color-primary 0%, $color-primary-light 100%);
+  border-radius: $radius-round;
+  transition: width $transition-base;
+}
+
+.resultMeta {
+  display: block;
+  margin-top: $spacing-sm;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.candidates {
+  margin-bottom: $spacing-lg;
+  padding: $spacing-xs $spacing-lg;
+  background-color: $color-bg-card;
+  border-radius: $radius-md;
+}
+
+.candidateRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: $spacing-sm 0;
+
+  & + & {
+    border-top: 1rpx solid $color-divider;
+  }
+}
+
+.candidateName {
+  flex: 1;
+  min-width: 0;
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+  @include text-ellipsis;
+}
+
+.candidateScore {
+  flex-shrink: 0;
+  margin-left: $spacing-sm;
+  font-size: $font-size-sm;
+  color: $color-text-tertiary;
+}
+
+.startBtn {
+  @include button-reset;
+  height: $button-height-lg;
+  font-size: $font-size-lg;
+  font-weight: $font-weight-semibold;
+  color: #1a1405;
+  white-space: nowrap;
+  background: linear-gradient(135deg, $color-primary-light 0%, $color-primary 100%);
+  border: 1rpx solid transparent;
+  border-radius: $radius-button;
+
+  &:active {
+    opacity: 0.9;
+    transform: scale(0.98);
+  }
+}
+
+.stopBtn {
+  @include button-reset;
+  height: $button-height-lg;
+  font-size: $font-size-lg;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+  white-space: nowrap;
+  background-color: $color-bg-hover;
+  border: 1rpx solid $color-border;
+  border-radius: $radius-button;
+
+  &:active {
+    opacity: 0.9;
+    transform: scale(0.98);
+  }
+}

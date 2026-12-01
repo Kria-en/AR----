@@ -351,7 +351,7 @@ textarea::placeholder {
   width: 42px;
   height: 24px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(74, 58, 34, 0.16);
   position: relative;
   transition: background var(--dur);
   cursor: pointer;
@@ -482,7 +482,7 @@ textarea::placeholder {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: conic-gradient(var(--primary) 0deg, var(--accent) 0deg, rgba(255, 255, 255, 0.08) 0deg);
+  background: conic-gradient(var(--primary) 0deg, var(--accent) 0deg, rgba(74, 58, 34, 0.1) 0deg);
   transition: background 0.6s var(--ease);
 }
 .ring::before {
@@ -842,13 +842,13 @@ textarea::placeholder {
   position: absolute;
   inset: 0;
   transform: translateX(-100%);
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.08), transparent);
+  background: linear-gradient(90deg, transparent, rgba(74, 58, 34, 0.06), transparent);
   animation: shimmer 1.4s infinite;
 }
 .skeleton-line {
   height: 12px;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.07);
+  background: rgba(74, 58, 34, 0.08);
   margin-bottom: 10px;
 }
 .empty {
@@ -986,8 +986,8 @@ textarea::placeholder {
   display: grid;
   place-items: center;
   font-weight: 700;
-  color: var(--text);
-  background: #263024;
+  color: var(--primary);
+  background: var(--bg-2);
   border: 1px solid var(--border-strong);
 }
 .podium-item.first .podium-avatar {
@@ -1019,8 +1019,8 @@ textarea::placeholder {
   display: grid;
   place-items: center;
   font-weight: 700;
-  color: var(--text);
-  background: #263024;
+  color: var(--primary);
+  background: var(--bg-2);
   border: 1px solid var(--border-strong);
   flex: none;
 }
@@ -1029,6 +1029,15 @@ textarea::placeholder {
   height: 80px;
   font-size: 28px;
   box-shadow: none;
+}
+.avatar.clickable,
+.podium-avatar.clickable {
+  padding: 0;
+  cursor: pointer;
+}
+.avatar.clickable:active,
+.podium-avatar.clickable:active {
+  transform: scale(0.94);
 }
 
 /* ---------- 底部导航 ---------- */
@@ -1044,7 +1053,8 @@ textarea::placeholder {
   display: flex;
   align-items: center;
   justify-content: space-around;
-  background: #0d110e;
+  background: rgba(247, 242, 228, 0.94);
+  backdrop-filter: blur(12px);
   border-top: 1px solid var(--border);
   z-index: var(--z-nav);
 }
@@ -1081,7 +1091,7 @@ textarea::placeholder {
   place-items: center;
   color: var(--on-primary);
   background: var(--primary);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 6px 18px rgba(72, 54, 30, 0.22);
   border: 3px solid var(--bg);
 }
 .nav-fab-inner .icon {
@@ -1103,7 +1113,7 @@ textarea::placeholder {
   color: var(--text);
   background: var(--bg-2);
   border: 1px solid var(--border-strong);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 6px 18px rgba(72, 54, 30, 0.18);
   z-index: var(--z-nav);
 }
 .nav-bell.active {
@@ -1122,7 +1132,7 @@ textarea::placeholder {
   color: var(--text);
   background: var(--bg-2);
   border: 1px solid var(--border-strong);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 6px 18px rgba(72, 54, 30, 0.18);
   z-index: var(--z-nav);
 }
 .nav-chat.active {

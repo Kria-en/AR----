@@ -8,6 +8,8 @@ const userSchema = new mongoose.Schema({
   passwordHash: { type: String, required: true },
   nickname: { type: String, required: true },
   studentId: { type: String },
+  // 微信小程序 openid：用于小程序静默登录；账号密码登录的用户可为空
+  wxOpenId: { type: String, index: true, sparse: true, unique: true },
   avatar: { type: String, default: '' },
   points: { type: Number, default: 0 },
   achievements: [{

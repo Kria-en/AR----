@@ -218,7 +218,8 @@ function Map() {
   const isUnlocked = (treasureId) =>
     unlockedTreasures.some((id) => id.toString() === treasureId.toString())
 
-  const unlockedCount = unlockedTreasures.length
+  // 只统计当前校区宝藏的解锁数：unlockedTreasures 是跨校区的全局记录
+  const unlockedCount = treasures.filter((treasure) => isUnlocked(treasure._id)).length
   const totalCount = treasures.length
   const progress = totalCount > 0 ? (unlockedCount / totalCount) * 100 : 0
   const hasAmapKey = Boolean(currentSchool && currentSchool.amapKey)

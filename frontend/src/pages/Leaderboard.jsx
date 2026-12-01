@@ -5,14 +5,14 @@ import { useSchool } from '../context/SchoolContext'
 import Icon from '../components/Icon'
 import Skeleton from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
-import { useToast } from '../components/Toast'
+import UserInfoModal from '../components/UserInfoModal'
 
-function Leaderboard({ user }) {
-  const { show } = useToast()
+function Leaderboard() {
   const { currentSchool } = useSchool()
   const [leaderboard, setLeaderboard] = useState([])
   const [userRank, setUserRank] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [peerId, setPeerId] = useState(null)
   const schoolKey = currentSchool ? currentSchool._id : ''
 
   const loadData = useCallback(async () => {
@@ -47,16 +47,6 @@ function Leaderboard({ user }) {
   const podium = leaderboard.slice(0, 3)
   const rest = leaderboard.slice(3, 50)
   const podiumClass = ['first', 'second', 'third']
-  const selfId = String(user?._id || user?.id || '')
-
-  const addFriend = async (target) => {
-    try {
-      const result = await api.friends.request(target._id)
-      show(result.message || '好友申请已发送', 'success')
-    } catch (err) {
-      show(err.message || '添加好友失败', 'error')
-    }
-  }
 
   return (
     <div className="page">
@@ -111,7 +101,14 @@ function Leaderboard({ user }) {
           <div className="podium">
             {podium.map((u, i) => (
               <div key={u._id} className={`podium-item ${podiumClass[i]}`}>
-                <div className="podium-avatar">{u.nickname?.charAt(0).toUpperCase() || '?'}</div>
+                <button
+                  type="button"
+                  className="podium-avatar clickable"
+                  onClick={() => setPeerId(String(u._id))}
+                  aria-label={`查看 ${u.nickname || '用户'} 的信息`}
+                >
+                  {u.nickname?.charAt(0).toUpperCase() || '?'}
+                </button>
                 <div className="podium-name">{u.nickname}</div>
                 <div className="podium-points">{u.points}</div>
               </div>
@@ -121,18 +118,19 @@ function Leaderboard({ user }) {
           {rest.map((u, i) => (
             <div key={u._id} className="list-row">
               <div className="rank-no">#{i + 4}</div>
-              <div className="avatar" style={{ width: 38, height: 38, fontSize: 15 }}>
+              <button
+                type="button"
+                className="avatar clickable"
+                style={{ width: 38, height: 38, fontSize: 15 }}
+                onClick={() => setPeerId(String(u._id))}
+                aria-label={`查看 ${u.nickname || '用户'} 的信息`}
+              >
                 {u.nickname?.charAt(0).toUpperCase() || '?'}
-              </div>
+              </button>
               <div className="grow">
                 <div className="rank-name">{u.nickname}</div>
                 <div className="rank-sub">已解锁 {u.unlockedTreasures?.length || 0} 个宝藏</div>
               </div>
-              {String(u._id) !== selfId && (
-                <button className="btn btn-ghost btn-sm" onClick={() => addFriend(u)}>
-                  加好友
-                </button>
-              )}
               <div className="rank-points">
                 <b>{u.points}</b>
                 <div className="rank-sub">积分</div>
@@ -147,6 +145,8 @@ function Leaderboard({ user }) {
           )}
         </>
       )}
+
+      {peerId && <UserInfoModal userId={peerId} onClose={() => setPeerId(null)} />}
     </div>
   )
 }

@@ -78,6 +78,11 @@ function parseBody(body = {}) {
     return { ok: false, code: 'INVALID_THEME', message: '主题色需为十六进制颜色' };
   }
 
+  const coverImage = String(body.coverImage || '').trim().slice(0, 300);
+  if (coverImage && !coverImage.startsWith('/') && !/^https?:\/\//i.test(coverImage)) {
+    return { ok: false, code: 'INVALID_COVER', message: '封面图需为站内路径或 http(s) 链接' };
+  }
+
   return {
     ok: true,
     value: {
@@ -94,6 +99,7 @@ function parseBody(body = {}) {
       audience: body.audience === 'new' ? 'new' : 'all',
       bannerText: String(body.bannerText || '').slice(0, 80),
       themeColor,
+      coverImage,
       checkinEnabled: body.checkinEnabled === undefined ? false : Boolean(body.checkinEnabled),
       checkinPoints,
       teamSize,

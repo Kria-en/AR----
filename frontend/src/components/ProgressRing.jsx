@@ -7,7 +7,7 @@ function ProgressRing({ value = 0, size = 118, label, sublabel }) {
       style={{
         width: size,
         height: size,
-        background: `conic-gradient(var(--primary) 0deg, var(--accent) ${deg}deg, rgba(255,255,255,.08) ${deg}deg)`
+        background: `conic-gradient(var(--primary) 0deg, var(--accent) ${deg}deg, rgba(74,58,34,.1) ${deg}deg)`
       }}
     >
       <div className="ring-inner">

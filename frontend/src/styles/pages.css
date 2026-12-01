@@ -408,7 +408,7 @@
   width: 54px;
   height: 5px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(74, 58, 34, 0.12);
   overflow: hidden;
   flex: none;
 }
@@ -691,7 +691,7 @@
   padding: 12px;
   border-radius: 12px;
   border: 1px dashed var(--border-strong);
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--surface);
 }
 .upload-preview {
   width: 72px;
@@ -761,7 +761,7 @@
   margin-top: 12px;
   padding: 12px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface);
   border: 1px solid var(--border);
 }
 .test-row {
@@ -781,7 +781,7 @@
   width: 100%;
   border-radius: var(--radius);
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--surface);
 }
 .campus-map-canvas {
   width: 100%;
@@ -808,7 +808,7 @@
   transform: translateX(-50%);
   padding: 4px 10px;
   border-radius: 4px;
-  background: rgba(8, 11, 9, 0.7);
+  background: rgba(247, 242, 228, 0.92);
   color: var(--text);
   font-size: 11.5px;
   white-space: nowrap;
@@ -825,7 +825,7 @@
   width: 100%;
   border-radius: var(--radius);
   overflow: hidden;
-  background: #0d1410;
+  background: #e8ddc6;
   border: 1px solid var(--border);
 }
 .sketch-map svg {
@@ -835,7 +835,7 @@
 }
 .sketch-label {
   font-size: 9px;
-  fill: #a9b3a2;
+  fill: #6b6353;
   letter-spacing: 0.2px;
 }
 .sketch-marker {
@@ -843,10 +843,10 @@
   outline: none;
 }
 .sketch-dot {
-  fill: #c9a86a;
-  stroke: #0d1410;
+  fill: #8f6a24;
+  stroke: #fffdf8;
   stroke-width: 2;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.45));
+  filter: drop-shadow(0 2px 4px rgba(72, 54, 30, 0.28));
 }
 .sketch-dot.unlocked {
   fill: #4f9d6a;
@@ -854,21 +854,21 @@
 .sketch-star {
   font-size: 11px;
   font-weight: 700;
-  fill: #151a12;
+  fill: #fffdf8;
   pointer-events: none;
 }
 .sketch-name {
   font-size: 8.5px;
   font-weight: 600;
-  fill: #e9e3d5;
+  fill: #241f16;
   paint-order: stroke;
-  stroke: #0d1410;
+  stroke: #f7f2e7;
   stroke-width: 2.6px;
   stroke-linejoin: round;
   pointer-events: none;
 }
 .sketch-me-name {
-  fill: #62b6ff;
+  fill: #2f6fb3;
   font-size: 9.5px;
 }
 .sketch-legend {  display: flex;
@@ -917,7 +917,7 @@
   font-weight: 700;
   color: var(--on-primary);
   background: var(--primary);
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 3px 10px rgba(72, 54, 30, 0.22);
 }
 .campus-marker.is-unlocked span {
   color: var(--on-primary);
@@ -925,15 +925,19 @@
 }
 .campus-marker em {
   font-style: normal;
-  font-size: 11px;
-  color: var(--text);
-  background: rgba(8, 11, 9, 0.72);
-  padding: 1px 6px;
-  border-radius: 4px;
-  max-width: 120px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: #fffdf8;
+  background: rgba(8, 11, 9, 0.86);
+  border: 1px solid rgba(239, 233, 220, 0.28);
+  padding: 2px 7px;
+  border-radius: 6px;
+  max-width: 150px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
 }
 .campus-user-dot {
   position: relative;
@@ -973,12 +977,15 @@
   left: 22px;
   top: -3px;
   font-style: normal;
-  font-size: 11px;
+  font-size: 12px;
+  font-weight: 600;
   white-space: nowrap;
-  color: var(--text);
-  background: rgba(8, 11, 9, 0.75);
-  padding: 1px 6px;
-  border-radius: 4px;
+  color: #fffdf8;
+  background: rgba(8, 11, 9, 0.86);
+  border: 1px solid rgba(239, 233, 220, 0.28);
+  padding: 2px 7px;
+  border-radius: 6px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
 }
 .team-card .team-hint {
   font-size: 12px;
@@ -1015,7 +1022,7 @@
   font-size: 12px;
   padding: 3px 8px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(74, 58, 34, 0.08);
   color: var(--muted);
 }
 .team-member.located {
@@ -1236,7 +1243,7 @@
   border-left: 3px solid var(--primary);
   border-radius: 18px;
   background:
-    linear-gradient(150deg, rgba(201, 168, 106, 0.1), rgba(201, 168, 106, 0) 55%),
+    linear-gradient(150deg, rgba(143, 106, 36, 0.09), rgba(143, 106, 36, 0) 55%),
     var(--bg-elev);
 }
 .activity-card-head {
@@ -2354,6 +2361,55 @@
   width: 32px;
   height: 32px;
   font-size: 13px;
+}
+/* 聊天广场头像可点击查看用户信息 */
+.chat-avatar.clickable {
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  font-family: inherit;
+}
+.chat-avatar.clickable:active {
+  transform: scale(0.94);
+}
+/* 聊天广场用户信息卡：成就与宝藏列表 */
+.chat-peer-label {
+  font-size: 12.5px;
+  font-weight: 700;
+  margin-bottom: 8px;
+  color: var(--text);
+}
+.chat-peer-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 28vh;
+  overflow-y: auto;
+}
+.chat-peer-chip {
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: rgba(201, 168, 106, 0.16);
+  border: 1px solid rgba(201, 168, 106, 0.4);
+  color: var(--text);
+}
+.chat-peer-treasures {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 28vh;
+  overflow-y: auto;
+}
+.chat-peer-treasure {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  font-size: 13px;
+  background: var(--surface);
+  border: 1px solid var(--border);
 }
 .chat-conv {
   width: 100%;

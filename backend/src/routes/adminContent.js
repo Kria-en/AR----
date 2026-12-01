@@ -10,6 +10,9 @@ const { materializeImages } = require('../services/assetStore');
 const router = express.Router();
 
 async function sanitizeImages(payload) {
+  if (payload.image) {
+    payload.image = (await materializeImages([payload.image]))[0] || '';
+  }
   if (Array.isArray(payload.landmarkImages)) {
     payload.landmarkImages = await materializeImages(payload.landmarkImages);
     payload.landmarkImage = payload.landmarkImages[0] || '';

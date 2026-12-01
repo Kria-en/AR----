@@ -1,43 +1,43 @@
 :root {
-  /* 背景与表面：墨绿近黑，带一点暖色纸感 */
-  --bg: #0b0e0c;
-  --bg-2: #10140f;
-  --bg-elev: #151a14;
-  --surface: rgba(236, 228, 210, 0.045);
-  --surface-strong: rgba(236, 228, 210, 0.09);
-  --border: rgba(236, 228, 210, 0.1);
-  --border-strong: rgba(236, 228, 210, 0.18);
+  /* 背景与表面：低反光暖纸 */
+  --bg: #ece4d2;
+  --bg-2: #e2d8c2;
+  --bg-elev: #f7f2e4;
+  --surface: rgba(74, 58, 34, 0.05);
+  --surface-strong: rgba(74, 58, 34, 0.09);
+  --border: rgba(74, 58, 34, 0.15);
+  --border-strong: rgba(74, 58, 34, 0.26);
 
   /* 品牌色：黄铜 + 苔绿，少量砖红用于警示 */
-  --primary: #c9a86a;
-  --primary-2: #b8934f;
-  --primary-dark: #a8843f;
-  --accent: #8fae86;
-  --success: #8fae86;
-  --secondary: #8fae86;
-  --warning: #d6a95f;
-  --danger: #c9746a;
-  --on-primary: #171a13;
+  --primary: #8f6a24;
+  --primary-2: #7a571b;
+  --primary-dark: #634616;
+  --accent: #4c7a50;
+  --success: #3d7a4a;
+  --secondary: #4c7a50;
+  --warning: #9a6210;
+  --danger: #ad4034;
+  --on-primary: #fffbf2;
 
-  /* 文本：暖骨白 + 暖灰 */
-  --text: #efe9dc;
-  --text-primary: #efe9dc;
-  --text-secondary: #a8a294;
-  --muted: #9a9486;
+  /* 文本：深墨 + 暖灰 */
+  --text: #241f16;
+  --text-primary: #241f16;
+  --text-secondary: #57503f;
+  --muted: #70675a;
 
   /* 兼容旧变量 */
-  --bg-dark: #0b0e0c;
-  --bg-card: #10140f;
-  --bg-secondary: #151a14;
+  --bg-dark: #ded2b9;
+  --bg-card: #f7f2e4;
+  --bg-secondary: #e2d8c2;
 
-  /* 形状与阴影：更克制，不发光 */
+  /* 形状与阴影：柔和暖灰投影 */
   --radius-sm: 8px;
   --radius: 12px;
   --radius-lg: 16px;
   --radius-pill: 999px;
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
-  --shadow: 0 12px 32px rgba(0, 0, 0, 0.34);
-  --shadow-glow: 0 8px 22px rgba(201, 168, 106, 0.16);
+  --shadow-sm: 0 1px 2px rgba(72, 54, 30, 0.1);
+  --shadow: 0 12px 30px rgba(72, 54, 30, 0.15);
+  --shadow-glow: 0 8px 22px rgba(143, 106, 36, 0.16);
 
   /* 动效 */
   --ease: cubic-bezier(0.22, 1, 0.36, 1);

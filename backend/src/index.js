@@ -31,6 +31,7 @@ const {
 const pkg = require('../package.json');
 
 const authRoutes = require('./routes/auth');
+const wxAuthRoutes = require('./routes/wxAuth');
 const userRoutes = require('./routes/users');
 const treasureRoutes = require('./routes/treasures');
 const taskRoutes = require('./routes/tasks');
@@ -53,6 +54,7 @@ const memoryRoutes = require('./routes/memories');
 const assetRoutes = require('./routes/assets');
 const merchantRoutes = require('./routes/merchants');
 const journeyRoutes = require('./routes/journey');
+const visionRoutes = require('./routes/vision');
 
 const config = assertConfig();
 
@@ -115,6 +117,7 @@ app.use('/api/system', auditWrites('system'));
 app.use(cors({ origin: config.corsOrigin, credentials: false }));
 
 app.use('/api/auth', authRoutes);
+app.use('/api/auth', wxAuthRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/treasures', treasureRoutes);
 app.use('/api/tasks', taskRoutes);
@@ -137,6 +140,7 @@ app.use('/api/memories', memoryRoutes);
 app.use('/api/assets', assetRoutes);
 app.use('/api/merchants', merchantRoutes);
 app.use('/api/journey', journeyRoutes);
+app.use('/api/vision', visionRoutes);
 
 // 生产环境托管前端构建产物：API 之外的路由回退到 index.html
 const frontendDist = path.resolve(

@@ -137,7 +137,8 @@ function MerchantPanel() {
       </div>
 
       {showForm && (
-        <div className="card">
+        <div className="modal-backdrop" onClick={() => setShowForm(false)}>
+          <div className="modal" onClick={(event) => event.stopPropagation()}>
           <h3 className="card-title">{form.id ? '编辑商户' : '新增商户'}</h3>
           <form onSubmit={handleSubmit}>
             <div className="field-row">
@@ -267,6 +268,7 @@ function MerchantPanel() {
               </button>
             </div>
           </form>
+          </div>
         </div>
       )}
 

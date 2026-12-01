@@ -1,0 +1,42 @@
+﻿[
+    {
+        "markerId":  "ecut-001",
+        "name":  "广兰校园校门",
+        "sourceUrl":  "https://img1.qunarzz.com/travel/poi/1412/a1/a17fef5d7cf28b46cdb.jpg",
+        "query":  "东华理工大学 广兰校区 校门",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "ecut-002",
+        "name":  "地质博物馆",
+        "sourceUrl":  "http://www.ecit.edu.cn/_upload/article/images/8b/4b/872b6d78442488d317ea92905c04/96490c02-3d1c-48a7-8d0a-088b3066a0ad.jpg",
+        "query":  "东华理工大学 地质博物馆",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "ecut-003",
+        "name":  "校史馆",
+        "sourceUrl":  "https://marx.ecut.edu.cn/_upload/article/images/61/c9/439c5aee48c7998cffce12ef4aad/572a8fa8-26a1-40c1-951e-b37a02ff9247_d.png",
+        "query":  "东华理工大学 校史馆",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "ecut-004",
+        "name":  "广兰校园图书馆",
+        "sourceUrl":  "https://lib.ecut.edu.cn/_upload/tpl/06/e7/1767/template1767/images/slider/4.jpg",
+        "query":  "东华理工大学 广兰校区 图书馆",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "ecut-005",
+        "name":  "地学楼",
+        "sourceUrl":  "https://fsxdz.ecut.edu.cn/_upload/article/images/66/71/a9751e374b7798ee42d1e93532f9/47c50c8d-5c1c-4123-a943-7cb693de4f61.jpg",
+        "query":  "东华理工大学 地学楼",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    }
+]

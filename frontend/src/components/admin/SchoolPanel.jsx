@@ -628,7 +628,8 @@ function SchoolPanel({ isSuperAdmin = false }) {
       )}
 
       {adminForm && (
-        <div className="card">
+        <div className="modal-backdrop" onClick={() => setAdminForm(null)}>
+          <div className="modal" onClick={(event) => event.stopPropagation()}>
           <h3 className="card-title">校区管理员 · {adminForm.schoolName}</h3>
           <p className="upload-hint mb-16">
             每个校区一个管理员账号，登录后只能管理本校区；修改时密码留空表示不修改。
@@ -676,6 +677,7 @@ function SchoolPanel({ isSuperAdmin = false }) {
               </button>
             </div>
           </form>
+          </div>
         </div>
       )}
 
@@ -777,55 +779,6 @@ function SchoolPanel({ isSuperAdmin = false }) {
           超级管理员可跨校区管理、创建校区、分配校区管理员。至少保留一个，且不能删除当前登录账号。
         </p>
 
-        {superForm && (
-          <form onSubmit={handleSuperSubmit} style={{ marginBottom: '16px' }}>
-            <div className="field-row">
-              <div className="input-group">
-                <label>用户名 *</label>
-                <input
-                  type="text"
-                  value={superForm.username}
-                  onChange={(e) => setSuperForm({ ...superForm, username: e.target.value })}
-                  placeholder="3-32 位"
-                  required
-                />
-              </div>
-              <div className="input-group">
-                <label>昵称 *</label>
-                <input
-                  type="text"
-                  value={superForm.nickname}
-                  onChange={(e) => setSuperForm({ ...superForm, nickname: e.target.value })}
-                  required
-                />
-              </div>
-            </div>
-            <div className="input-group">
-              <label>{superForm.id ? '重置密码（留空不修改）' : '初始密码 *'}</label>
-              <input
-                type="password"
-                value={superForm.password}
-                onChange={(e) => setSuperForm({ ...superForm, password: e.target.value })}
-                placeholder="至少 6 位"
-                autoComplete="new-password"
-                required={!superForm.id}
-              />
-            </div>
-            <div className="grid-2">
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setSuperForm(null)}
-              >
-                取消
-              </button>
-              <button type="submit" className="btn btn-success" disabled={superSaving}>
-                {superSaving ? '保存中…' : '保存'}
-              </button>
-            </div>
-          </form>
-        )}
-
         {superAdmins.map((admin) => (
           <div key={admin._id} className="admin-item">
             <div className="admin-item-main">
@@ -851,6 +804,60 @@ function SchoolPanel({ isSuperAdmin = false }) {
           </div>
         ))}
       </div>
+      )}
+
+      {superForm && (
+        <div className="modal-backdrop" onClick={() => setSuperForm(null)}>
+          <div className="modal" onClick={(event) => event.stopPropagation()}>
+            <h3 className="card-title">{superForm.id ? '编辑超级管理员' : '新增超级管理员'}</h3>
+            <form onSubmit={handleSuperSubmit}>
+              <div className="field-row">
+                <div className="input-group">
+                  <label>用户名 *</label>
+                  <input
+                    type="text"
+                    value={superForm.username}
+                    onChange={(e) => setSuperForm({ ...superForm, username: e.target.value })}
+                    placeholder="3-32 位"
+                    required
+                  />
+                </div>
+                <div className="input-group">
+                  <label>昵称 *</label>
+                  <input
+                    type="text"
+                    value={superForm.nickname}
+                    onChange={(e) => setSuperForm({ ...superForm, nickname: e.target.value })}
+                    required
+                  />
+                </div>
+              </div>
+              <div className="input-group">
+                <label>{superForm.id ? '重置密码（留空不修改）' : '初始密码 *'}</label>
+                <input
+                  type="password"
+                  value={superForm.password}
+                  onChange={(e) => setSuperForm({ ...superForm, password: e.target.value })}
+                  placeholder="至少 6 位"
+                  autoComplete="new-password"
+                  required={!superForm.id}
+                />
+              </div>
+              <div className="grid-2">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setSuperForm(null)}
+                >
+                  取消
+                </button>
+                <button type="submit" className="btn btn-success" disabled={superSaving}>
+                  {superSaving ? '保存中…' : '保存'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </>
   )

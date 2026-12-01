@@ -1,0 +1,42 @@
+﻿[
+    {
+        "markerId":  "ecjtu-001",
+        "name":  "天佑门",
+        "sourceUrl":  "https://picd.zhimg.com/v2-feb29c85cf11de533957fed2f0b9a9b2_720w.jpg?source=172ae18b",
+        "query":  "华东交通大学 天佑门",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "ecjtu-002",
+        "name":  "詹天佑雕像",
+        "sourceUrl":  "https://www.ecjtu.edu.cn/__local/9/AF/91/6BAE489A11A4B00275FDCF6CE6A_E7642347_E2BF.jpg",
+        "query":  "华东交通大学 詹天佑雕像",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "ecjtu-003",
+        "name":  "孔目湖",
+        "sourceUrl":  "https://www.ecjtu.edu.cn/__local/3/77/FA/F6C2FFA3DD00AA2720E27C20AAB_80AD2583_C30A0.jpg",
+        "query":  "华东交通大学 孔目湖",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "ecjtu-004",
+        "name":  "图书馆北馆",
+        "sourceUrl":  "https://lib.ecjtu.edu.cn/__local/6/34/8B/A5AE8C54A71276E2A76C4EC1EB9_6B342245_1C5E8.png",
+        "query":  "华东交通大学 图书馆",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    },
+    {
+        "markerId":  "ecjtu-005",
+        "name":  "田径场",
+        "sourceUrl":  "https://www.ecjtu.edu.cn/__local/A/2C/6D/DC41D483409F3CF5ABD841A464E_9EFA2E56_1CB24.jpg",
+        "query":  "华东交通大学 田径场",
+        "fallback":  false,
+        "fetchedAt":  "2026-12-01"
+    }
+]

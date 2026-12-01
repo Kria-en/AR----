@@ -21,6 +21,7 @@ function defaultForm() {
     type: 'solo',
     bannerText: '',
     themeColor: '#f5b544',
+    coverImage: '',
     startAt: toInputValue(start),
     endAt: toInputValue(end),
     rewardMultiplier: 2,
@@ -81,6 +82,7 @@ function ActivityPanel() {
       type: ['solo', 'team', 'race'].includes(activity.type) ? activity.type : 'solo',
       bannerText: activity.bannerText || '',
       themeColor: activity.themeColor || '#f5b544',
+      coverImage: activity.coverImage || '',
       startAt: toInputValue(activity.startAt),
       endAt: toInputValue(activity.endAt),
       rewardMultiplier: activity.rewardMultiplier || 1,
@@ -107,6 +109,7 @@ function ActivityPanel() {
       type: form.type,
       bannerText: form.bannerText,
       themeColor: form.themeColor,
+      coverImage: form.coverImage,
       startAt: new Date(form.startAt).toISOString(),
       endAt: new Date(form.endAt).toISOString(),
       rewardMultiplier: Number(form.rewardMultiplier),
@@ -162,7 +165,8 @@ function ActivityPanel() {
       </div>
 
       {showForm && (
-        <div className="card">
+        <div className="modal-backdrop" onClick={() => setShowForm(false)}>
+          <div className="modal" onClick={(event) => event.stopPropagation()}>
           <h3 className="card-title">{form.id ? '编辑活动' : '新建活动'}</h3>
           <form onSubmit={handleSubmit}>
             <div className="input-group">
@@ -191,6 +195,15 @@ function ActivityPanel() {
                   value={form.bannerText}
                   onChange={(e) => setForm({ ...form, bannerText: e.target.value })}
                   placeholder="留空则显示活动说明"
+                />
+              </div>
+              <div className="input-group">
+                <label>活动封面图路径</label>
+                <input
+                  type="text"
+                  value={form.coverImage}
+                  onChange={(e) => setForm({ ...form, coverImage: e.target.value })}
+                  placeholder="/landmarks/jx/ncu/ncu-001.jpg（留空使用默认封面）"
                 />
               </div>
               <div className="input-group">
@@ -396,6 +409,7 @@ function ActivityPanel() {
               </button>
             </div>
           </form>
+          </div>
         </div>
       )}
 

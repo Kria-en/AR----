@@ -13,7 +13,7 @@
   border-radius: 12px;
   background: var(--bg-elev);
   color: var(--text);
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.42);
+  box-shadow: 0 14px 34px rgba(72, 54, 30, 0.26);
   font-size: 13px;
   animation: swUpdateIn 0.24s var(--ease);
 }

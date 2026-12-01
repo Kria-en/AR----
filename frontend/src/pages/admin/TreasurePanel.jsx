@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { api } from '../../services/api'
 import { QRCodeCanvas } from 'qrcode.react'
 import Icon from '../../components/Icon'
@@ -47,6 +47,7 @@ function TreasurePanel({ treasures = [], loading = false, currentSchool, onChang
       .catch(() => {})
   }, [])
   const [uploading, setUploading] = useState(false)
+  const [coverUploading, setCoverUploading] = useState(false)
   const [formData, setFormData] = useState(emptyTreasure)
   const [selectedTreasure, setSelectedTreasure] = useState(null)
   const [pendingDelete, setPendingDelete] = useState(null)
@@ -186,6 +187,23 @@ function TreasurePanel({ treasures = [], loading = false, currentSchool, onChang
     }))
   }
 
+  // 封面图：本地压缩为 DataURL，提交后由后端落盘为可访问 URL 写入 image
+  const handleCoverFile = async (e) => {
+    const file = (e.target.files && e.target.files[0]) || null
+    if (!file) return
+    setCoverUploading(true)
+    try {
+      const compressed = await compressImage(file, 1280, 0.82)
+      setFormData((prev) => ({ ...prev, image: compressed }))
+      show('封面图已就绪，保存后生效', 'success')
+    } catch (err) {
+      show('封面图处理失败', 'error')
+    } finally {
+      setCoverUploading(false)
+      e.target.value = ''
+    }
+  }
+
   const downloadQRCode = (markerId) => {
     const canvas = qrRef.current?.querySelector('canvas')
     if (canvas) {
@@ -195,6 +213,320 @@ function TreasurePanel({ treasures = [], loading = false, currentSchool, onChang
       link.click()
     }
   }
+
+  // 编辑时表单内联渲染在被编辑的宝藏卡片下方，新增时渲染在列表顶部
+  const formCard = (
+    <div className="modal-backdrop" onClick={cancelEdit}>
+      <div className="modal" onClick={(event) => event.stopPropagation()}>
+      <h3 className="card-title">{editingTreasure ? '编辑宝藏' : '添加新宝藏'}</h3>
+      <form onSubmit={handleSubmit}>
+        <div className="input-group">
+          <label>宝藏名称 *</label>
+          <input
+            type="text"
+            value={formData.name}
+            onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+            required
+          />
+        </div>
+        <div className="input-group">
+          <label>描述</label>
+          <input
+            type="text"
+            value={formData.description}
+            onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+          />
+        </div>
+        <div className="input-group">
+          <label>MarkerID *</label>
+          <div className="row gap-8">
+            <input
+              type="text"
+              className="grow"
+              value={formData.markerId}
+              onChange={(e) => setFormData({ ...formData, markerId: e.target.value })}
+              required
+              placeholder="如 marker-library-001"
+            />
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() =>
+                setFormData({ ...formData, markerId: createMarkerId() })
+              }
+            >
+              自动生成
+            </button>
+          </div>
+        </div>
+
+        <div className="input-group">
+          <label>赞助商户（开箱奖励页展示）</label>
+          <select
+            value={formData.sponsorMerchantId || ''}
+            onChange={(e) =>
+              setFormData({ ...formData, sponsorMerchantId: e.target.value })
+            }
+          >
+            <option value="">不设置</option>
+            {merchants.map((merchant) => (
+              <option key={merchant._id} value={merchant._id}>
+                {merchant.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="input-group">
+          <label>地标参考图（最多 3 张，用于 AR 识别）</label>
+          <div className="upload-box" style={{ alignItems: 'flex-start' }}>
+            <div className="row gap-8">
+              {(formData.landmarkImages || []).map((src, index) => (
+                <div key={index} className="landmark-thumb-wrap">
+                  <img className="upload-preview" src={src} alt={`参考图 ${index + 1}`} />
+                  <button
+                    type="button"
+                    className="landmark-thumb-remove"
+                    onClick={() => removeLandmarkImage(index)}
+                    aria-label="删除参考图"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+              {(formData.landmarkImages || []).length === 0 && (
+                <div
+                  className="upload-preview"
+                  style={{ display: 'grid', placeItems: 'center', color: 'var(--muted)' }}
+                >
+                  <Icon name="camera" size={22} />
+                </div>
+              )}
+            </div>
+            <div className="grow">
+              <div className="upload-hint">
+                上传该地标的清晰照片（建议正面与不同角度），最多 3 张，识别时取最高分。
+              </div>
+              <div className="row gap-8 mt-8">
+                <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
+                  <Icon name="upload" size={15} /> {uploading ? '处理中…' : '选择图片'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    onChange={handleLandmarkFiles}
+                    style={{ display: 'none' }}
+                    disabled={uploading || (formData.landmarkImages || []).length >= 3}
+                  />
+                </label>
+                <span className="muted" style={{ fontSize: '12px' }}>
+                  {(formData.landmarkImages || []).length}/3
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="input-group">
+          <label>识别阈值：{Number(formData.recognitionThreshold).toFixed(2)}</label>
+          <input
+            className="range"
+            type="range"
+            min="0.5"
+            max="0.95"
+            step="0.01"
+            value={formData.recognitionThreshold}
+            onChange={(e) => setFormData({ ...formData, recognitionThreshold: e.target.value })}
+          />
+          <div className="upload-hint" style={{ marginTop: '6px' }}>
+            阈值越高越严格（默认 0.72）。可通过“识别测试”辅助调整。
+          </div>
+        </div>
+
+        <div className="input-group">
+          <label>宝藏封面图（首页展示，选填）</label>
+          <div className="upload-box" style={{ alignItems: 'flex-start' }}>
+            {formData.image ? (
+              <div className="landmark-thumb-wrap">
+                <img className="upload-preview" src={formData.image} alt="封面预览" />
+                <button
+                  type="button"
+                  className="landmark-thumb-remove"
+                  onClick={() => setFormData((prev) => ({ ...prev, image: '' }))}
+                  aria-label="删除封面图"
+                >
+                  ×
+                </button>
+              </div>
+            ) : (
+              <div
+                className="upload-preview"
+                style={{ display: 'grid', placeItems: 'center', color: 'var(--muted)' }}
+              >
+                <Icon name="camera" size={22} />
+              </div>
+            )}
+            <div className="grow">
+              <div className="upload-hint">上传后作为首页宝藏卡片封面；也可以直接填写图片 URL。</div>
+              <div className="row gap-8 mt-8">
+                <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
+                  <Icon name="upload" size={15} /> {coverUploading ? '处理中…' : '上传封面'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleCoverFile}
+                    style={{ display: 'none' }}
+                    disabled={coverUploading}
+                  />
+                </label>
+              </div>
+              <input
+                type="text"
+                style={{ marginTop: '8px' }}
+                value={formData.image}
+                onChange={(e) => setFormData({ ...formData, image: e.target.value })}
+                placeholder="或粘贴图片 URL：https://..."
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="input-group">
+          <label>3D 模型 URL（GLB/GLTF，选填）</label>
+          <input
+            type="text"
+            value={formData.modelUrl}
+            onChange={(e) => setFormData({ ...formData, modelUrl: e.target.value })}
+            placeholder="默认 /models/treasure-chest.glb，留空使用内置水晶"
+          />
+          <div className="upload-hint" style={{ marginTop: '6px' }}>
+            识别成功后在 AR 画面中展示旋转的 3D 宝藏模型。
+          </div>
+        </div>
+
+        <div className="field-row">
+          <div className="input-group">
+            <label>纬度</label>
+            <input
+              type="number"
+              step="0.000001"
+              value={formData.lat}
+              onChange={(e) => setFormData({ ...formData, lat: e.target.value })}
+              placeholder="如 39.9042"
+            />
+          </div>
+          <div className="input-group">
+            <label>经度</label>
+            <input
+              type="number"
+              step="0.000001"
+              value={formData.lng}
+              onChange={(e) => setFormData({ ...formData, lng: e.target.value })}
+              placeholder="如 116.4074"
+            />
+          </div>
+        </div>
+
+        {currentSchool?.amapKey && (
+          <div className="input-group">
+            <label>地图选点（点击地图回填经纬度）</label>
+            <AMapPicker
+              amapKey={currentSchool.amapKey}
+              securityCode={currentSchool.amapSecurityCode}
+              center={currentSchool.center}
+              zoom={16}
+              value={
+                formData.lat !== '' && formData.lng !== ''
+                  ? { lat: Number(formData.lat), lng: Number(formData.lng) }
+                  : null
+              }
+              onChange={({ lat, lng }) => setFormData((prev) => ({ ...prev, lat, lng }))}
+              height={220}
+            />
+          </div>
+        )}
+
+        <div className="input-group">
+          <label>识别围栏半径（米）</label>
+          <input
+            type="number"
+            min="20"
+            max="1000"
+            value={formData.recognitionRadius}
+            onChange={(e) => setFormData({ ...formData, recognitionRadius: e.target.value })}
+          />
+          <div className="upload-hint" style={{ marginTop: '6px' }}>
+            仅在该半径内的地标会参与 AR 识别，默认 150 米（与下方解锁定位半径不同）。
+          </div>
+        </div>
+
+        <div className="field-row">
+          <div className="input-group">
+            <label>定位半径（米）</label>
+            <input
+              type="number"
+              min="10"
+              value={formData.radius}
+              onChange={(e) => setFormData({ ...formData, radius: e.target.value })}
+            />
+          </div>
+          <div className="input-group">
+            <label>强制定位校验</label>
+            <label className="switch">
+              <input
+                type="checkbox"
+                checked={formData.requireLocation}
+                onChange={(e) => setFormData({ ...formData, requireLocation: e.target.checked })}
+              />
+              <span>{formData.requireLocation ? '已开启' : '关闭'}</span>
+            </label>
+          </div>
+        </div>
+
+        <div className="field-row">
+          <div className="input-group">
+            <label>奖励积分</label>
+            <input
+              type="number"
+              min="1"
+              value={formData.rewardPoints}
+              onChange={(e) => setFormData({ ...formData, rewardPoints: e.target.value })}
+            />
+          </div>
+          <div className="input-group">
+            <label>难度 (1-5)</label>
+            <input
+              type="number"
+              min="1"
+              max="5"
+              value={formData.difficulty}
+              onChange={(e) => setFormData({ ...formData, difficulty: e.target.value })}
+            />
+          </div>
+        </div>
+
+        <div className="input-group">
+          <label>故事碎片</label>
+          <textarea
+            className="textarea"
+            value={formData.storyFragment}
+            onChange={(e) => setFormData({ ...formData, storyFragment: e.target.value })}
+            placeholder="解锁后展示的故事内容…"
+          />
+        </div>
+
+        <div className="grid-2">
+          <button type="button" className="btn btn-secondary" onClick={cancelEdit}>
+            取消
+          </button>
+          <button type="submit" className="btn btn-success">
+            {editingTreasure ? '保存修改' : '创建宝藏'}
+          </button>
+        </div>
+      </form>
+      </div>
+    </div>
+  )
 
   return (
     <>
@@ -212,278 +544,7 @@ function TreasurePanel({ treasures = [], loading = false, currentSchool, onChang
         </button>
       </div>
 
-      {showForm && (
-        <div className="card">
-          <h3 className="card-title">{editingTreasure ? '编辑宝藏' : '添加新宝藏'}</h3>
-          <form onSubmit={handleSubmit}>
-            <div className="input-group">
-              <label>宝藏名称 *</label>
-              <input
-                type="text"
-                value={formData.name}
-                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                required
-              />
-            </div>
-            <div className="input-group">
-              <label>描述</label>
-              <input
-                type="text"
-                value={formData.description}
-                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-              />
-            </div>
-            <div className="input-group">
-              <label>MarkerID *</label>
-              <div className="row gap-8">
-                <input
-                  type="text"
-                  className="grow"
-                  value={formData.markerId}
-                  onChange={(e) => setFormData({ ...formData, markerId: e.target.value })}
-                  required
-                  placeholder="如 marker-library-001"
-                />
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() =>
-                    setFormData({ ...formData, markerId: createMarkerId() })
-                  }
-                >
-                  自动生成
-                </button>
-              </div>
-            </div>
-
-            <div className="input-group">
-              <label>赞助商户（开箱奖励页展示）</label>
-              <select
-                value={formData.sponsorMerchantId || ''}
-                onChange={(e) =>
-                  setFormData({ ...formData, sponsorMerchantId: e.target.value })
-                }
-              >
-                <option value="">不设置</option>
-                {merchants.map((merchant) => (
-                  <option key={merchant._id} value={merchant._id}>
-                    {merchant.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="input-group">
-              <label>地标参考图（最多 3 张，用于 AR 识别）</label>
-              <div className="upload-box" style={{ alignItems: 'flex-start' }}>
-                <div className="row gap-8">
-                  {(formData.landmarkImages || []).map((src, index) => (
-                    <div key={index} className="landmark-thumb-wrap">
-                      <img className="upload-preview" src={src} alt={`参考图 ${index + 1}`} />
-                      <button
-                        type="button"
-                        className="landmark-thumb-remove"
-                        onClick={() => removeLandmarkImage(index)}
-                        aria-label="删除参考图"
-                      >
-                        ×
-                      </button>
-                    </div>
-                  ))}
-                  {(formData.landmarkImages || []).length === 0 && (
-                    <div
-                      className="upload-preview"
-                      style={{ display: 'grid', placeItems: 'center', color: 'var(--muted)' }}
-                    >
-                      <Icon name="camera" size={22} />
-                    </div>
-                  )}
-                </div>
-                <div className="grow">
-                  <div className="upload-hint">
-                    上传该地标的清晰照片（建议正面与不同角度），最多 3 张，识别时取最高分。
-                  </div>
-                  <div className="row gap-8 mt-8">
-                    <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
-                      <Icon name="upload" size={15} /> {uploading ? '处理中…' : '选择图片'}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        multiple
-                        onChange={handleLandmarkFiles}
-                        style={{ display: 'none' }}
-                        disabled={uploading || (formData.landmarkImages || []).length >= 3}
-                      />
-                    </label>
-                    <span className="muted" style={{ fontSize: '12px' }}>
-                      {(formData.landmarkImages || []).length}/3
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="input-group">
-              <label>识别阈值：{Number(formData.recognitionThreshold).toFixed(2)}</label>
-              <input
-                className="range"
-                type="range"
-                min="0.5"
-                max="0.95"
-                step="0.01"
-                value={formData.recognitionThreshold}
-                onChange={(e) => setFormData({ ...formData, recognitionThreshold: e.target.value })}
-              />
-              <div className="upload-hint" style={{ marginTop: '6px' }}>
-                阈值越高越严格（默认 0.72）。可通过“识别测试”辅助调整。
-              </div>
-            </div>
-
-            <div className="input-group">
-              <label>宝藏照片 URL（展示用，选填）</label>
-              <input
-                type="text"
-                value={formData.image}
-                onChange={(e) => setFormData({ ...formData, image: e.target.value })}
-                placeholder="https://..."
-              />
-            </div>
-
-            <div className="input-group">
-              <label>3D 模型 URL（GLB/GLTF，选填）</label>
-              <input
-                type="text"
-                value={formData.modelUrl}
-                onChange={(e) => setFormData({ ...formData, modelUrl: e.target.value })}
-                placeholder="默认 /models/treasure-chest.glb，留空使用内置水晶"
-              />
-              <div className="upload-hint" style={{ marginTop: '6px' }}>
-                识别成功后在 AR 画面中展示旋转的 3D 宝藏模型。
-              </div>
-            </div>
-
-            <div className="field-row">
-              <div className="input-group">
-                <label>纬度</label>
-                <input
-                  type="number"
-                  step="0.000001"
-                  value={formData.lat}
-                  onChange={(e) => setFormData({ ...formData, lat: e.target.value })}
-                  placeholder="如 39.9042"
-                />
-              </div>
-              <div className="input-group">
-                <label>经度</label>
-                <input
-                  type="number"
-                  step="0.000001"
-                  value={formData.lng}
-                  onChange={(e) => setFormData({ ...formData, lng: e.target.value })}
-                  placeholder="如 116.4074"
-                />
-              </div>
-            </div>
-
-            {currentSchool?.amapKey && (
-              <div className="input-group">
-                <label>地图选点（点击地图回填经纬度）</label>
-                <AMapPicker
-                  amapKey={currentSchool.amapKey}
-                  securityCode={currentSchool.amapSecurityCode}
-                  center={currentSchool.center}
-                  zoom={16}
-                  value={
-                    formData.lat !== '' && formData.lng !== ''
-                      ? { lat: Number(formData.lat), lng: Number(formData.lng) }
-                      : null
-                  }
-                  onChange={({ lat, lng }) => setFormData((prev) => ({ ...prev, lat, lng }))}
-                  height={220}
-                />
-              </div>
-            )}
-
-            <div className="input-group">
-              <label>识别围栏半径（米）</label>
-              <input
-                type="number"
-                min="20"
-                max="1000"
-                value={formData.recognitionRadius}
-                onChange={(e) => setFormData({ ...formData, recognitionRadius: e.target.value })}
-              />
-              <div className="upload-hint" style={{ marginTop: '6px' }}>
-                仅在该半径内的地标会参与 AR 识别，默认 150 米（与下方解锁定位半径不同）。
-              </div>
-            </div>
-
-            <div className="field-row">
-              <div className="input-group">
-                <label>定位半径（米）</label>
-                <input
-                  type="number"
-                  min="10"
-                  value={formData.radius}
-                  onChange={(e) => setFormData({ ...formData, radius: e.target.value })}
-                />
-              </div>
-              <div className="input-group">
-                <label>强制定位校验</label>
-                <label className="switch">
-                  <input
-                    type="checkbox"
-                    checked={formData.requireLocation}
-                    onChange={(e) => setFormData({ ...formData, requireLocation: e.target.checked })}
-                  />
-                  <span>{formData.requireLocation ? '已开启' : '关闭'}</span>
-                </label>
-              </div>
-            </div>
-
-            <div className="field-row">
-              <div className="input-group">
-                <label>奖励积分</label>
-                <input
-                  type="number"
-                  min="1"
-                  value={formData.rewardPoints}
-                  onChange={(e) => setFormData({ ...formData, rewardPoints: e.target.value })}
-                />
-              </div>
-              <div className="input-group">
-                <label>难度 (1-5)</label>
-                <input
-                  type="number"
-                  min="1"
-                  max="5"
-                  value={formData.difficulty}
-                  onChange={(e) => setFormData({ ...formData, difficulty: e.target.value })}
-                />
-              </div>
-            </div>
-
-            <div className="input-group">
-              <label>故事碎片</label>
-              <textarea
-                className="textarea"
-                value={formData.storyFragment}
-                onChange={(e) => setFormData({ ...formData, storyFragment: e.target.value })}
-                placeholder="解锁后展示的故事内容…"
-              />
-            </div>
-
-            <div className="grid-2">
-              <button type="button" className="btn btn-secondary" onClick={cancelEdit}>
-                取消
-              </button>
-              <button type="submit" className="btn btn-success">
-                {editingTreasure ? '保存修改' : '创建宝藏'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+      {showForm && formCard}
 
       {loading ? (
         <Skeleton rows={3} />
@@ -493,34 +554,36 @@ function TreasurePanel({ treasures = [], loading = false, currentSchool, onChang
         </div>
       ) : (
         treasures.map((treasure) => (
-          <div key={treasure._id} className="admin-item">
-            <div className="admin-item-head">
-              <div className="grow">
-                <div style={{ fontWeight: 700, fontSize: '15px' }}>{treasure.name}</div>
-                <div className="muted" style={{ fontSize: '12.5px', marginTop: '4px' }}>
-                  {treasure.description}
+          <Fragment key={treasure._id}>
+            <div className="admin-item">
+              <div className="admin-item-head">
+                <div className="grow">
+                  <div style={{ fontWeight: 700, fontSize: '15px' }}>{treasure.name}</div>
+                  <div className="muted" style={{ fontSize: '12.5px', marginTop: '4px' }}>
+                    {treasure.description}
+                  </div>
+                  <div className="admin-meta">
+                    难度 {treasure.difficulty} · +{treasure.rewardPoints} 积分 · Marker: {treasure.markerId}
+                    <br />
+                    阈值 {treasure.recognitionThreshold ?? 0.72} · 识别围栏 {treasure.recognitionRadius || 150}m ·{' '}
+                    半径 {treasure.radius || 80}m · {treasure.requireLocation ? '强制定位' : '不限定位'} · 3D{' '}
+                    {treasure.modelUrl ? '自定义' : '内置'}
+                  </div>
                 </div>
-                <div className="admin-meta">
-                  难度 {treasure.difficulty} · +{treasure.rewardPoints} 积分 · Marker: {treasure.markerId}
-                  <br />
-                  阈值 {treasure.recognitionThreshold ?? 0.72} · 识别围栏 {treasure.recognitionRadius || 150}m ·{' '}
-                  半径 {treasure.radius || 80}m · {treasure.requireLocation ? '强制定位' : '不限定位'} · 3D{' '}
-                  {treasure.modelUrl ? '自定义' : '内置'}
+                <div className="admin-item-actions">
+                  <button className="btn btn-secondary btn-sm" onClick={() => setSelectedTreasure(treasure)}>
+                    二维码
+                  </button>
+                  <button className="btn btn-secondary btn-sm" onClick={() => handleEdit(treasure)}>
+                    编辑
+                  </button>
+                  <button className="btn btn-danger btn-sm" onClick={() => setPendingDelete(treasure)}>
+                    删除
+                  </button>
                 </div>
-              </div>
-              <div className="admin-item-actions">
-                <button className="btn btn-secondary btn-sm" onClick={() => setSelectedTreasure(treasure)}>
-                  二维码
-                </button>
-                <button className="btn btn-secondary btn-sm" onClick={() => handleEdit(treasure)}>
-                  编辑
-                </button>
-                <button className="btn btn-danger btn-sm" onClick={() => setPendingDelete(treasure)}>
-                  删除
-                </button>
               </div>
             </div>
-          </div>
+          </Fragment>
         ))
       )}
 

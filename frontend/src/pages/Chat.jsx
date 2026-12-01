@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { io } from 'socket.io-client'
 import { api } from '../services/api'
 import Icon from '../components/Icon'
+import UserInfoModal from '../components/UserInfoModal'
 import { useToast } from '../components/Toast'
 
 const EMOJIS = ['😀', '🎉', '👍', '🔥', '❤️']
@@ -43,6 +44,8 @@ function Chat({ user }) {
   const [selectedMembers, setSelectedMembers] = useState([])
   const [loadingContacts, setLoadingContacts] = useState(false)
   const [creating, setCreating] = useState(false)
+  // 聊天广场点头像查看用户信息
+  const [peerId, setPeerId] = useState(null)
   const endRef = useRef(null)
   const activeRef = useRef(null)
 
@@ -152,6 +155,10 @@ function Chat({ user }) {
     setSelectedMembers((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     )
+  }
+
+  const openPeer = (senderId) => {
+    if (senderId) setPeerId(String(senderId))
   }
 
   const handleCreateGroup = async () => {
@@ -379,9 +386,14 @@ function Chat({ user }) {
               {showDate && <div className="chat-date">{formatDate(message.createdAt)}</div>}
               <div className={`chat-row ${message.mine ? 'mine' : ''}`}>
                 {!message.mine && (
-                  <span className="chat-avatar small">
+                  <button
+                    type="button"
+                    className="chat-avatar small clickable"
+                    onClick={() => openPeer(message.senderId)}
+                    aria-label={`查看 ${message.senderName || '用户'} 的信息`}
+                  >
                     {message.senderName ? message.senderName.slice(0, 1) : '?'}
-                  </span>
+                  </button>
                 )}
                 <div className="chat-bubble-wrap">
                   {active.isGroup && !message.mine && (
@@ -436,6 +448,18 @@ function Chat({ user }) {
           </button>
         </div>
       </div>
+
+      {peerId && (
+        <UserInfoModal
+          userId={peerId}
+          onClose={() => setPeerId(null)}
+          onStartDirect={async (info) => {
+            const conversation = await api.chat.direct(info._id)
+            setPeerId(null)
+            openConversation({ ...conversation, unread: 0 })
+          }}
+        />
+      )}
     </div>
   )
 }

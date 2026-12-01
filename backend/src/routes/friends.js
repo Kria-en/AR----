@@ -37,11 +37,11 @@ router.get('/', async (req, res) => {
 router.get('/requests', async (req, res) => {
   try {
     const [incoming, outgoing] = await Promise.all([
-      FriendRequest.find({ schoolId: req.schoolId, toId: req.user._id, status: 'pending' })
+      FriendRequest.find({ toId: req.user._id, status: 'pending' })
         .sort({ createdAt: -1 })
         .populate('fromId', 'nickname points')
         .lean(),
-      FriendRequest.find({ schoolId: req.schoolId, fromId: req.user._id, status: 'pending' })
+      FriendRequest.find({ fromId: req.user._id, status: 'pending' })
         .sort({ createdAt: -1 })
         .populate('toId', 'nickname points')
         .lean()
@@ -141,9 +141,63 @@ router.get('/search', async (req, res) => {
   }
 });
 
+// 用户公开资料与好友关系：聊天广场点头像查看信息、加好友
+router.get('/users/:id', async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: '用户参数不合法', code: 'INVALID_USER' });
+    }
+    // 不按当前浏览校区过滤，跨校浏览时也能查看对方资料
+    const user = await User.findById(req.params.id)
+      .select('nickname points avatar achievements unlockedTreasures')
+      .populate('unlockedTreasures', 'name description difficulty rewardPoints')
+      .lean();
+    if (!user) return res.status(404).json({ error: '用户不存在', code: 'NOT_FOUND' });
+
+    const isSelf = String(user._id) === String(req.user._id);
+    const isFriend = (req.user.friends || []).some((id) => String(id) === String(user._id));
+    let relation = isSelf ? 'self' : isFriend ? 'friend' : 'none';
+    if (relation === 'none') {
+      const pending = await FriendRequest.findOne({
+        status: 'pending',
+        $or: [
+          { fromId: req.user._id, toId: user._id },
+          { fromId: user._id, toId: req.user._id }
+        ]
+      })
+        .select('fromId')
+        .lean();
+      if (pending) {
+        // incoming：对方已向我申请，去好友页处理即可
+        relation = String(pending.fromId) === String(req.user._id) ? 'pending' : 'incoming';
+      }
+    }
+
+    res.json({
+      ...brief(user),
+      avatar: user.avatar || '',
+      relation,
+      achievements: (user.achievements || []).map((item) => ({
+        name: item.name,
+        unlockedAt: item.unlockedAt
+      })),
+      treasures: (user.unlockedTreasures || [])
+        .filter(Boolean)
+        .map((item) => ({
+          _id: item._id,
+          name: item.name,
+          difficulty: item.difficulty || 1
+        }))
+    });
+  } catch (error) {
+    res.status(500).json({ error: '获取用户信息失败' });
+  }
+});
+
 router.post('/requests', async (req, res) => {
   try {
     const { userId } = req.body || {};
+
     if (!mongoose.isValidObjectId(userId)) {
       return res.status(400).json({ error: '用户参数不合法', code: 'INVALID_USER' });
     }
@@ -168,7 +222,7 @@ router.post('/requests', async (req, res) => {
     if (result.status === 'requested') {
       // 站内提醒对方处理申请；即时推送只用于刷新铃铛
       Notification.create({
-        schoolId: req.schoolId,
+        schoolId: result.target.schoolId || req.schoolId,
         title: `${req.user.nickname} 申请加你为好友`,
         content: '进入好友页处理申请',
         type: 'system',
@@ -200,7 +254,6 @@ router.post('/requests/:id/accept', async (req, res) => {
     }
     const request = await FriendRequest.findOne({
       _id: req.params.id,
-      schoolId: req.schoolId,
       toId: req.user._id,
       status: 'pending'
     });
@@ -230,7 +283,6 @@ router.post('/requests/:id/reject', async (req, res) => {
   try {
     const request = await FriendRequest.findOne({
       _id: req.params.id,
-      schoolId: req.schoolId,
       toId: req.user._id,
       status: 'pending'
     });

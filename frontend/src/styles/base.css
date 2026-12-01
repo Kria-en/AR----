@@ -16,7 +16,7 @@ body {
   font-family: var(--font);
   color: var(--text);
   background-color: var(--bg);
-  background-image: radial-gradient(1100px 620px at 50% -12%, rgba(201, 168, 106, 0.06), transparent 62%);
+  background-image: radial-gradient(1100px 620px at 50% -12%, rgba(143, 106, 36, 0.07), transparent 62%);
   background-attachment: fixed;
   min-height: 100vh;
   overflow-x: hidden;
@@ -35,6 +35,11 @@ select {
 
 button {
   cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 a {
@@ -62,7 +67,7 @@ h5 {
 }
 
 ::selection {
-  background: rgba(201, 168, 106, 0.32);
+  background: rgba(143, 106, 36, 0.24);
 }
 
 ::-webkit-scrollbar {
@@ -70,7 +75,7 @@ h5 {
   height: 8px;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(236, 228, 210, 0.14);
+  background: rgba(74, 58, 34, 0.22);
   border-radius: 999px;
 }
 ::-webkit-scrollbar-track {

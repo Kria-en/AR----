@@ -9,13 +9,18 @@
     "test": "node --test",
     "seed": "node scripts/seedDemo.js",
     "seed:jxau": "node scripts/seedJxauEast.js",
+    "seed:jiangxi": "node scripts/seedJiangxiUniversities.js",
     "migrate:schools": "node scripts/migrateSchools.js",
     "migrate:images": "node scripts/migrateImages.js",
-    "migrate:assets": "node scripts/migrateAssetsToS3.js"
+    "migrate:assets": "node scripts/migrateAssetsToS3.js",
+    "verify:vision": "node scripts/verifyVision.js",
+    "verify:vision:api": "node scripts/verifyVisionApi.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1180.0",
     "@socket.io/redis-adapter": "^8.3.0",
+    "@tensorflow-models/mobilenet": "^2.1.1",
+    "@tensorflow/tfjs": "^4.22.0",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
     "dotenv": "^16.3.1",
@@ -23,6 +28,7 @@
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.0.0",
     "redis": "^4.7.1",
+    "sharp": "^0.35.6",
     "socket.io": "^4.6.1"
   },
   "devDependencies": {

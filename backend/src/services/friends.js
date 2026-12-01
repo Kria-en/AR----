@@ -16,12 +16,16 @@ async function areFriends(aId, bId) {
 async function sendRequest({ schoolId, fromUser, toId }) {
   if (String(fromUser._id) === String(toId)) return { status: 'self' };
 
-  const target = await User.findOne({ _id: toId, schoolId }).select('_id nickname');
+  // 不按当前浏览校区过滤：跨校浏览时也能给其他校区的同学发申请
+  const target = await User.findById(toId).select('_id nickname schoolId');
   if (!target) return { status: 'notfound' };
   if (isFriend(fromUser, toId)) return { status: 'friends', target };
 
+  // 申请记录归属目标用户所在校区，避免浏览校区切换后丢记录
+  const scope = target.schoolId || schoolId;
+
   const reverse = await FriendRequest.findOne({
-    schoolId,
+    schoolId: scope,
     fromId: toId,
     toId: fromUser._id,
     status: 'pending'
@@ -32,7 +36,7 @@ async function sendRequest({ schoolId, fromUser, toId }) {
   }
 
   const existing = await FriendRequest.findOne({
-    schoolId,
+    schoolId: scope,
     fromId: fromUser._id,
     toId,
     status: 'pending'
@@ -40,7 +44,7 @@ async function sendRequest({ schoolId, fromUser, toId }) {
   if (existing) return { status: 'pending', target };
 
   await FriendRequest.findOneAndUpdate(
-    { schoolId, fromId: fromUser._id, toId },
+    { schoolId: scope, fromId: fromUser._id, toId },
     { $set: { status: 'pending', createdAt: new Date(), handledAt: null } },
     { upsert: true }
   );

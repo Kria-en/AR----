@@ -21,6 +21,8 @@ const activitySchema = new mongoose.Schema({
   audience: { type: String, enum: ['all', 'new'], default: 'all' },
   bannerText: { type: String, default: '', maxlength: 80 },
   themeColor: { type: String, default: '#f5b544', maxlength: 20 },
+  // 活动封面图：同源路径或外链，为空时前端使用默认封面
+  coverImage: { type: String, default: '', maxlength: 300 },
   checkinEnabled: { type: Boolean, default: false },
   checkinPoints: { type: Number, default: 0, min: 0, max: 100 },
   // 组队活动人数上限，0 表示不限

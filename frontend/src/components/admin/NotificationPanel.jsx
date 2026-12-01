@@ -12,6 +12,7 @@ function NotificationPanel() {
   const [data, setData] = useState({ items: [], totalUsers: 0 })
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [showForm, setShowForm] = useState(false)
 
   const load = async () => {
     try {
@@ -45,6 +46,7 @@ function NotificationPanel() {
       })
       show('通知已发布，校区用户会立即收到', 'success')
       setForm(initialForm)
+      setShowForm(false)
       await load()
     } catch (err) {
       show(err.message || '发布失败', 'error')
@@ -66,10 +68,19 @@ function NotificationPanel() {
 
   return (
     <>
-      <div className="card">
-        <h3 className="card-title">
-          <Icon name="bell" size={17} /> 发布通知
-        </h3>
+      <div className="row between" style={{ margin: '0 0 12px' }}>
+        <h3 style={{ fontSize: '16px' }}>通知管理</h3>
+        <button className="btn btn-primary btn-sm" onClick={() => setShowForm(true)}>
+          <Icon name="bell" size={15} /> 发布通知
+        </button>
+      </div>
+
+      {showForm && (
+        <div className="modal-backdrop" onClick={() => setShowForm(false)}>
+          <div className="modal" onClick={(event) => event.stopPropagation()}>
+            <h3 className="card-title">
+              <Icon name="bell" size={17} /> 发布通知
+            </h3>
         <form onSubmit={handleSubmit}>
           <div className="input-group">
             <label>标题 *</label>
@@ -123,7 +134,9 @@ function NotificationPanel() {
             </button>
           </div>
         </form>
-      </div>
+          </div>
+        </div>
+      )}
 
       <div className="row between" style={{ margin: '18px 0 10px' }}>
         <h3 style={{ fontSize: '16px' }}>已发布通知</h3>

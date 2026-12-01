@@ -1,0 +1,178 @@
+@use '@/styles/variables.scss' as *;
+
+.page {
+  min-height: 100vh;
+  padding: $spacing-lg $page-padding $spacing-xl;
+  background: linear-gradient(180deg, #14202c 0%, $color-bg-page 320rpx);
+}
+
+.profile {
+  display: flex;
+  align-items: center;
+  padding: $spacing-lg;
+  background-color: $color-bg-card;
+  border-radius: $radius-lg;
+  box-shadow: $shadow-card;
+}
+
+.avatar {
+  @include flex-center;
+  width: 112rpx;
+  height: 112rpx;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, $color-primary-light 0%, $color-primary-dark 100%);
+  border-radius: $radius-round;
+}
+
+.avatarText {
+  font-size: 44rpx;
+  font-weight: $font-weight-bold;
+  color: #1a1405;
+}
+
+.profileBody {
+  flex: 1;
+  min-width: 0;
+  margin-left: $spacing-md;
+}
+
+.nickname {
+  display: block;
+  font-size: $font-size-xl;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+  @include text-ellipsis;
+}
+
+.account {
+  display: block;
+  margin-top: 6rpx;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+  @include text-ellipsis;
+}
+
+.pointsBox {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+  margin-left: $spacing-sm;
+}
+
+.pointsValue {
+  font-size: $font-size-xxl;
+  font-weight: $font-weight-bold;
+  color: $color-primary;
+}
+
+.pointsLabel {
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+}
+
+.loginLink {
+  flex-shrink: 0;
+  margin-left: $spacing-sm;
+  padding: 8rpx 24rpx;
+  font-size: $font-size-sm;
+  color: #1a1405;
+  background: linear-gradient(135deg, $color-primary-light 0%, $color-primary 100%);
+  border-radius: $radius-button;
+  white-space: nowrap;
+}
+
+.card {
+  margin-top: $spacing-md;
+  padding: $spacing-xs $spacing-lg;
+  background-color: $color-bg-card;
+  border-radius: $radius-lg;
+  box-shadow: $shadow-card;
+}
+
+.cardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: $spacing-md 0 $spacing-xs;
+}
+
+.cardTitle {
+  font-size: $font-size-md;
+  font-weight: $font-weight-semibold;
+  color: $color-text-primary;
+}
+
+.tagOnline {
+  padding: 4rpx 16rpx;
+  font-size: $font-size-xs;
+  color: $color-success;
+  background-color: rgba(48, 209, 88, 0.14);
+  border-radius: $radius-round;
+}
+
+.tagOffline {
+  padding: 4rpx 16rpx;
+  font-size: $font-size-xs;
+  color: $color-text-tertiary;
+  background-color: $color-bg-hover;
+  border-radius: $radius-round;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: $spacing-md 0;
+
+  & + & {
+    border-top: 1rpx solid $color-divider;
+  }
+}
+
+.rowLabel {
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+}
+
+.rowValue {
+  flex-shrink: 0;
+  margin-left: $spacing-md;
+  font-size: $font-size-sm;
+  color: $color-text-primary;
+}
+
+.loginBtn {
+  @include button-reset;
+  height: $button-height-lg;
+  margin-top: $spacing-xl;
+  font-size: $font-size-lg;
+  font-weight: $font-weight-semibold;
+  color: #1a1405;
+  white-space: nowrap;
+  background: linear-gradient(135deg, $color-primary-light 0%, $color-primary 100%);
+  border: 1rpx solid transparent;
+  border-radius: $radius-button;
+
+  &:active {
+    opacity: 0.9;
+    transform: scale(0.98);
+  }
+}
+
+.logoutBtn {
+  @include button-reset;
+  height: $button-height-lg;
+  margin-top: $spacing-xl;
+  font-size: $font-size-lg;
+  color: $color-error;
+  white-space: nowrap;
+  background-color: rgba(255, 69, 58, 0.1);
+  border: 1rpx solid rgba(255, 69, 58, 0.3);
+  border-radius: $radius-button;
+
+  &:active {
+    opacity: 0.9;
+    transform: scale(0.98);
+  }
+}
