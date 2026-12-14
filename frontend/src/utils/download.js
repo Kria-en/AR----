@@ -1,8 +1,10 @@
 // 需要登录态的 CSV 下载：带 Authorization 与当前校区，触发浏览器下载
+import { getSchoolId, getToken } from '../services/authStorage'
+
 export async function downloadFromApi(path, filename) {
   const headers = {}
-  const token = localStorage.getItem('token')
-  const schoolId = localStorage.getItem('schoolId')
+  const token = getToken()
+  const schoolId = getSchoolId()
   if (token) headers.Authorization = `Bearer ${token}`
   if (schoolId) headers['X-School-Id'] = schoolId
 

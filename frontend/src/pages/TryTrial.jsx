@@ -391,7 +391,7 @@ function TryTrial() {
             <Icon name="scan" size={18} /> 送入识别
           </button>
           <Link className="btn btn-secondary" to="/journey">
-            去现场模式
+            返回路线
           </Link>
         </div>
       </section>
@@ -473,7 +473,7 @@ function TryTrial() {
             <Icon name="refresh" size={17} /> 换一张照片
           </button>
           <Link className="btn btn-secondary" to="/journey">
-            去现场识别
+            返回路线
           </Link>
         </div>
       </section>
@@ -729,7 +729,7 @@ function TryTrial() {
             <Icon name="refresh" size={17} /> 重新开始
           </button>
           <Link className="btn btn-secondary" to="/journey">
-            去现场模式
+            返回路线
           </Link>
         </div>
       )}
@@ -760,7 +760,7 @@ function TryTrial() {
           <div className="try-hero-top">
             <span className="try-eyebrow">江农第一站 · 远程试玩</span>
             <Link className="try-hero-link" to="/journey">
-              现场模式 <Icon name="chevron" size={13} />
+              路线手册 <Icon name="chevron" size={13} />
             </Link>
           </div>
           <h1>不用到校，也能走完三站</h1>
@@ -799,7 +799,6 @@ function TryTrial() {
         <div className="try-pending">
           <strong>素材待补</strong>
           当前正例中的“模拟实拍”由参考图裁切、旋转生成，仅用于验证识别链路；正式实拍样张与更多干扰图待补。
-          现场手机实景识别尚未在真机验收。
         </div>
 
         <footer className="try-footer">

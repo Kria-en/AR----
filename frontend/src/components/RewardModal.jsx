@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import Icon from './Icon'
 import Confetti from './Confetti'
 import SharePoster from './SharePoster'
@@ -12,10 +12,12 @@ function RewardModal({
   achievements = [],
   sponsor = null,
   shareData,
+  nextTreasure = null,
   onClose
 }) {
   const [display, setDisplay] = useState(0)
   const [shareOpen, setShareOpen] = useState(false)
+  const navigate = useNavigate()
 
   useEffect(() => {
     if (!open) {
@@ -101,6 +103,19 @@ function RewardModal({
         <button className="btn btn-primary" onClick={onClose}>
           太棒了
         </button>
+        {nextTreasure && (
+          <button
+            type="button"
+            className="btn btn-secondary"
+            style={{ marginTop: '8px' }}
+            onClick={() => {
+              onClose()
+              navigate('/map')
+            }}
+          >
+            继续寻宝：{nextTreasure.name} →
+          </button>
+        )}
         {shareData && (
           <button
             type="button"
@@ -108,7 +123,7 @@ function RewardModal({
             style={{ marginTop: '8px' }}
             onClick={() => setShareOpen(true)}
           >
-            <Icon name="download" size={16} /> 分享海报
+            <Icon name="download" size={16} /> 分享战绩海报
           </button>
         )}
 

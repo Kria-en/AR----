@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { api } from '../../services/api'
 import { useSchool } from '../../context/SchoolContext'
 import { downloadFromApi } from '../../utils/download'
@@ -7,12 +7,22 @@ import SchoolImportPanel from './SchoolImportPanel'
 import Icon from '../Icon'
 import { useToast } from '../Toast'
 import { wgs84ToGcj02 } from '../../services/coord'
+import {
+  PROVINCES,
+  UNSET_PROVINCE,
+  groupSchoolsByProvince,
+  matchesSchoolQuery,
+  provinceOptions,
+  schoolProvince,
+  schoolsMissingProvince
+} from '../../utils/provinces'
 
 const emptyForm = {
   id: '',
   name: '',
   code: '',
   address: '',
+  province: '',
   lat: 39.908823,
   lng: 116.39747,
   zoom: 16,
@@ -44,6 +54,11 @@ function SchoolPanel({ isSuperAdmin = false }) {
   const [superAdmins, setSuperAdmins] = useState([])
   const [superForm, setSuperForm] = useState(null)
   const [superSaving, setSuperSaving] = useState(false)
+  // 超管视图：关键词搜索、省份筛选与分组折叠
+  const [query, setQuery] = useState('')
+  const [provinceFilter, setProvinceFilter] = useState('')
+  const [expandedProvinces, setExpandedProvinces] = useState(null)
+  const [fillState, setFillState] = useState(null)
 
   const load = async () => {
     try {
@@ -92,6 +107,7 @@ function SchoolPanel({ isSuperAdmin = false }) {
       name: school.name || '',
       code: school.code || '',
       address: school.address || '',
+      province: school.province || '',
       lat: school.center?.lat ?? emptyForm.lat,
       lng: school.center?.lng ?? emptyForm.lng,
       zoom: school.zoom || 16,
@@ -110,9 +126,10 @@ function SchoolPanel({ isSuperAdmin = false }) {
       center: { lat: Number(form.lat), lng: Number(form.lng) },
       zoom: Number(form.zoom)
     }
-    // 超管专属字段：编码、启停、模板标记、建校时按模板克隆
+    // 超管专属字段：编码、省份、启停、模板标记、建校时按模板克隆
     if (isSuperAdmin) {
       payload.code = form.code
+      payload.province = form.province
       payload.isActive = form.isActive
       payload.isTemplate = form.isTemplate
       if (!form.id && form.templateId) payload.templateId = form.templateId
@@ -333,7 +350,9 @@ function SchoolPanel({ isSuperAdmin = false }) {
         ...prev,
         lat: geo.lat,
         lng: geo.lng,
-        address: geo.address || prev.address
+        address: geo.address || prev.address,
+        // 只回填空的省份，已手动选择的省份不被覆盖
+        province: prev.province || geo.province || ''
       }))
       show('已根据地址定位，可在地图上微调', 'success')
     } catch (err) {
@@ -375,6 +394,145 @@ function SchoolPanel({ isSuperAdmin = false }) {
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     )
   }
+
+  // 超管视图：搜索 + 省份筛选后再按省分组；校区管理员仍看平铺列表
+  const superGroups = useMemo(() => {
+    if (!isSuperAdmin) return []
+    const keyword = query.trim()
+    const filtered = list.filter(
+      (school) =>
+        matchesSchoolQuery(school, keyword) &&
+        (!provinceFilter || schoolProvince(school) === provinceFilter)
+    )
+    return groupSchoolsByProvince(filtered)
+  }, [isSuperAdmin, list, query, provinceFilter])
+
+  const provinceChoices = useMemo(() => provinceOptions(list), [list])
+  const missingProvinceCount = useMemo(() => schoolsMissingProvince(list).length, [list])
+  // 默认只展开当前浏览校区所在省，其余省份折叠
+  const expandedProvincesSet = expandedProvinces || new Set([schoolProvince(currentSchool || {})])
+  const isGroupOpen = (province) => {
+    if (query.trim() || provinceFilter) return true
+    return expandedProvincesSet.has(province)
+  }
+  const toggleGroup = (province) => {
+    const next = new Set(expandedProvincesSet)
+    if (next.has(province)) next.delete(province)
+    else next.add(province)
+    setExpandedProvinces(next)
+  }
+
+  // 补齐缺失省份：后端按地址本地推断（不调高德），可重复执行
+  const handleFillProvince = async () => {
+    if (missingProvinceCount === 0) {
+      show('所有校区都已设置省份', 'info')
+      return
+    }
+    if (!window.confirm(`将按地址自动识别 ${missingProvinceCount} 个缺失省份的校区，不改坐标与地址。继续？`)) {
+      return
+    }
+
+    setFillState({ running: true, total: missingProvinceCount, text: '正在按地址识别省份…' })
+    try {
+      const result = await api.schools.fillProvinces()
+      const failedRows = (result.results || []).filter((row) => row.status !== 'filled')
+      show(
+        failedRows.length > 0
+          ? `已补齐 ${result.filled} 所，另有 ${failedRows.length} 所地址里没有省份，请手动设置`
+          : `已补齐 ${result.filled} 所校区省份`,
+        failedRows.length > 0 ? 'info' : 'success'
+      )
+      await load()
+      await refresh()
+    } catch (err) {
+      show(err.message || '补齐省份失败', 'error')
+    } finally {
+      setFillState(null)
+    }
+  }
+
+  const renderSchoolCard = (school) => (
+    <div key={school._id} className="admin-item">
+      <div className="admin-item-head">
+        <div className="grow">
+          <div style={{ fontWeight: 700, fontSize: '15px' }}>
+            {school.name}
+            {school.isTemplate && (
+              <span className="badge badge-primary" style={{ marginLeft: 8 }}>模板</span>
+            )}
+            {school.source === 'user' && (
+              <span className="badge badge-muted" style={{ marginLeft: 8 }}>用户自建</span>
+            )}
+            {!school.isActive && <span className="badge badge-muted" style={{ marginLeft: 8 }}>已停用</span>}
+          </div>
+          <div className="admin-meta">
+            校区 {school.code} · {school.province || UNSET_PROVINCE} · 中心 {school.center?.lat?.toFixed(4)},{' '}
+            {school.center?.lng?.toFixed(4)} · 缩放 {school.zoom}
+            {school.address ? (
+              <>
+                <br />
+                地址：{school.address}
+              </>
+            ) : null}
+            <br />
+            邀请码：
+            {school.inviteCode ? (
+              <span className="invite-code">{school.inviteCode}</span>
+            ) : (
+              '未生成'
+            )}
+            {' · '}
+            高德 Key：
+            {school.hasPlatformKey
+              ? '平台统一 Key'
+              : school.hasOwnAmapKey
+                ? '历史校区 Key'
+                : '未配置'}
+            {isSuperAdmin && (
+              <>
+                {' '}· 管理员：
+                {school.admin ? `${school.admin.username}（${school.admin.nickname}）` : '未设置'}
+              </>
+            )}
+          </div>
+        </div>
+        <div className="admin-item-actions">
+          {school.inviteCode && (
+            <button className="btn btn-secondary btn-sm" onClick={() => handleCopyInvite(school)}>
+              复制邀请码
+            </button>
+          )}
+          <button className="btn btn-secondary btn-sm" onClick={() => handleResetInvite(school)}>
+            重置邀请码
+          </button>
+          {isSuperAdmin && (
+            <button className="btn btn-secondary btn-sm" onClick={() => startAdmin(school)}>
+              管理员
+            </button>
+          )}
+          <button className="btn btn-secondary btn-sm" onClick={() => startEdit(school)}>
+            编辑
+          </button>
+          {isSuperAdmin && (
+            <>
+              <button
+                className={`btn ${school.isActive ? 'btn-danger' : 'btn-primary'} btn-sm`}
+                onClick={() => toggleActive(school)}
+              >
+                {school.isActive ? '停用' : '启用'}
+              </button>
+              <button
+                className="btn btn-ghost btn-sm"
+                onClick={() => handleDeleteSchool(school)}
+              >
+                删除
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  )
 
   const effectiveMapKey = mapKeyForm.amapKey
   const effectiveSecurityCode = mapKeyForm.amapSecurityCode
@@ -538,6 +696,26 @@ function SchoolPanel({ isSuperAdmin = false }) {
               </span>
             </div>
 
+            {isSuperAdmin && (
+              <div className="input-group">
+                <label>所属省份</label>
+                <select
+                  value={form.province}
+                  onChange={(e) => setForm({ ...form, province: e.target.value })}
+                >
+                  <option value="">未设置</option>
+                  {PROVINCES.map((province) => (
+                    <option key={province} value={province}>
+                      {province}
+                    </option>
+                  ))}
+                </select>
+                <span className="upload-hint">
+                  省级排行榜按省份归集校区，只有超级管理员可以修改。
+                </span>
+              </div>
+            )}
+
             <div className="field-row">
               <div className="input-group">
                 <label>中心纬度</label>
@@ -681,88 +859,82 @@ function SchoolPanel({ isSuperAdmin = false }) {
         </div>
       )}
 
-      {loading ? (
-        <div className="card muted">加载中…</div>
-      ) : (
-        list.map((school) => (
-          <div key={school._id} className="admin-item">
-            <div className="admin-item-head">
-              <div className="grow">
-                <div style={{ fontWeight: 700, fontSize: '15px' }}>
-                  {school.name}
-                  {school.isTemplate && (
-                    <span className="badge badge-primary" style={{ marginLeft: 8 }}>模板</span>
-                  )}
-                  {!school.isActive && <span className="badge badge-muted" style={{ marginLeft: 8 }}>已停用</span>}
-                </div>
-                <div className="admin-meta">
-                  编码 {school.code} · 中心 {school.center?.lat?.toFixed(4)},{' '}
-                  {school.center?.lng?.toFixed(4)} · 缩放 {school.zoom}
-                  {school.address ? (
-                    <>
-                      <br />
-                      地址：{school.address}
-                    </>
-                  ) : null}
-                  <br />
-                  邀请码：
-                  {school.inviteCode ? (
-                    <span className="invite-code">{school.inviteCode}</span>
-                  ) : (
-                    '未生成'
-                  )}
-                  {' · '}
-                  高德 Key：
-                  {school.hasPlatformKey
-                    ? '平台统一 Key'
-                    : school.hasOwnAmapKey
-                      ? '历史校区 Key'
-                      : '未配置'}
-                  {isSuperAdmin && (
-                    <>
-                      {' '}· 管理员：
-                      {school.admin ? `${school.admin.username}（${school.admin.nickname}）` : '未设置'}
-                    </>
-                  )}
-                </div>
-              </div>
-              <div className="admin-item-actions">
-                {school.inviteCode && (
-                  <button className="btn btn-secondary btn-sm" onClick={() => handleCopyInvite(school)}>
-                    复制邀请码
-                  </button>
-                )}
-                <button className="btn btn-secondary btn-sm" onClick={() => handleResetInvite(school)}>
-                  重置邀请码
-                </button>
-                {isSuperAdmin && (
-                  <button className="btn btn-secondary btn-sm" onClick={() => startAdmin(school)}>
-                    管理员
-                  </button>
-                )}
-                <button className="btn btn-secondary btn-sm" onClick={() => startEdit(school)}>
-                  编辑
-                </button>
-                {isSuperAdmin && (
-                  <>
-                    <button
-                      className={`btn ${school.isActive ? 'btn-danger' : 'btn-primary'} btn-sm`}
-                      onClick={() => toggleActive(school)}
-                    >
-                      {school.isActive ? '停用' : '启用'}
-                    </button>
-                    <button
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => handleDeleteSchool(school)}
-                    >
-                      删除
-                    </button>
-                  </>
-                )}
-              </div>
+      {isSuperAdmin && (
+        <div className="card">
+          <div className="field-row">
+            <div className="input-group">
+              <label>搜索校区</label>
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="校区名称 / 编码 / 地址 / 管理员"
+              />
+            </div>
+            <div className="input-group">
+              <label>按省份筛选</label>
+              <select value={provinceFilter} onChange={(e) => setProvinceFilter(e.target.value)}>
+                <option value="">全部省份</option>
+                {provinceChoices.map((province) => (
+                  <option key={province} value={province}>
+                    {province}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
-        ))
+          <div className="row between" style={{ alignItems: 'center', gap: '8px' }}>
+            <span className="upload-hint" style={{ margin: 0 }}>
+              共 {list.length} 所校区，其中 {missingProvinceCount} 所未设置省份
+            </span>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={handleFillProvince}
+              disabled={Boolean(fillState && fillState.running) || missingProvinceCount === 0}
+            >
+              <Icon name="refresh" size={15} />
+              {fillState && fillState.running ? '补齐中…' : '补齐缺失省份'}
+            </button>
+          </div>
+          {fillState && (
+            <p className="upload-hint" style={{ marginBottom: 0 }}>
+              {fillState.text || `准备处理 ${fillState.total} 所校区…`}
+            </p>
+          )}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="card muted">加载中…</div>
+      ) : isSuperAdmin ? (
+        superGroups.length === 0 ? (
+          <div className="card muted">没有匹配的校区，换个关键词或选择「全部省份」</div>
+        ) : (
+          superGroups.map((group) => (
+            <div key={group.province} className="school-group">
+              <button
+                type="button"
+                className="school-group-head"
+                onClick={() => toggleGroup(group.province)}
+                aria-expanded={isGroupOpen(group.province)}
+              >
+                <span className="grow">
+                  <strong>{group.province}</strong>
+                  <span className="muted" style={{ marginLeft: '8px', fontSize: '12px' }}>
+                    {group.items.length} 所校区
+                  </span>
+                </span>
+                <span className={`school-group-caret ${isGroupOpen(group.province) ? 'open' : ''}`}>
+                  <Icon name="chevron" size={14} />
+                </span>
+              </button>
+              {isGroupOpen(group.province) && group.items.map(renderSchoolCard)}
+            </div>
+          ))
+        )
+      ) : (
+        list.map(renderSchoolCard)
       )}
 
       {isSuperAdmin && (

@@ -8,6 +8,7 @@ const TEMPLATE_COLUMNS = [
   'name',
   'code',
   'address',
+  'province',
   'lat',
   'lng',
   'zoom',
@@ -21,6 +22,7 @@ const TEMPLATE_ROWS = [
     name: '示例大学',
     code: 'sample_uni',
     address: '江西省南昌市某某路 1 号',
+    province: '江西省',
     lat: '',
     lng: '',
     zoom: '16',
@@ -34,6 +36,7 @@ const PREVIEW_COLUMNS = [
   ['name', '学校名称'],
   ['code', '编码'],
   ['address', '地址'],
+  ['province', '省份'],
   ['lat', '纬度'],
   ['lng', '经度'],
   ['adminUsername', '管理员账号']
@@ -133,6 +136,9 @@ function SchoolImportPanel({ onImported }) {
           <p className="upload-hint" style={{ marginTop: '4px' }}>
             上传 CSV 或粘贴内容，系统会按地址自动定位、建校区并生成管理员账号。单次最多 200 所。
           </p>
+          <p className="upload-hint" style={{ marginTop: '2px' }}>
+            省份列为选填：填写后使用手填值，留空则按地址自动识别；旧版无该列的模板仍可直接导入。
+          </p>
         </div>
         <button className="btn btn-secondary btn-sm" onClick={handleTemplate}>
           <Icon name="upload" size={15} /> 下载模板
@@ -153,7 +159,7 @@ function SchoolImportPanel({ onImported }) {
               setText(event.target.value)
               setResult(null)
             }}
-            placeholder={`name,code,address,lat,lng,zoom,adminUsername,adminNickname,adminPassword\n示例大学,sample_uni,江西省南昌市...,,,16,,,`}
+            placeholder={`name,code,address,province,lat,lng,zoom,adminUsername,adminNickname,adminPassword\n示例大学,sample_uni,江西省南昌市...,江西省,,,16,,,`}
           />
         </div>
       </div>

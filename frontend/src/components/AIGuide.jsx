@@ -2,21 +2,33 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from '../services/api'
 import { bearing, distanceMeters, formatDistance } from '../services/geo'
+import AiAvatar from './AiAvatar'
 import Icon from './Icon'
 
 const DEFAULT_SUGGESTIONS = ['这里有什么故事？', '给点提示', '这题到底考什么？']
 const DIRECTION_NAMES = ['正北', '东北', '正东', '东南', '正南', '西南', '正西', '西北']
 
-function AIGuide({ open, treasure, userCoords, onClose }) {
+// 浏览器原生语音合成/语音识别能力探测，不支持时对应入口直接隐藏
+const canSpeak = typeof window !== 'undefined' && Boolean(window.speechSynthesis)
+const SpeechRecognitionCtor =
+  typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : null
+const canListen = Boolean(SpeechRecognitionCtor)
+
+function AIGuide({ open, treasure, userCoords, onClose, onNavigate }) {
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
   const [suggestions, setSuggestions] = useState(DEFAULT_SUGGESTIONS)
-  const [tts, setTts] = useState(false)
+  // 默认开启朗读，用户可点右上角「朗读」随时关闭
+  const [tts, setTts] = useState(canSpeak)
+  // 是否正在朗读：只驱动数字人头像动嘴与声波动画，不影响对话逻辑
+  const [speaking, setSpeaking] = useState(false)
+  const [listening, setListening] = useState(false)
   const bodyRef = useRef(null)
   const timerRef = useRef(null)
   const sendingRef = useRef(false)
-  const ttsRef = useRef(false)
+  const ttsRef = useRef(canSpeak)
+  const recognitionRef = useRef(null)
 
   const persona =
     treasure && treasure.aiPersona && treasure.aiPersona.name ? treasure.aiPersona : null
@@ -27,11 +39,6 @@ function AIGuide({ open, treasure, userCoords, onClose }) {
   const distance = canGuide ? distanceMeters(userCoords, location) : null
   const degree = canGuide ? bearing(userCoords, location) : 0
   const directionName = DIRECTION_NAMES[Math.round(degree / 45) % 8]
-  const navUrl = location && location.lat
-    ? `https://uri.amap.com/navigation?to=${location.lng},${location.lat},${encodeURIComponent(
-        treasure.name || '宝藏点'
-      )}&mode=walk&coordinate=gaode&callnative=1`
-    : ''
 
   useEffect(() => {
     ttsRef.current = tts
@@ -45,6 +52,7 @@ function AIGuide({ open, treasure, userCoords, onClose }) {
   }
 
   function stopSpeech() {
+    setSpeaking(false)
     try {
       if (window.speechSynthesis) window.speechSynthesis.cancel()
     } catch (err) {
@@ -59,9 +67,69 @@ function AIGuide({ open, treasure, userCoords, onClose }) {
       const utterance = new window.SpeechSynthesisUtterance(text)
       utterance.lang = 'zh-CN'
       utterance.rate = 1.02
+      // 朗读状态用于头像动嘴，语音失败时直接恢复常态
+      utterance.onstart = () => setSpeaking(true)
+      utterance.onend = () => setSpeaking(false)
+      utterance.onerror = () => setSpeaking(false)
       window.speechSynthesis.speak(utterance)
     } catch (err) {
       // 语音失败不影响文字对话
+      setSpeaking(false)
+    }
+  }
+
+  function stopListening() {
+    const recognition = recognitionRef.current
+    recognitionRef.current = null
+    setListening(false)
+    if (!recognition) return
+    try {
+      recognition.onresult = null
+      recognition.onerror = null
+      recognition.onend = null
+      recognition.abort()
+    } catch (err) {
+      // 停止听写失败时忽略，不影响输入
+    }
+  }
+
+  // 语音输入：识别结果只写进输入框，由用户确认后再发送
+  function toggleListening() {
+    if (listening) {
+      stopListening()
+      return
+    }
+    if (!SpeechRecognitionCtor) return
+    try {
+      stopSpeech()
+      const recognition = new SpeechRecognitionCtor()
+      recognition.lang = 'zh-CN'
+      recognition.continuous = false
+      recognition.interimResults = false
+      recognition.maxAlternatives = 1
+      recognition.onresult = (event) => {
+        const transcript = Array.from(event.results || [])
+          .map((result) => (result[0] && result[0].transcript) || '')
+          .join('')
+          .trim()
+        if (transcript) {
+          setInput((prev) => {
+            const next = `${prev}${prev ? ' ' : ''}${transcript}`
+            return next.length > 300 ? next.slice(0, 300) : next
+          })
+        }
+      }
+      recognition.onerror = () => setListening(false)
+      recognition.onend = () => {
+        if (recognitionRef.current === recognition) recognitionRef.current = null
+        setListening(false)
+      }
+      recognitionRef.current = recognition
+      recognition.start()
+      setListening(true)
+    } catch (err) {
+      // 麦克风不可用（无权限/无设备）时仅恢复按钮状态
+      stopListening()
     }
   }
 
@@ -78,18 +146,22 @@ function AIGuide({ open, treasure, userCoords, onClose }) {
       ? persona.greeting
       : `关于${(treasure && treasure.name) || '这里'}，想听故事，还是找点线索？`
     setMessages([{ id: 'greeting', role: 'guide', content: greeting, typing: false }])
+    // 支持语音合成时自动朗读开场白，不支持则静默跳过
+    speak(greeting)
   }, [open, treasure && treasure._id, persona])
 
   useEffect(() => {
     if (open) return
     clearTyping()
     stopSpeech()
+    stopListening()
   }, [open])
 
   useEffect(
     () => () => {
       clearTyping()
       stopSpeech()
+      stopListening()
     },
     []
   )
@@ -187,7 +259,7 @@ function AIGuide({ open, treasure, userCoords, onClose }) {
     <div className="ai-guide-backdrop" onClick={onClose}>
       <div className="ai-guide-panel" onClick={(event) => event.stopPropagation()}>
         <div className="ai-guide-head">
-          <div className="ai-avatar">{personaName.slice(0, 1)}</div>
+          <AiAvatar name={personaName} tone={persona?.tone} speaking={speaking} />
           <div className="grow">
             <div className="ai-guide-title">{personaName}</div>
             <div className="ai-guide-sub">
@@ -217,21 +289,35 @@ function AIGuide({ open, treasure, userCoords, onClose }) {
         </div>
 
         <div className="ai-guide-body" ref={bodyRef}>
-          {canGuide && (
+          {(canGuide || (onNavigate && treasure)) && (
             <div className="ai-direction">
-              <span className="ai-direction-arrow" style={{ transform: `rotate(${degree}deg)` }}>
-                ↑
-              </span>
-              <div className="grow">
-                <strong>距你 {formatDistance(distance)}</strong>
-                <span>
-                  {directionName}方向 · 点右侧打开步行导航
+              {canGuide ? (
+                <span className="ai-direction-arrow" style={{ transform: `rotate(${degree}deg)` }}>
+                  ↑
                 </span>
+              ) : (
+                <Icon name="location" size={18} />
+              )}
+              <div className="grow">
+                {canGuide ? (
+                  <>
+                    <strong>距你 {formatDistance(distance)}</strong>
+                    <span>
+                      {directionName}方向
+                      {onNavigate ? ' · 点右侧在地图中查看步行路线' : ''}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <strong>{treasure ? treasure.name : '宝藏点'}</strong>
+                    <span>{onNavigate ? '点右侧自动跳转到地图并规划步行路线' : ''}</span>
+                  </>
+                )}
               </div>
-              {navUrl && (
-                <a className="ai-direction-nav" href={navUrl} target="_blank" rel="noreferrer">
+              {onNavigate && (
+                <button type="button" className="ai-direction-nav" onClick={() => onNavigate(treasure)}>
                   导航
-                </a>
+                </button>
               )}
             </div>
           )}
@@ -254,9 +340,20 @@ function AIGuide({ open, treasure, userCoords, onClose }) {
         )}
 
         <div className="ai-input-row">
+          {canListen && (
+            <button
+              type="button"
+              className={`ai-mic ${listening ? 'active' : ''}`}
+              onClick={toggleListening}
+              aria-label={listening ? '停止语音输入' : '语音输入'}
+              title={listening ? '正在听，请说话…' : '用语音输入'}
+            >
+              <Icon name="mic" size={18} />
+            </button>
+          )}
           <input
             value={input}
-            placeholder={`问问${personaName}…`}
+            placeholder={listening ? '正在听，请说话…' : `问问${personaName}…`}
             maxLength={300}
             onChange={(event) => setInput(event.target.value)}
             onKeyDown={(event) => {

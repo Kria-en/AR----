@@ -219,6 +219,22 @@ function ARStage({
             </div>
           )}
 
+          {stage === 'loading' && modelStatus.slow && (
+            <button
+              className="btn btn-secondary mt-16"
+              style={{ maxWidth: '260px' }}
+              onClick={mode === 'landmark' ? onStartLandmark : onStartQr}
+            >
+              <Icon name="refresh" size={18} /> 重试
+            </button>
+          )}
+
+          {stage === 'loading' && !modelStatus.slow && (
+            <p className="muted" style={{ fontSize: '12px', marginTop: '10px' }}>
+              首次进入需要下载识别模型，请稍候…
+            </p>
+          )}
+
           {stage !== 'loading' && (
             <>
               <div className="ar-mode-switch">
@@ -234,8 +250,12 @@ function ARStage({
                 style={{ maxWidth: '260px' }}
                 onClick={mode === 'landmark' ? onStartLandmark : onStartQr}
               >
-                <Icon name={mode === 'landmark' ? 'scan' : 'qr'} size={18} />
-                {mode === 'landmark' ? '启动 AR 识别' : '启动扫码'}
+                <Icon name={stage === 'error' ? 'refresh' : mode === 'landmark' ? 'scan' : 'qr'} size={18} />
+                {stage === 'error'
+                  ? '重试'
+                  : mode === 'landmark'
+                    ? '启动 AR 识别'
+                    : '启动扫码'}
               </button>
             </>
           )}
@@ -243,7 +263,14 @@ function ARStage({
       )}
 
       {showInfo && show3D && treasure && (
-        <Suspense fallback={null}>
+        <Suspense
+          fallback={
+            <div className="ar-model-loading muted">
+              <span className="spinner" />
+              正在加载宝藏模型…
+            </div>
+          }
+        >
           <ARModelViewer
             className="ar-model"
             modelUrl={treasure.modelUrl}

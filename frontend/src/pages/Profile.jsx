@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../services/api'
+import { clearAuth, saveUser } from '../services/authStorage'
 import { compressImage } from '../utils/image'
 import { isAdminUser } from '../services/roles'
 import { useSchool } from '../context/SchoolContext'
@@ -10,6 +11,7 @@ import SharePoster from '../components/SharePoster'
 import { useToast } from '../components/Toast'
 
 const REDEMPTION_STATUS = { pending: '待发放', fulfilled: '已发放', rejected: '已驳回' }
+const FONT_SCALE_KEY = 'a11y_fontscale'
 
 function Profile({ user, setUser }) {
   const { show } = useToast()
@@ -22,6 +24,15 @@ function Profile({ user, setUser }) {
   const [totalTreasures, setTotalTreasures] = useState(0)
   const [shareOpen, setShareOpen] = useState(false)
   const [avatarBusy, setAvatarBusy] = useState(false)
+  const [weekly, setWeekly] = useState(null)
+  // 无障碍字号：1 为标准，1.1 为放大；读取失败按标准处理
+  const [fontScale, setFontScale] = useState(() => {
+    try {
+      return Number(localStorage.getItem(FONT_SCALE_KEY)) === 1.1 ? 1.1 : 1
+    } catch (err) {
+      return 1
+    }
+  })
   const avatarRef = useRef(null)
   const [collapsedGroups, setCollapsedGroups] = useState({})
   const toggleGroup = (name) =>
@@ -62,10 +73,29 @@ function Profile({ user, setUser }) {
         if (active) setTotalTreasures(Array.isArray(list) ? list.length : 0)
       })
       .catch(() => {})
+    // 本周周报：接口失败时保持 null，整卡隐藏
+    api.users
+      .weekly()
+      .then((data) => {
+        if (active) setWeekly(data && typeof data === 'object' ? data : null)
+      })
+      .catch(() => {
+        if (active) setWeekly(null)
+      })
     return () => {
       active = false
     }
   }, [user])
+
+  // 字号切换即时生效并持久化，刷新后由 App 启动时恢复
+  useEffect(() => {
+    document.documentElement.style.zoom = fontScale === 1 ? '' : String(fontScale)
+    try {
+      localStorage.setItem(FONT_SCALE_KEY, String(fontScale))
+    } catch (err) {
+      // 隐私模式下写入失败不影响本次生效
+    }
+  }, [fontScale])
 
   const achievements =
     achievementList.length > 0
@@ -83,7 +113,7 @@ function Profile({ user, setUser }) {
     try {
       await api.users.updateProfile(formData)
       const updatedUser = { ...user, ...formData }
-      localStorage.setItem('user', JSON.stringify(updatedUser))
+      saveUser(updatedUser)
       setUser(updatedUser)
       setEditing(false)
       show('个人信息更新成功', 'success')
@@ -105,7 +135,7 @@ function Profile({ user, setUser }) {
         avatar
       })
       const next = { ...user, ...updated }
-      localStorage.setItem('user', JSON.stringify(next))
+      saveUser(next)
       setUser(next)
       show('头像已更新', 'success')
     } catch (err) {
@@ -132,7 +162,7 @@ function Profile({ user, setUser }) {
     try {
       const updated = await api.users.updateSchool(currentSchool._id)
       const next = { ...user, ...updated }
-      localStorage.setItem('user', JSON.stringify(next))
+      saveUser(next)
       setUser(next)
       show('已设为我的校区', 'success')
     } catch (err) {
@@ -147,9 +177,7 @@ function Profile({ user, setUser }) {
     } catch (err) {
       // 令牌已失效或网络异常时忽略
     }
-    localStorage.removeItem('token')
-    localStorage.removeItem('user')
-    localStorage.removeItem('schoolId')
+    clearAuth()
     // 同步清空全局登录态，路由会立即跳转到登录页
     setUser(null)
     navigate('/login', { replace: true })
@@ -272,6 +300,46 @@ function Profile({ user, setUser }) {
         </div>
         <span className="badge badge-success">已加入</span>
       </div>
+
+      {weekly && (
+        <div className="card">
+          <h3 className="card-title">
+            <Icon name="trophy" size={17} /> 本周寻宝周报
+            <span className="muted" style={{ fontSize: '12px', marginLeft: 'auto' }}>
+              近 7 天
+            </span>
+          </h3>
+          {!weekly.unlocks && !weekly.answers && !weekly.checkins && !weekly.points ? (
+            <EmptyState icon="trophy" title="本周还没开始寻宝" text="去地图找一处宝藏，开启本周记录" />
+          ) : (
+            <div className="profile-stat-strip" style={{ marginBottom: 0 }}>
+              <div className="profile-stat">
+                <strong>{weekly.unlocks || 0}</strong>
+                <span>本周解锁</span>
+              </div>
+              <div className="profile-stat">
+                <strong>
+                  {weekly.correctAnswers || 0}/{weekly.answers || 0}
+                </strong>
+                <span>答对/答题</span>
+              </div>
+              <div className="profile-stat">
+                <strong>{weekly.checkins || 0}</strong>
+                <span>本周签到</span>
+              </div>
+              <div className="profile-stat">
+                <strong style={{ color: 'var(--warning)' }}>+{weekly.points || 0}</strong>
+                <span>本周积分</span>
+              </div>
+            </div>
+          )}
+          {weekly.rank > 0 && (
+            <p className="muted" style={{ fontSize: '12.5px', marginTop: '10px' }}>
+              当前本校排名第 {weekly.rank} 名
+            </p>
+          )}
+        </div>
+      )}
 
       {editing && (
         <div className="modal-backdrop" onClick={() => setEditing(false)}>
@@ -485,6 +553,38 @@ function Profile({ user, setUser }) {
         <button className="btn btn-ghost btn-sm" onClick={() => navigate('/shop')}>
           前往积分商城 <Icon name="chevron" size={14} />
         </button>
+      </div>
+
+      <div className="card">
+        <h3 className="card-title">
+          <Icon name="list" size={17} /> 显示设置
+        </h3>
+        <div className="row between">
+          <div className="grow">
+            <div style={{ fontSize: '13.5px' }}>字号</div>
+            <div className="muted" style={{ fontSize: '12px' }}>
+              长辈或弱视用户可整体放大界面，设置会记住
+            </div>
+          </div>
+          <div className="row" style={{ gap: '8px' }}>
+            <button
+              type="button"
+              className={`btn btn-sm ${fontScale === 1 ? 'btn-primary' : 'btn-secondary'}`}
+              aria-pressed={fontScale === 1}
+              onClick={() => setFontScale(1)}
+            >
+              A
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${fontScale === 1.1 ? 'btn-primary' : 'btn-secondary'}`}
+              aria-pressed={fontScale === 1.1}
+              onClick={() => setFontScale(1.1)}
+            >
+              A+
+            </button>
+          </div>
+        </div>
       </div>
 
       {isAdmin && (

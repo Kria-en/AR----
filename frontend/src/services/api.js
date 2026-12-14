@@ -1,7 +1,19 @@
 const API_BASE = '/api'
 
+import { clearAuth, getSchoolId, getToken, saveSchoolId } from './authStorage'
+
+// 排行榜范围参数：scope=school|province|national，province 仅省榜使用
+function scopeQuery(params) {
+  if (!params) return ''
+  const search = new URLSearchParams()
+  if (params.scope) search.set('scope', params.scope)
+  if (params.province) search.set('province', params.province)
+  const text = search.toString()
+  return text ? `?${text}` : ''
+}
+
 async function request(endpoint, options = {}) {
-  const token = localStorage.getItem('token')
+  const token = getToken()
   const headers = {
     'Content-Type': 'application/json',
     ...options.headers
@@ -10,7 +22,7 @@ async function request(endpoint, options = {}) {
     headers['Authorization'] = `Bearer ${token}`
   }
   // 多校区：所有请求自动携带当前校区
-  const schoolId = localStorage.getItem('schoolId')
+  const schoolId = getSchoolId()
   if (schoolId) {
     headers['X-School-Id'] = schoolId
   }
@@ -31,12 +43,13 @@ async function request(endpoint, options = {}) {
   }
 
   if (!response.ok) {
-    // 会话失效统一处理：清除本地登录态并回到登录页（登录接口本身除外）
+    // 会话失效统一处理：清除本地登录态并回到登录页（登录/注册页自身除外），带上原地址便于回跳
     if (response.status === 401 && token) {
-      localStorage.removeItem('token')
-      localStorage.removeItem('user')
-      localStorage.removeItem('schoolId')
-      if (window.location.pathname !== '/login') window.location.assign('/login')
+      clearAuth()
+      const { pathname, search } = window.location
+      if (pathname !== '/login' && pathname !== '/register') {
+        window.location.assign(`/login?redirect=${encodeURIComponent(pathname + search)}`)
+      }
     }
     const error = new Error((data && data.error) || '请求失败')
     error.status = response.status
@@ -49,8 +62,8 @@ async function request(endpoint, options = {}) {
 
 // 下载需要鉴权的文件（如核销明细 CSV）
 async function downloadFile(endpoint, filename) {
-  const token = localStorage.getItem('token')
-  const schoolId = localStorage.getItem('schoolId')
+  const token = getToken()
+  const schoolId = getSchoolId()
   const headers = {}
   if (token) headers.Authorization = `Bearer ${token}`
   if (schoolId) headers['X-School-Id'] = schoolId
@@ -79,7 +92,7 @@ async function downloadFile(endpoint, filename) {
 // 登录/注册后同步用户归属校区，减少一次上下文切换
 function rememberSchool(data) {
   const id = data && data.user && data.user.schoolId
-  if (id) localStorage.setItem('schoolId', String(id))
+  if (id) saveSchoolId(id)
   return data
 }
 
@@ -95,6 +108,8 @@ export const api = {
   users: {
     me: () => request('/users/me'),
     achievements: () => request('/users/me/achievements'),
+    streak: () => request('/users/me/streak'),
+    weekly: () => request('/users/me/weekly'),
     updateProfile: (data) => request('/users/profile', { method: 'PUT', body: JSON.stringify(data) }),
     updateSchool: (schoolId) =>
       request('/users/me/school', { method: 'PUT', body: JSON.stringify({ schoolId }) }),
@@ -129,6 +144,8 @@ export const api = {
     create: (data) => request('/schools', { method: 'POST', body: JSON.stringify(data) }),
     import: (rows) =>
       request('/schools/import', { method: 'POST', body: JSON.stringify({ rows }) }),
+    // 按地址本地推断补齐省份，不调地理编码
+    fillProvinces: () => request('/schools/fill-provinces', { method: 'POST' }),
     update: (id, data) => request(`/schools/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
     deactivate: (id) => request(`/schools/${id}`, { method: 'DELETE' }),
     remove: (id, force = false) =>
@@ -209,18 +226,6 @@ export const api = {
       request('/journey/jxau-first-stop/hint', {
         method: 'POST',
         body: JSON.stringify({ stationId, stepId, level, mode })
-      }),
-    // 现场 AR 识别成功后登记地标事件（幂等）
-    verifyLandmark: (stationId, markerId) =>
-      request('/journey/jxau-first-stop/landmark', {
-        method: 'POST',
-        body: JSON.stringify({ stationId, markerId, source: 'ar' })
-      }),
-    // 仅开发环境可用：模拟地标识别事件
-    mockLandmark: (stationId, markerId) =>
-      request('/journey/jxau-first-stop/landmark', {
-        method: 'POST',
-        body: JSON.stringify({ stationId, markerId })
       })
   },
   chapters: {
@@ -295,8 +300,9 @@ export const api = {
       })
   },
   leaderboard: {
-    list: () => request('/leaderboard'),
-    rank: () => request('/leaderboard/rank')
+    // 不传参数时仍请求原地址，保持首页「本周榜单」等旧调用不变
+    list: (params) => request(`/leaderboard${scopeQuery(params)}`),
+    rank: (params) => request(`/leaderboard/rank${scopeQuery(params)}`)
   },
   notifications: {
     list: () => request('/notifications'),

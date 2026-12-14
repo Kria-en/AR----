@@ -75,17 +75,168 @@
   border-bottom: 1px solid var(--border);
 }
 
+/* 数字人头像：圆脸 + 呼吸 / 眨眼 / 说话动画，配色按人格 tone 分档 */
 .ai-avatar {
-  width: 40px;
-  height: 40px;
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  /* 默认档：站点主题色（黄铜） */
+  --face-light: #e8d09a;
+  --face-deep: #a67c33;
+  --face-ink: #3f2c0d;
+  --face-glow: rgba(143, 106, 36, 0.42);
+}
+
+/* 热情 / 活泼 → 暖橙 */
+.ai-avatar.tone-warm {
+  --face-light: #f8bd7a;
+  --face-deep: #d6792a;
+  --face-ink: #5b2806;
+  --face-glow: rgba(214, 121, 42, 0.45);
+}
+
+/* 安静 / 沉稳 → 墨绿 */
+.ai-avatar.tone-calm {
+  --face-light: #9cc3a1;
+  --face-deep: #356b47;
+  --face-ink: #123020;
+  --face-glow: rgba(53, 107, 71, 0.45);
+}
+
+/* 轻快 → 蓝绿 */
+.ai-avatar.tone-bright {
+  --face-light: #96dcd8;
+  --face-deep: #2f8b96;
+  --face-ink: #0b363c;
+  --face-glow: rgba(47, 139, 150, 0.45);
+}
+
+.ai-avatar-head {
+  position: absolute;
+  inset: 0;
   border-radius: 50%;
+  background: radial-gradient(circle at 32% 26%, var(--face-light), var(--face-deep) 78%);
+  box-shadow: inset 0 -6px 12px rgba(36, 24, 8, 0.14), 0 3px 10px var(--face-glow);
+  animation: ai-avatar-breathe 3s ease-in-out infinite;
+}
+
+.ai-avatar-eye {
+  position: absolute;
+  top: 40%;
+  width: 5px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--face-ink);
+  opacity: 0.9;
+  animation: ai-avatar-blink 3.5s ease-in-out infinite;
+}
+
+.ai-avatar-eye-left {
+  left: 29%;
+}
+
+.ai-avatar-eye-right {
+  right: 29%;
+}
+
+/* 静默时是一道微笑弧线，说话时张合成小嘴 */
+.ai-avatar-mouth {
+  position: absolute;
+  left: 50%;
+  bottom: 22%;
+  width: 13px;
+  height: 6px;
+  transform: translateX(-50%);
+  border-radius: 0 0 13px 13px;
+  border-bottom: 2.2px solid var(--face-ink);
+  opacity: 0.85;
+}
+
+.ai-avatar.is-speaking .ai-avatar-mouth {
+  border-bottom: none;
+  background: var(--face-ink);
+  animation: ai-avatar-talk 0.42s ease-in-out infinite;
+}
+
+/* 说话时的声波涟漪，静默时不占视觉 */
+.ai-avatar-wave {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1.5px solid var(--face-glow);
+  opacity: 0;
+}
+
+.ai-avatar.is-speaking .ai-avatar-wave {
+  animation: ai-avatar-wave 1.8s ease-out infinite;
+}
+
+.ai-avatar.is-speaking .ai-avatar-wave-late {
+  animation-delay: 0.9s;
+}
+
+/* 首字角标：保留原来「首字母」的辨识度 */
+.ai-avatar-initial {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  min-width: 16px;
+  height: 16px;
   display: grid;
   place-items: center;
-  font-size: 17px;
-  font-weight: 700;
-  color: var(--on-primary);
+  padding: 0 3px;
+  border-radius: 999px;
+  border: 1.5px solid var(--bg-elev);
   background: var(--primary);
-  flex-shrink: 0;
+  color: var(--on-primary);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+@keyframes ai-avatar-breathe {
+  0%,
+  100% {
+    transform: translateY(1px) scale(0.985);
+  }
+  50% {
+    transform: translateY(-1.5px) scale(1.01);
+  }
+}
+
+@keyframes ai-avatar-blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  95% {
+    transform: scaleY(0.12);
+  }
+}
+
+@keyframes ai-avatar-talk {
+  0%,
+  100% {
+    height: 3px;
+    border-radius: 0 0 10px 10px;
+  }
+  50% {
+    height: 8px;
+    border-radius: 0 0 6px 6px;
+  }
+}
+
+@keyframes ai-avatar-wave {
+  0% {
+    transform: scale(1);
+    opacity: 0.5;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
 }
 
 .ai-guide-title {
@@ -153,6 +304,13 @@
   font-size: 12.5px;
   font-weight: 700;
   text-decoration: none;
+  /* 同时兼容 <a> 与 <button> 两种用法 */
+  border: none;
+  cursor: pointer;
+}
+.ai-direction-nav:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .ai-bubble {
@@ -240,6 +398,37 @@
   border-radius: var(--radius-pill);
 }
 
+.ai-mic {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+
+.ai-mic.active {
+  color: var(--on-primary);
+  background: var(--primary);
+  border-color: var(--primary);
+  animation: ai-mic-pulse 1.3s ease-in-out infinite;
+}
+
+@keyframes ai-mic-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(143, 106, 36, 0.36);
+  }
+  50% {
+    box-shadow: 0 0 0 7px rgba(143, 106, 36, 0);
+  }
+}
+
 .ai-guide-close {
   margin-left: auto;
   width: 32px;
@@ -320,6 +509,15 @@
     animation: none;
   }
   .ai-bubble .typing-cursor {
+    animation: none;
+  }
+  .ai-mic.active {
+    animation: none;
+  }
+  .ai-avatar-head,
+  .ai-avatar-eye,
+  .ai-avatar-mouth,
+  .ai-avatar-wave {
     animation: none;
   }
 }

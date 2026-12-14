@@ -17,12 +17,19 @@ function CampusMap({
   focusSignal = 0,
   teammates = [],
   onSelectTreasure,
+  // 步行路线：路线目标点、起点快照、请求序号（序号变化即重新规划）
+  routeTarget = null,
+  routeOrigin = null,
+  routeSeq = 0,
+  onRouteState,
   height = 320
 }) {
   const containerRef = useRef(null)
   const mapRef = useRef(null)
   const markersRef = useRef([])
+  const walkingRef = useRef(null)
   const onSelectRef = useRef(onSelectTreasure)
+  const onRouteStateRef = useRef(onRouteState)
   const autoCenteredRef = useRef(false)
   const lastFocusRef = useRef(0)
   const [ready, setReady] = useState(false)
@@ -31,6 +38,10 @@ function CampusMap({
   useEffect(() => {
     onSelectRef.current = onSelectTreasure
   }, [onSelectTreasure])
+
+  useEffect(() => {
+    onRouteStateRef.current = onRouteState
+  }, [onRouteState])
 
   // 初始化地图（Key 变化时重建）
   useEffect(() => {
@@ -71,6 +82,7 @@ function CampusMap({
         mapRef.current = null
       }
       markersRef.current = []
+      walkingRef.current = null
       setReady(false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -172,6 +184,82 @@ function CampusMap({
       map.setZoomAndCenter(17, target)
     }
   }, [ready, userCoords, focusSignal])
+
+  // 步行路线：地图就绪后按需加载 AMap.Walking，起点使用点击导航时的定位快照
+  useEffect(() => {
+    const map = mapRef.current
+    const clearWalking = () => {
+      if (walkingRef.current) {
+        try {
+          walkingRef.current.clear()
+        } catch (err) {
+          // 地图实例已销毁时忽略
+        }
+        walkingRef.current = null
+      }
+    }
+    if (!map || !ready || !window.AMap) return undefined
+
+    const target = routeTarget && routeTarget.location
+    const hasRoute =
+      Boolean(routeTarget) &&
+      Boolean(routeOrigin) &&
+      target &&
+      typeof target.lat === 'number' &&
+      typeof target.lng === 'number'
+    if (!hasRoute) {
+      clearWalking()
+      return undefined
+    }
+
+    let disposed = false
+    const AMap = window.AMap
+    const notify = (state) => {
+      if (!disposed) onRouteStateRef.current?.(state)
+    }
+    notify({ status: 'loading', text: '正在规划步行路线…' })
+
+    const plan = (Walking) => {
+      if (disposed) return
+      clearWalking()
+      const walking = new Walking({ map, autoFitView: true })
+      walkingRef.current = walking
+      // 起终点均为 GCJ-02，与地图、宝藏坐标一致
+      walking.search(
+        [routeOrigin.lng, routeOrigin.lat],
+        [target.lng, target.lat],
+        (status, result) => {
+          if (disposed) return
+          const route = status === 'complete' && result && result.routes ? result.routes[0] : null
+          if (!route) {
+            notify({ status: 'error', text: '步行路线规划失败，请重试' })
+            return
+          }
+          notify({
+            status: 'ok',
+            distance: typeof route.distance === 'number' ? route.distance : null,
+            time: typeof route.time === 'number' ? route.time : null
+          })
+        }
+      )
+    }
+
+    if (AMap.Walking) {
+      plan(AMap.Walking)
+    } else {
+      // JS API 单例按需加载插件，不重新注入脚本
+      AMap.plugin('AMap.Walking', () => {
+        if (disposed) return
+        if (AMap.Walking) plan(AMap.Walking)
+        else notify({ status: 'error', text: '路线服务加载失败，请重试' })
+      })
+    }
+
+    return () => {
+      disposed = true
+      clearWalking()
+    }
+  }, [ready, routeTarget, routeOrigin, routeSeq])
 
   return (
     <div className="campus-map" style={{ height }}>

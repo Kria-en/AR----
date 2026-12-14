@@ -8,7 +8,7 @@ import Skeleton from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
 
 // 主线剧情：章节时间线 + 个人进度，完成章节可回看剧情结尾
-function Chapters() {
+function Chapters({ user }) {
   const { currentSchool } = useSchool()
   const [chapters, setChapters] = useState([])
   const [loading, setLoading] = useState(true)
@@ -44,6 +44,15 @@ function Chapters() {
         <h1 className="page-title">主线剧情</h1>
         <p className="page-sub">按章节线索探索校园，完成全部宝藏解锁解锁结局</p>
       </div>
+
+      {!user && (
+        <div className="card" style={{ marginBottom: '12px' }}>
+          <p className="muted" style={{ fontSize: '13px', margin: 0 }}>
+            当前为游客浏览，登录后可记录章节进度。
+            <Link to="/login?redirect=%2Fchapters">去登录</Link>
+          </p>
+        </div>
+      )}
 
       <div className="card chapter-summary">
         <ProgressRing value={overall} size={104} label="主线进度" />

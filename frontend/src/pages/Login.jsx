@@ -1,6 +1,8 @@
 import { useState } from 'react'
-import { useNavigate, Link } from 'react-router-dom'
+import { useNavigate, useLocation, Link } from 'react-router-dom'
 import { api } from '../services/api'
+import { saveToken, saveUser } from '../services/authStorage'
+import { useSchool } from '../context/SchoolContext'
 import Icon from '../components/Icon'
 
 function Login({ setUser }) {
@@ -9,6 +11,12 @@ function Login({ setUser }) {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const navigate = useNavigate()
+  const location = useLocation()
+  const { schools, setSchool } = useSchool()
+  // 登录后回跳地址：仅接受站内路径，避免开放重定向
+  const rawRedirect = new URLSearchParams(location.search).get('redirect') || ''
+  const redirect =
+    rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') ? rawRedirect : '/'
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -16,10 +24,15 @@ function Login({ setUser }) {
     setLoading(true)
     try {
       const data = await api.auth.login({ username, password })
-      localStorage.setItem('token', data.token)
-      localStorage.setItem('user', JSON.stringify(data.user))
+      saveToken(data.token)
+      saveUser(data.user)
       setUser(data.user)
-      navigate('/')
+      // 登录后回到账号归属校区，避免沿用上一个浏览校区（如游客浏览记录）
+      const ownSchoolId = data.user && data.user.schoolId ? String(data.user.schoolId) : ''
+      if (ownSchoolId && schools.some((s) => String(s._id) === ownSchoolId)) {
+        setSchool(ownSchoolId)
+      }
+      navigate(redirect, { replace: true })
     } catch (err) {
       setError(err.message)
     } finally {
@@ -68,7 +81,10 @@ function Login({ setUser }) {
         </form>
 
         <p className="auth-switch">
-          还没有账号？<Link to="/register">立即注册</Link>
+          还没有账号？<Link to={`/register${redirect !== '/' ? `?redirect=${encodeURIComponent(redirect)}` : ''}`}>立即注册</Link>
+        </p>
+        <p className="auth-switch">
+          <Link to="/">先随便逛逛</Link>
         </p>
       </div>
 

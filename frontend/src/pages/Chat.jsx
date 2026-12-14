@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { io } from 'socket.io-client'
 import { api } from '../services/api'
+import { getToken } from '../services/authStorage'
 import Icon from '../components/Icon'
 import UserInfoModal from '../components/UserInfoModal'
 import { useToast } from '../components/Toast'
@@ -71,7 +72,7 @@ function Chat({ user }) {
 
   useEffect(() => {
     const socket = io()
-    socket.emit('chat:join', { token: localStorage.getItem('token') })
+    socket.emit('chat:join', { token: getToken() })
     const onMessage = ({ conversationId, message }) => {
       const current = activeRef.current
       if (current && String(current._id) === String(conversationId)) {

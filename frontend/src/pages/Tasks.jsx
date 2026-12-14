@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../services/api'
+import { getToken, saveUser } from '../services/authStorage'
 import { useSchool } from '../context/SchoolContext'
 import Icon from '../components/Icon'
 import Skeleton from '../components/Skeleton'
@@ -14,6 +16,8 @@ const TYPE_META = {
 
 function Tasks({ user, setUser }) {
   const { show } = useToast()
+  const navigate = useNavigate()
+  const location = useLocation()
   const { currentSchool } = useSchool()
   const schoolKey = currentSchool ? currentSchool._id : ''
   const [tasks, setTasks] = useState([])
@@ -35,14 +39,16 @@ function Tasks({ user, setUser }) {
   const loadTasks = async () => {
     try {
       // 任务列表已包含关联宝藏信息，无需逐个宝藏重复请求
-      const [taskList, userData] = await Promise.all([api.tasks.list(), api.users.me()])
+      const taskList = await api.tasks.list()
+      // 游客不请求个人进度，完成状态按空处理
+      const userData = getToken() ? await api.users.me().catch(() => null) : null
       setTasks(
         taskList.map((t) => ({
           ...t,
           treasureName: t.treasure && typeof t.treasure === 'object' ? t.treasure.name : '未知宝藏'
         }))
       )
-      setCompletedTasks(userData.completedTasks || [])
+      setCompletedTasks(userData?.completedTasks || [])
     } catch (err) {
       show(err.message || '加载任务失败', 'error')
     } finally {
@@ -54,6 +60,10 @@ function Tasks({ user, setUser }) {
 
   const handleSubmit = async (taskId, value) => {
     if (submitting) return
+    if (!user) {
+      navigate(`/login?redirect=${encodeURIComponent('/tasks')}`)
+      return
+    }
     const finalAnswer = (value !== undefined ? value : answer).trim()
     if (!finalAnswer) {
       show('请输入答案', 'error')
@@ -66,7 +76,7 @@ function Tasks({ user, setUser }) {
       if (data.correct) {
         const updatedUser = await api.users.me()
         setUser(updatedUser)
-        localStorage.setItem('user', JSON.stringify(updatedUser))
+        saveUser(updatedUser)
         setCompletedTasks(updatedUser.completedTasks || [])
         if (data.newAchievements?.length) {
           show(`解锁新成就：${data.newAchievements.map((a) => a.name).join('、')}`, 'success')
@@ -79,7 +89,7 @@ function Tasks({ user, setUser }) {
         await loadTasks()
         const updatedUser = await api.users.me()
         setUser(updatedUser)
-        localStorage.setItem('user', JSON.stringify(updatedUser))
+        saveUser(updatedUser)
         show('该任务已经完成过了', 'info')
       } else {
         setResult({ error: err.message })
@@ -102,6 +112,17 @@ function Tasks({ user, setUser }) {
     setAnswer('')
     setShowHint(false)
   }
+
+  // 首页「今日一题」等入口带 taskId 进入时，加载完成后自动打开对应题目
+  useEffect(() => {
+    const taskId = location.state && location.state.taskId
+    if (!taskId || loading || tasks.length === 0) return
+    const target = tasks.find((task) => String(task._id) === String(taskId))
+    if (target) openTask(target)
+    // 清掉 state，避免返回或刷新时重复弹出
+    navigate(location.pathname, { replace: true, state: null })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, tasks, location.state])
 
   // 进度只统计当前存在的任务，避免任务被删除后计数虚高
   const completedCount = tasks.filter((t) => isCompleted(t._id)).length
@@ -251,7 +272,22 @@ function Tasks({ user, setUser }) {
                   {selectedTask.question}
                 </p>
 
-                {selectedTask.options && selectedTask.options.length > 0 ? (
+                {!user ? (
+                  <div className="text-center">
+                    <p className="muted mb-16" style={{ fontSize: '13px', lineHeight: 1.6 }}>
+                      游客可以看题，登录后才能提交答案并领取积分
+                    </p>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() =>
+                        navigate(`/login?redirect=${encodeURIComponent('/tasks')}`)
+                      }
+                    >
+                      去登录
+                    </button>
+                  </div>
+                ) : selectedTask.options && selectedTask.options.length > 0 ? (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '16px' }}>
                     {selectedTask.options.map((opt, i) => (
                       <button

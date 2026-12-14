@@ -10,7 +10,8 @@ import UpdateBanner from './components/UpdateBanner'
 import { ToastProvider } from './components/Toast'
 import { SchoolProvider } from './context/SchoolContext'
 import { api } from './services/api'
-import { isAdminUser } from './services/roles'
+import { isAdminUser, isDemoUser } from './services/roles'
+import { getToken, saveUser } from './services/authStorage'
 
 // 路由级懒加载：AR/地图/后台等重页面按需下载，降低首屏体积
 const Home = lazy(() => import('./pages/Home'))
@@ -29,8 +30,22 @@ const Profile = lazy(() => import('./pages/Profile'))
 const Admin = lazy(() => import('./pages/Admin'))
 const ARPreview = lazy(() => import('./pages/ARPreview'))
 const Journey = lazy(() => import('./pages/Journey'))
-const JourneyAR = lazy(() => import('./pages/JourneyAR'))
 const TryTrial = lazy(() => import('./pages/TryTrial'))
+const GuestProfile = lazy(() => import('./pages/GuestProfile'))
+
+// 江农第一站作为演示示例：仅 demo 账号可进入，其他账号回到首页
+function DemoOnly({ user, children }) {
+  if (!user) return <Navigate to="/login" />
+  return isDemoUser(user) ? children : <Navigate to="/" />
+}
+
+// 需要登录的路由：未登录时带上原地址跳登录页，登录后回跳
+function RequireAuth({ user, children }) {
+  const location = useLocation()
+  if (user) return children
+  const redirect = encodeURIComponent(location.pathname + location.search)
+  return <Navigate to={`/login?redirect=${redirect}`} replace />
+}
 
 function PageFallback() {
   return (
@@ -48,8 +63,7 @@ function Shell({ user, children }) {
   const navigate = useNavigate()
   const hideNav =
     location.pathname === '/ar-preview' ||
-    location.pathname === '/try' ||
-    /^\/journey\/[^/]+\/ar$/.test(location.pathname)
+    location.pathname === '/try'
   const showBack = BACK_ROUTE.test(location.pathname) && !/\/ar$/.test(location.pathname)
 
   const goBack = () => {
@@ -59,7 +73,7 @@ function Shell({ user, children }) {
   }
 
   return (
-    <div className={`app-container ${user ? '' : 'no-nav'} ${hideNav ? 'no-nav' : ''}`}>
+    <div className={`app-container ${hideNav ? 'no-nav' : ''}`}>
       {showBack && (
         <div className="back-bar">
           <button type="button" className="back-btn" onClick={goBack} aria-label="返回">
@@ -69,7 +83,7 @@ function Shell({ user, children }) {
         </div>
       )}
       {children}
-      {user && !hideNav && <NavBar />}
+      {!hideNav && <NavBar user={user} />}
     </div>
   )
 }
@@ -82,12 +96,22 @@ function App() {
     loadUser()
   }, [])
 
+  // 无障碍字号：启动时恢复「我的」页保存的整体缩放
+  useEffect(() => {
+    try {
+      const saved = Number(localStorage.getItem('a11y_fontscale'))
+      if (saved && saved !== 1) document.documentElement.style.zoom = String(saved)
+    } catch (err) {
+      // 读取失败按标准字号展示
+    }
+  }, [])
+
   const loadUser = async () => {
     try {
-      const token = localStorage.getItem('token')
+      const token = getToken()
       if (token) {
         const userData = await api.users.me()
-        localStorage.setItem('user', JSON.stringify(userData))
+        saveUser(userData)
         setUser(userData)
       }
     } catch (err) {
@@ -100,7 +124,7 @@ function App() {
   const refreshUser = async () => {
     try {
       const userData = await api.users.me()
-      localStorage.setItem('user', JSON.stringify(userData))
+      saveUser(userData)
       setUser(userData)
     } catch (err) {
       console.error('刷新用户数据失败:', err)
@@ -125,70 +149,64 @@ function App() {
               <Route path="/login" element={user ? <Navigate to="/" /> : <Login setUser={setUser} />} />
               <Route path="/register" element={user ? <Navigate to="/" /> : <Register />} />
               <Route path="/apply" element={<Apply />} />
-              <Route path="/" element={user ? <Home user={user} refreshUser={refreshUser} /> : <Navigate to="/login" />} />
-              <Route path="/map" element={user ? <Map user={user} /> : <Navigate to="/login" />} />
+              {/* 游客可直接浏览的公开页面 */}
+              <Route path="/" element={<Home user={user} refreshUser={refreshUser} />} />
+              <Route path="/map" element={<Map />} />
+              <Route path="/tasks" element={<Tasks user={user} setUser={setUser} />} />
+              <Route path="/chapters" element={<Chapters user={user} />} />
+              <Route path="/activities" element={<Activities user={user} refreshUser={refreshUser} />} />
+              <Route path="/activities/:id" element={<Activities user={user} refreshUser={refreshUser} />} />
+              <Route path="/leaderboard" element={<Leaderboard user={user} />} />
+              <Route
+                path="/profile"
+                element={user ? <Profile user={user} setUser={setUser} /> : <GuestProfile />}
+              />
+              {/* 远程试玩对所有人开放（无需登录/相机/定位）；路线手册仍仅 demo 账号可见 */}
+              <Route path="/try" element={<TryTrial />} />
+              <Route path="/journey" element={<DemoOnly user={user}><Journey user={user} /></DemoOnly>} />
+              <Route path="/journey/complete" element={<DemoOnly user={user}><Journey user={user} /></DemoOnly>} />
+              <Route path="/journey/:stationId" element={<DemoOnly user={user}><Journey user={user} /></DemoOnly>} />
+              {/* 需登录的页面：未登录跳登录页，登录后回跳 */}
               <Route
                 path="/ar"
-                element={user ? <AR user={user} refreshUser={refreshUser} /> : <Navigate to="/login" />}
-              />
-              <Route path="/tasks" element={user ? <Tasks user={user} setUser={setUser} /> : <Navigate to="/login" />} />
-              <Route path="/chapters" element={user ? <Chapters user={user} /> : <Navigate to="/login" />} />
-              {/* 公开试玩 /try 无需登录；现场识别沿用受保护的三站路线 */}
-              <Route path="/try" element={<TryTrial />} />
-              <Route
-                path="/journey/:stationId/ar"
-                element={user ? <JourneyAR /> : <Navigate to="/login" />}
-              />
-              <Route path="/journey" element={user ? <Journey user={user} /> : <Navigate to="/login" />} />
-              <Route path="/journey/complete" element={user ? <Journey user={user} /> : <Navigate to="/login" />} />
-              <Route path="/journey/:stationId" element={user ? <Journey user={user} /> : <Navigate to="/login" />} />
-              <Route
-                path="/activities"
-                element={user ? <Activities user={user} refreshUser={refreshUser} /> : <Navigate to="/login" />}
+                element={
+                  <RequireAuth user={user}>
+                    <AR user={user} refreshUser={refreshUser} />
+                  </RequireAuth>
+                }
               />
               <Route
                 path="/activities/:id/race"
-                element={user ? <RaceArena user={user} /> : <Navigate to="/login" />}
+                element={
+                  <RequireAuth user={user}>
+                    <RaceArena user={user} />
+                  </RequireAuth>
+                }
               />
-              <Route
-                path="/activities/:id"
-                element={user ? <Activities user={user} refreshUser={refreshUser} /> : <Navigate to="/login" />}
-              />
-              <Route
-                path="/shop"
-                element={user ? <Shop user={user} refreshUser={refreshUser} /> : <Navigate to="/login" />}
-              />
-              <Route
-                path="/merchants/:id"
-                element={user ? <MerchantDetail /> : <Navigate to="/login" />}
-              />
-              <Route path="/chat" element={user ? <Chat user={user} /> : <Navigate to="/login" />} />
-              <Route path="/friends" element={user ? <Friends /> : <Navigate to="/login" />} />
-              <Route path="/leaderboard" element={user ? <Leaderboard user={user} /> : <Navigate to="/login" />} />
+              {/* 商城与商户支持游客浏览，兑换时再要求登录 */}
+              <Route path="/shop" element={<Shop user={user} refreshUser={refreshUser} />} />
+              <Route path="/merchants/:id" element={<MerchantDetail />} />
+              <Route path="/chat" element={<RequireAuth user={user}><Chat user={user} /></RequireAuth>} />
+              <Route path="/friends" element={<RequireAuth user={user}><Friends /></RequireAuth>} />
               <Route
                 path="/notifications"
-                element={user ? <Notifications /> : <Navigate to="/login" />}
+                element={<RequireAuth user={user}><Notifications /></RequireAuth>}
               />
-              <Route path="/profile" element={user ? <Profile user={user} setUser={setUser} /> : <Navigate to="/login" />} />
               <Route
                 path="/admin"
                 element={
-                  user ? (
-                    isAdminUser(user) ? <Admin user={user} /> : <Navigate to="/" />
-                  ) : (
-                    <Navigate to="/login" />
-                  )
+                  <RequireAuth user={user}>
+                    {isAdminUser(user) ? <Admin user={user} /> : <Navigate to="/" replace />}
+                  </RequireAuth>
                 }
               />
               {/* 演示兜底页：仅管理员可访问，避免对访客暴露调试入口 */}
               <Route
                 path="/ar-preview"
                 element={
-                  user ? (
-                    isAdminUser(user) ? <ARPreview /> : <Navigate to="/" />
-                  ) : (
-                    <Navigate to="/login" />
-                  )
+                  <RequireAuth user={user}>
+                    {isAdminUser(user) ? <ARPreview /> : <Navigate to="/" replace />}
+                  </RequireAuth>
                 }
               />
             </Routes>

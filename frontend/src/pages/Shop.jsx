@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { QRCodeCanvas } from 'qrcode.react'
 import { api } from '../services/api'
+import { getToken } from '../services/authStorage'
 import Icon from '../components/Icon'
 import Skeleton from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
@@ -35,6 +36,9 @@ function formatDate(value) {
 // 积分商城：商户专区 + 分类浏览 + 商品兑换 + 兑换码/二维码
 function Shop({ user, refreshUser }) {
   const { show } = useToast()
+  const navigate = useNavigate()
+  // 游客可以逛商城，兑换时再登录并回跳
+  const goLogin = () => navigate(`/login?redirect=${encodeURIComponent('/shop')}`)
   const [items, setItems] = useState([])
   const [redemptions, setRedemptions] = useState([])
   const [merchants, setMerchants] = useState([])
@@ -49,7 +53,8 @@ function Shop({ user, refreshUser }) {
     try {
       const [itemList, records, merchantList] = await Promise.all([
         api.shop.items(),
-        api.shop.myRedemptions(),
+        // 游客不请求个人兑换记录
+        getToken() ? api.shop.myRedemptions().catch(() => []) : Promise.resolve([]),
         api.merchants.list()
       ])
       setItems(Array.isArray(itemList) ? itemList : [])
@@ -108,9 +113,14 @@ function Shop({ user, refreshUser }) {
       <div className="card shop-balance">
         <div>
           <div className="muted" style={{ fontSize: '12px' }}>
-            可用积分
+            {user ? '可用积分' : '游客浏览'}
           </div>
-          <div className="shop-balance-value">{user?.points || 0}</div>
+          <div className="shop-balance-value">{user ? user.points || 0 : '--'}</div>
+          {!user && (
+            <div className="muted" style={{ fontSize: '11.5px', marginTop: '2px' }}>
+              登录后查看积分并兑换
+            </div>
+          )}
         </div>
         <div className="shop-earn">
           <Link to="/ar" className="btn btn-secondary btn-sm">
@@ -130,41 +140,45 @@ function Shop({ user, refreshUser }) {
               {merchants.length} 家合作商户
             </span>
           </div>
-          <div className="merchant-strip">
-            {merchants.map((merchant) => (
-              <Link key={merchant._id} to={`/merchants/${merchant._id}`} className="merchant-card">
-                <div className="merchant-logo">
-                  {merchant.logo ? (
-                    <img src={merchant.logo} alt={merchant.name} loading="lazy" />
-                  ) : (
-                    <span>{merchant.name.slice(0, 1)}</span>
-                  )}
-                </div>
-                <div className="merchant-info">
-                  <div className="merchant-name">{merchant.name}</div>
-                  <div className="merchant-meta">
-                    {merchant.offerCount > 0 ? `${merchant.offerCount} 个兑换` : '进店看看'}
+          <div className="scroll-block">
+            <div className="merchant-strip">
+              {merchants.map((merchant) => (
+                <Link key={merchant._id} to={`/merchants/${merchant._id}`} className="merchant-card">
+                  <div className="merchant-logo">
+                    {merchant.logo ? (
+                      <img src={merchant.logo} alt={merchant.name} loading="lazy" />
+                    ) : (
+                      <span>{merchant.name.slice(0, 1)}</span>
+                    )}
                   </div>
-                </div>
-              </Link>
-            ))}
+                  <div className="merchant-info">
+                    <div className="merchant-name">{merchant.name}</div>
+                    <div className="merchant-meta">
+                      {merchant.offerCount > 0 ? `${merchant.offerCount} 个兑换` : '进店看看'}
+                    </div>
+                  </div>
+                </Link>
+              ))}
+            </div>
           </div>
         </>
       )}
 
       {!loading && (
-        <div className="shop-cats">
-          {CATEGORIES.map((cat) => (
-            <button
-              key={cat.key}
-              type="button"
-              className={`shop-cat${category === cat.key ? ' active' : ''}`}
-              onClick={() => setCategory(cat.key)}
-            >
-              {cat.label}
-              <span className="shop-cat-count">{counts[cat.key] || 0}</span>
-            </button>
-          ))}
+        <div className="scroll-block shop-cats-block">
+          <div className="shop-cats">
+            {CATEGORIES.map((cat) => (
+              <button
+                key={cat.key}
+                type="button"
+                className={`shop-cat${category === cat.key ? ' active' : ''}`}
+                onClick={() => setCategory(cat.key)}
+              >
+                {cat.label}
+                <span className="shop-cat-count">{counts[cat.key] || 0}</span>
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
@@ -219,15 +233,17 @@ function Shop({ user, refreshUser }) {
                     type="button"
                     className="btn btn-primary btn-sm"
                     disabled={disabled}
-                    onClick={() => setPendingItem(item)}
+                    onClick={() => (user ? setPendingItem(item) : goLogin())}
                   >
-                    {soldOut
-                      ? '已售罄'
-                      : limitReached
-                        ? '已达上限'
-                        : busy === item._id
-                          ? '兑换中…'
-                          : '立即兑换'}
+                    {!user
+                      ? '登录后兑换'
+                      : soldOut
+                        ? '已售罄'
+                        : limitReached
+                          ? '已达上限'
+                          : busy === item._id
+                            ? '兑换中…'
+                            : '立即兑换'}
                   </button>
                 </div>
               </div>
@@ -242,7 +258,14 @@ function Shop({ user, refreshUser }) {
           共 {redemptions.length} 条
         </span>
       </div>
-      {redemptions.length === 0 ? (
+      {!user ? (
+        <div className="card">
+          <p className="muted" style={{ fontSize: '13px', margin: 0 }}>
+            登录后可查看兑换记录与兑换码，
+            <Link to="/login?redirect=%2Fshop">去登录</Link>
+          </p>
+        </div>
+      ) : redemptions.length === 0 ? (
         <div className="card">
           <EmptyState icon="gift" title="还没有兑换记录" text="兑换成功后可在这里查看兑换码与二维码" />
         </div>
@@ -309,19 +332,62 @@ function Shop({ user, refreshUser }) {
                 <Icon name="close" size={18} />
               </button>
             </div>
-            <p className="muted" style={{ fontSize: '13.5px', lineHeight: 1.6 }}>
-              使用 <strong style={{ color: 'var(--primary)' }}>{pendingItem.cost}</strong> 积分兑换「
-              {pendingItem.name}」？
-              {pendingItem.validDays > 0
-                ? `兑换后 ${pendingItem.validDays} 天内有效。`
-                : '长期有效。'}
-              {pendingItem.terms ? `（${pendingItem.terms}）` : ''}
-            </p>
+            <div className="shop-redeem-detail">
+              <div className="shop-redeem-cover">
+                {pendingItem.image ? (
+                  <img src={pendingItem.image} alt={pendingItem.name} />
+                ) : (
+                  <Icon name="gift" size={32} />
+                )}
+              </div>
+              <div className="shop-redeem-info">
+                <div className="shop-redeem-name">{pendingItem.name}</div>
+                {pendingItem.merchant && (
+                  <span className="shop-merchant-badge">{pendingItem.merchant.name} 提供</span>
+                )}
+                {pendingItem.description && (
+                  <p className="shop-redeem-desc">{pendingItem.description}</p>
+                )}
+                <div className="shop-redeem-stats">
+                  <div>
+                    <span className="muted">所需积分</span>
+                    <strong style={{ color: 'var(--primary)' }}>{pendingItem.cost}</strong>
+                  </div>
+                  <div>
+                    <span className="muted">我的积分</span>
+                    <strong>{user && user.points != null ? user.points : '--'}</strong>
+                  </div>
+                  <div>
+                    <span className="muted">库存</span>
+                    <strong>{pendingItem.stock}</strong>
+                  </div>
+                  {pendingItem.remainingLimit !== null && (
+                    <div>
+                      <span className="muted">还可兑</span>
+                      <strong>{pendingItem.remainingLimit} 次</strong>
+                    </div>
+                  )}
+                </div>
+                <p className="shop-redeem-term">
+                  {pendingItem.validDays > 0
+                    ? `兑换后 ${pendingItem.validDays} 天内有效。`
+                    : '长期有效。'}
+                  {pendingItem.terms ? `（${pendingItem.terms}）` : ''}
+                </p>
+                {user && user.points != null && user.points < pendingItem.cost && (
+                  <p className="shop-redeem-warn">积分不足，去寻宝或做任务再赚一些吧</p>
+                )}
+              </div>
+            </div>
             <div className="grid-2">
               <button className="btn btn-secondary" onClick={() => setPendingItem(null)}>
                 取消
               </button>
-              <button className="btn btn-primary" onClick={handleRedeem} disabled={Boolean(busy)}>
+              <button
+                className="btn btn-primary"
+                onClick={handleRedeem}
+                disabled={Boolean(busy) || (user && user.points != null && user.points < pendingItem.cost)}
+              >
                 {busy ? '兑换中…' : '确认兑换'}
               </button>
             </div>

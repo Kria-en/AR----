@@ -121,7 +121,7 @@ function ModeBar({ mode, onChange }) {
           className={mode === 'onsite' ? 'active' : ''}
           onClick={() => onChange('onsite')}
         >
-          现场向导
+          AI 向导
         </button>
         <button
           type="button"
@@ -208,7 +208,6 @@ function Journey({ user }) {
   const [wrong, setWrong] = useState(null)
   const [review, setReview] = useState(null)
   const [attempts, setAttempts] = useState(0)
-  const [landmarkBusy, setLandmarkBusy] = useState(false)
   const [mode, setMode] = useState(() => {
     try {
       return localStorage.getItem(MODE_STORAGE_KEY) === 'remote' ? 'remote' : 'onsite'
@@ -343,25 +342,6 @@ function Journey({ user }) {
     navigate(next ? `/journey/${next.id}` : '/journey/complete')
   }
 
-  const mockLandmark = async (station) => {
-    if (landmarkBusy) return
-    setLandmarkBusy(true)
-    try {
-      const result = await api.journey.mockLandmark(station.id, station.markerId)
-      setData(result.journey)
-      show(
-        result.alreadyVerified
-          ? '地标识别事件此前已记录'
-          : '已模拟记录「完成地标识别」事件',
-        'success'
-      )
-    } catch (err) {
-      show(err.message || '模拟地标识别失败', 'error')
-    } finally {
-      setLandmarkBusy(false)
-    }
-  }
-
   if (loading) {
     return (
       <div className="page journey-page">
@@ -385,7 +365,7 @@ function Journey({ user }) {
     )
   }
 
-  const { journey, stations, progress, dev } = data
+  const { journey, stations, progress } = data
 
   // 通关页
   if (isCompleteView) {
@@ -476,7 +456,6 @@ function Journey({ user }) {
   // 路线首页
   if (!stationId) {
     const nextStation = stations.find((station) => station.id === progress.nextStationId) || null
-    const nextNeedsLandmark = Boolean(nextStation && !nextStation.landmarkVerified)
     return (
       <div className="page journey-page">
         <header className="journey-cover">
@@ -516,38 +495,23 @@ function Journey({ user }) {
             <span className="journey-guidance-label">下一步</span>
             <strong>
               {nextStation
-                ? nextNeedsLandmark
-                  ? `现场识别第 ${nextStation.order} 站 · ${nextStation.landmarkName}`
-                  : `继续第 ${nextStation.order} 站 · ${nextStation.landmarkName}`
+                ? `继续第 ${nextStation.order} 站 · ${nextStation.landmarkName}`
                 : '三站已完成，去保存探索纪念卡'}
             </strong>
             <p>
               {nextStation
-                ? nextNeedsLandmark
-                  ? '先到地标前用摄像头完成识别并打开宝箱，再回到本站答题盖章。'
-                  : nextStation.taskSummary
+                ? nextStation.taskSummary
                 : '纪念卡包含路线名、三枚印章和三条校园提示，可直接保存到手机。'}
             </p>
           </div>
           <div className="journey-guidance-actions">
             <Link
-              to={
-                nextStation
-                  ? nextNeedsLandmark
-                    ? `/journey/${nextStation.id}/ar`
-                    : `/journey/${nextStation.id}`
-                  : '/journey/complete'
-              }
+              to={nextStation ? `/journey/${nextStation.id}` : '/journey/complete'}
               className="journey-btn primary"
             >
-              {nextStation ? (nextNeedsLandmark ? '现场识别' : '继续任务') : '查看纪念卡'}
+              {nextStation ? '继续任务' : '查看纪念卡'}
               <Icon name="chevron" size={15} />
             </Link>
-            {nextNeedsLandmark && (
-              <Link to={`/journey/${nextStation.id}`} className="journey-btn ghost">
-                查看任务
-              </Link>
-            )}
           </div>
         </div>
 
@@ -576,7 +540,6 @@ function Journey({ user }) {
               : station.completedStepIds.length > 0
                 ? '继续任务'
                 : '开始任务'
-            const needsLandmark = !station.completed && !station.landmarkVerified
             return (
               <div key={station.id} className={`journey-stop ${station.status}`}>
                 <div className="journey-stop-rail">
@@ -611,30 +574,16 @@ function Journey({ user }) {
                           : '完成上一站后，这里会显示新的任务。'}
                     </p>
                   </div>
-                  <div className={`journey-card-actions ${station.status === 'locked' ? '' : 'split'}`}>
+                  <div className="journey-card-actions">
                     {station.status === 'locked' ? (
                       <button type="button" className="journey-btn ghost" disabled>
                         <Icon name="lock" size={15} /> 完成上一站后解锁
                       </button>
-                    ) : needsLandmark ? (
-                      <>
-                        <Link to={`/journey/${station.id}/ar`} className="journey-btn primary">
-                          <Icon name="scan" size={15} /> 现场识别
-                        </Link>
-                        <Link to={`/journey/${station.id}`} className="journey-btn ghost">
-                          查看任务
-                        </Link>
-                      </>
                     ) : (
-                      <>
-                        <Link to={`/journey/${station.id}`} className="journey-btn primary">
-                          {action}
-                          <Icon name="chevron" size={15} />
-                        </Link>
-                        <Link to={`/journey/${station.id}/ar`} className="journey-btn ghost">
-                          <Icon name="scan" size={15} /> {station.landmarkVerified ? '重新识别' : '现场识别'}
-                        </Link>
-                      </>
+                      <Link to={`/journey/${station.id}`} className="journey-btn primary">
+                        {action}
+                        <Icon name="chevron" size={15} />
+                      </Link>
                     )}
                   </div>
                 </article>
@@ -717,7 +666,7 @@ function Journey({ user }) {
         </span>
       </div>
 
-      {(station.completed || station.landmarkVerified) && (
+      {station.status !== 'locked' && (
         <StationBrief content={station.content} />
       )}
 
@@ -730,33 +679,6 @@ function Journey({ user }) {
             返回探索路线
           </Link>
         </div>
-      ) : !station.completed && !station.landmarkVerified ? (
-        <section className="journey-landmark-gate">
-          <div className="journey-landmark-gate-head">
-            <span className="journey-landmark-icon">
-              <Icon name="scan" size={22} />
-            </span>
-            <div>
-              <p className="journey-landmark-kicker">现场模式 · 第 {station.order} 站</p>
-              <h2 className="journey-serif">先识别「{station.landmarkName}」</h2>
-              <p>
-                走到地标前启动摄像头，识别成功后打开宝箱，本站任务才会解锁。识别失败、距离过远或相机权限被拒绝时，
-                可重试、靠近地标，或转到远程试玩。
-              </p>
-            </div>
-          </div>
-          <div className="journey-landmark-actions">
-            <Link to={`/journey/${station.id}/ar`} className="journey-btn primary">
-              <Icon name="scan" size={16} /> 启动现场识别
-            </Link>
-            <Link to="/try" className="journey-btn ghost">
-              <Icon name="sparkles" size={16} /> 远程试玩
-            </Link>
-          </div>
-          <p className="journey-landmark-note">
-            远程试玩使用独立的本机进度，不会写入正式解锁、答题计分或排行榜。
-          </p>
-        </section>
       ) : reviewHere ? (
         <section className={`journey-feedback ${reviewHere.justStamped ? 'stamped' : 'correct'}`}>
           <div className="journey-feedback-head">
@@ -869,25 +791,6 @@ function Journey({ user }) {
           )}
         </section>
       ) : null}
-
-      {dev?.landmarkMockEnabled && (
-        <div className="journey-dev">
-          <div>
-            <strong>开发调试 · 模拟地标事件</strong>
-            <p>
-              正式流程请使用上方「启动现场识别」。这里仅在无摄像头的开发环境模拟地标识别事件，不代替真实现场识别。
-            </p>
-          </div>
-          <button
-            type="button"
-            className="journey-btn ghost light-text"
-            disabled={landmarkBusy}
-            onClick={() => mockLandmark(station)}
-          >
-            {station.landmarkVerified ? '已记录地标识别' : '模拟完成地标识别'}
-          </button>
-        </div>
-      )}
 
       <p className="journey-footnote">{journey.disclaimer}</p>
     </div>

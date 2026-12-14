@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { io } from 'socket.io-client'
 import { api } from '../services/api'
+import { getToken } from '../services/authStorage'
 import { useToast } from '../components/Toast'
 import Icon from '../components/Icon'
 import Skeleton from '../components/Skeleton'
@@ -78,7 +79,7 @@ function SoloActions({ activity, busy, onCheckin }) {
 }
 
 // 组队/竞赛操作：队伍、成员与实时进度
-function TeamPanel({ activity, user }) {
+function TeamPanel({ activity, user, onRequireLogin }) {
   const { show } = useToast()
   const [team, setTeam] = useState(null)
   const [teammates, setTeammates] = useState([])
@@ -90,6 +91,11 @@ function TeamPanel({ activity, user }) {
   const socketRef = useRef(null)
 
   const loadTeam = async () => {
+    // 游客不请求队伍信息
+    if (!getToken()) {
+      setTeam(null)
+      return
+    }
     try {
       const data = await api.teams.current(activity._id)
       setTeam(data.team || null)
@@ -117,7 +123,7 @@ function TeamPanel({ activity, user }) {
     }
     const socket = io()
     socketRef.current = socket
-    const token = localStorage.getItem('token')
+    const token = getToken()
     const upsert = (entry) =>
       setTeammates((prev) => [
         ...prev.filter((member) => String(member.userId) !== String(entry.userId)),
@@ -139,9 +145,10 @@ function TeamPanel({ activity, user }) {
 
   useEffect(() => {
     if (activity.type !== 'race') return undefined
+    if (!getToken()) return undefined
     const socket = io()
     socket.emit('activity:join', {
-      token: localStorage.getItem('token'),
+      token: getToken(),
       activityId: activity._id
     })
     const handler = (data) => setSnapshot(data)
@@ -159,6 +166,10 @@ function TeamPanel({ activity, user }) {
   }, [activity._id, activity.type])
 
   const handleCreate = async () => {
+    if (!getToken()) {
+      onRequireLogin && onRequireLogin()
+      return
+    }
     setBusy(true)
     try {
       const data = await api.teams.create({ activityId: activity._id, name: teamName.trim() })
@@ -173,6 +184,10 @@ function TeamPanel({ activity, user }) {
   }
 
   const handleJoin = async () => {
+    if (!getToken()) {
+      onRequireLogin && onRequireLogin()
+      return
+    }
     if (!joinCode.trim()) {
       show('请输入队伍码', 'error')
       return
@@ -192,6 +207,10 @@ function TeamPanel({ activity, user }) {
 
   const handleLeave = async () => {
     if (!team) return
+    if (!getToken()) {
+      onRequireLogin && onRequireLogin()
+      return
+    }
     setBusy(true)
     try {
       await api.teams.leave(team._id)
@@ -207,6 +226,29 @@ function TeamPanel({ activity, user }) {
 
   const locatedIds = new Set(teammates.map((member) => String(member.userId)))
   const remaining = Math.max(0, new Date(activity.endAt).getTime() - clock)
+
+  if (!getToken()) {
+    return (
+      <div className="team-panel">
+        <div className="row between" style={{ alignItems: 'center' }}>
+          <span className="muted" style={{ fontSize: '12px' }}>
+            队伍与实时进度
+          </span>
+        </div>
+        <p className="muted" style={{ marginTop: '10px', fontSize: '13px' }}>
+          登录后可创建或加入队伍，参与实时竞赛。
+        </p>
+        <button
+          type="button"
+          className="btn btn-primary btn-sm"
+          style={{ marginTop: '10px' }}
+          onClick={() => onRequireLogin && onRequireLogin()}
+        >
+          去登录
+        </button>
+      </div>
+    )
+  }
 
   return (
     <div className="team-panel">
@@ -337,6 +379,9 @@ function Activities({ user, refreshUser }) {
   const { show } = useToast()
   const { id } = useParams()
   const navigate = useNavigate()
+  // 登录回跳：带上当前活动页地址
+  const goLogin = () =>
+    navigate(`/login?redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`)
   const [activities, setActivities] = useState([])
   const [loading, setLoading] = useState(true)
   const [message, setMessage] = useState('')
@@ -359,6 +404,10 @@ function Activities({ user, refreshUser }) {
   }, [])
 
   const handleCheckin = async (activity) => {
+    if (!user) {
+      goLogin()
+      return
+    }
     setBusy(activity._id)
     try {
       const result = await api.activities.checkin(activity._id)
@@ -428,7 +477,7 @@ function Activities({ user, refreshUser }) {
         {selected.type === 'solo' ? (
           <SoloActions activity={selected} busy={busy} onCheckin={handleCheckin} />
         ) : (
-          <TeamPanel activity={selected} user={user} />
+          <TeamPanel activity={selected} user={user} onRequireLogin={goLogin} />
         )}
 
         <Link to="/activities" className="btn btn-secondary btn-block" style={{ marginTop: '14px' }}>

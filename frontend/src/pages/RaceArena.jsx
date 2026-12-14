@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { io } from 'socket.io-client'
 import { api } from '../services/api'
+import { getToken } from '../services/authStorage'
 import { useSchool } from '../context/SchoolContext'
 import { useGeolocation } from '../hooks/useGeolocation'
 import { wgs84ToGcj02 } from '../services/coord'
@@ -92,7 +93,7 @@ function RaceArena() {
     if (!activity) return undefined
     const socket = io()
     socketRef.current = socket
-    socket.emit('activity:join', { token: localStorage.getItem('token'), activityId: activity._id })
+    socket.emit('activity:join', { token: getToken(), activityId: activity._id })
     const handler = (data) => setSnapshot(data)
     socket.on('activity:progress', handler)
     api.activities.result(activity._id).then(setSnapshot).catch(() => {})
@@ -113,7 +114,7 @@ function RaceArena() {
       setTeammates((prev) => prev.filter((member) => String(member.userId) !== String(userId)))
     )
     if (team) {
-      socket.emit('team:join', { token: localStorage.getItem('token'), teamId: team._id })
+      socket.emit('team:join', { token: getToken(), teamId: team._id })
     }
 
     return () => {

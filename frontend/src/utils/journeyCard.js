@@ -65,7 +65,7 @@ export function hintModeCopy(mode) {
     }
   }
   return {
-    label: '现场向导',
+    label: 'AI 向导',
     note: '优先请求 AI 向导；模型超时或不可用时自动回退预置提示，并如实标记来源。'
   }
 }

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { api } from '../services/api'
+import { getSchoolId, getToken } from '../services/authStorage'
 import Icon from '../components/Icon'
 import { useToast } from '../components/Toast'
 
@@ -108,8 +109,8 @@ function AdminAIPanel({ onApplied }) {
     setBulk({ status: 'queued', total: 0, done: 0, current: '', results: [] })
     try {
       const { jobId } = await api.ai.generateSchool(overwrite)
-      const token = localStorage.getItem('token')
-      const schoolId = localStorage.getItem('schoolId')
+      const token = getToken()
+      const schoolId = getSchoolId()
       const response = await fetch(`/api/ai/generate-school/${jobId}/stream`, {
         headers: {
           ...(token ? { Authorization: `Bearer ${token}` } : {}),

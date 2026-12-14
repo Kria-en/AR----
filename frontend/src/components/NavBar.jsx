@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { io } from 'socket.io-client'
 import { api } from '../services/api'
+import { getToken } from '../services/authStorage'
 import Icon from './Icon'
 
 const navItems = [
@@ -12,7 +13,7 @@ const navItems = [
   { id: 'profile', label: '我的', path: '/profile', icon: 'user' }
 ]
 
-function NavBar() {
+function NavBar({ user }) {
   const navigate = useNavigate()
   const location = useLocation()
   const [unread, setUnread] = useState(0)
@@ -22,7 +23,7 @@ function NavBar() {
   useEffect(() => {
     let active = true
     const load = () => {
-      if (!localStorage.getItem('token')) return
+      if (!user || !getToken()) return
       api.notifications
         .list()
         .then((data) => {
@@ -47,12 +48,12 @@ function NavBar() {
       active = false
       clearInterval(timer)
     }
-  }, [location.pathname])
+  }, [location.pathname, user])
 
   // 实时房间：新通知与聊天消息即时更新角标
   useEffect(() => {
-    const token = localStorage.getItem('token')
-    if (!token) return undefined
+    const token = getToken()
+    if (!user || !token) return undefined
     const socket = io()
     // chat:join 同时加入个人房间与校区房间，兼顾私聊未读与通知推送
     socket.emit('chat:join', { token })
@@ -73,7 +74,7 @@ function NavBar() {
         .catch(() => {})
     })
     return () => socket.disconnect()
-  }, [])
+  }, [user])
 
   const activeTab = (() => {
     const path = location.pathname
@@ -85,9 +86,11 @@ function NavBar() {
     return ''
   })()
 
-  // 聊天页与后台页面隐藏悬浮快捷按钮，避免遮挡输入框、表单按钮
+  // 聊天页与后台页面隐藏悬浮快捷按钮，避免遮挡输入框、表单按钮；游客不展示需登录的入口
   const showQuickActions =
-    !location.pathname.startsWith('/chat') && !location.pathname.startsWith('/admin')
+    Boolean(user) &&
+    !location.pathname.startsWith('/chat') &&
+    !location.pathname.startsWith('/admin')
 
   return (
     <nav className="nav-bar">
@@ -118,11 +121,13 @@ function NavBar() {
       {navItems.map((item) => {
         const active = activeTab === item.id
         if (item.fab) {
+          // AR 需要登录：游客点击后跳登录页，登录成功自动回到识别页
+          const fabTarget = user ? item.path : '/login?redirect=%2Far'
           return (
             <button
               key={item.id}
               className="nav-fab"
-              onClick={() => navigate(item.path)}
+              onClick={() => navigate(fabTarget)}
               aria-label="AR识别"
               style={{ background: 'transparent', border: 'none' }}
             >

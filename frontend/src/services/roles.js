@@ -7,6 +7,12 @@ export function isSuperAdmin(user) {
   return user.isAdmin === true && !user.schoolId
 }
 
+// 演示账号：江农第一站作为示例内容，仅该账号可见
+export function isDemoUser(user) {
+  if (!user) return false
+  return user.username === 'demo'
+}
+
 export function isAdminUser(user) {
   if (!user) return false
   if (user.role === 'admin' || user.role === 'superadmin') return true

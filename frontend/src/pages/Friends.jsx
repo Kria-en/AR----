@@ -70,8 +70,12 @@ function Friends() {
 
   const handleAccept = async (request) => {
     try {
-      await api.friends.accept(request._id)
-      show('已添加为好友', 'success')
+      const result = await api.friends.accept(request._id)
+      const bonus = Number(result && result.bonusPoints) || 0
+      show(
+        bonus > 0 ? `成为好友，双方各 +${bonus} 积分` : '已添加为好友',
+        'success'
+      )
       await loadAll()
     } catch (err) {
       show(err.message || '处理失败', 'error')
@@ -144,6 +148,19 @@ function Friends() {
         <h1 className="page-title">好友</h1>
         <p className="page-sub">添加好友后才能互相发送私聊</p>
       </div>
+
+      {tab !== 'add' && (
+        <div className="card qq-invite-tip">
+          <Icon name="gift" size={18} />
+          <span className="grow">
+            <span className="qq-name">邀请好友得积分</span>
+            <span className="qq-sub">邀请同学成为好友，双方各 +10 积分</span>
+          </span>
+          <button type="button" className="qq-accept" onClick={() => setTab('add')}>
+            <Icon name="plus" size={14} /> 去邀请
+          </button>
+        </div>
+      )}
 
       <div className="tabs qq-tabs">
         <button className={`tab ${tab === 'friends' ? 'active' : ''}`} onClick={() => setTab('friends')}>

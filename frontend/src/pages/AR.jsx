@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../services/api'
 import { useSchool } from '../context/SchoolContext'
 import { distanceMeters, formatDistance, bearing } from '../services/geo'
@@ -21,12 +21,14 @@ function AR({ refreshUser, user }) {
   const { show } = useToast()
   const { currentSchool } = useSchool()
   const [searchParams] = useSearchParams()
+  const navigate = useNavigate()
   const raceId = searchParams.get('race') || ''
   const schoolKey = currentSchool ? currentSchool._id : ''
 
   const [mode, setMode] = useState('landmark') // landmark | qr
   const [stage, setStage] = useState('idle') // idle | loading | scanning | matched | unlocking | unlocked | error
   const [landmarks, setLandmarks] = useState([])
+  const [landmarksFailed, setLandmarksFailed] = useState(false)
   const [candidates, setCandidates] = useState([])
   const [matched, setMatched] = useState(null)
   const [modelStatus, setModelStatus] = useState({ message: '' })
@@ -45,6 +47,7 @@ function AR({ refreshUser, user }) {
   const [xrSupported, setXrSupported] = useState(false)
   const [xrActive, setXrActive] = useState(false)
   const rewardTimerRef = useRef(null)
+  const slowTimerRef = useRef(null)
   const lowModeRef = useRef(false)
 
   const canvasRef = useRef(null)
@@ -100,6 +103,13 @@ function AR({ refreshUser, user }) {
     }
   }
 
+  function clearSlowTimer() {
+    if (slowTimerRef.current) {
+      clearTimeout(slowTimerRef.current)
+      slowTimerRef.current = null
+    }
+  }
+
   function resetChestState() {
     clearRewardTimer()
     setChestOpened(false)
@@ -131,6 +141,7 @@ function AR({ refreshUser, user }) {
   useEffect(
     () => () => {
       clearRewardTimer()
+      clearSlowTimer()
     },
     []
   )
@@ -156,8 +167,15 @@ function AR({ refreshUser, user }) {
 
     const loader = raceId ? api.activities.treasures(raceId) : api.treasures.landmarks()
     loader
-      .then((data) => setLandmarks(Array.isArray(data) ? data : []))
-      .catch(() => setLandmarks([]))
+      .then((data) => {
+        const list = Array.isArray(data) ? data : []
+        setLandmarks(list)
+        setLandmarksFailed(false)
+      })
+      .catch(() => {
+        setLandmarks([])
+        setLandmarksFailed(true)
+      })
 
     // WebXR 仅在安全上下文且设备支持时可用
     isWebXRSupported()
@@ -180,6 +198,7 @@ function AR({ refreshUser, user }) {
       stopFpsMonitor()
       stopTracks()
       scanner.dispose()
+      clearSlowTimer()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [schoolKey, raceId])
@@ -199,6 +218,23 @@ function AR({ refreshUser, user }) {
     return () => document.removeEventListener('visibilitychange', onVisibility)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode])
+
+  // 补偿拉取地标：断网后点「重试」时先重新取一次地标数据
+  async function reloadLandmarks() {
+    try {
+      const data = await (raceId ? api.activities.treasures(raceId) : api.treasures.landmarks())
+      const list = Array.isArray(data) ? data : []
+      setLandmarks(list)
+      landmarksRef.current = list
+      setLandmarksFailed(false)
+      return list
+    } catch (err) {
+      setLandmarks([])
+      landmarksRef.current = []
+      setLandmarksFailed(true)
+      return []
+    }
+  }
 
   async function startAR() {
     setError('')
@@ -223,7 +259,25 @@ function AR({ refreshUser, user }) {
 
     try {
       if (!streamRef.current) return
-      const result = await scanner.prepare(landmarks, (p) => {
+      clearSlowTimer()
+      // 地标为空（多半是上次网络失败）时先补拉一次，避免直接判定无可用地标
+      let list = landmarks
+      let landmarksUnavailable = landmarksFailed
+      if (list.length === 0) {
+        setModelStatus({ message: '正在获取地标数据…' })
+        list = await reloadLandmarks()
+        landmarksUnavailable = list.length === 0
+      }
+      // 慢网下加载会很久：先给出可操作提示，避免用户以为页面卡死
+      slowTimerRef.current = setTimeout(() => {
+        if (stageRef.current !== 'loading') return
+        setModelStatus({
+          message: '识别模型加载得有点慢，可继续等待，也可以点「重试」重新加载',
+          slow: true
+        })
+      }, 15000)
+      const result = await scanner.prepare(list, (p) => {
+        if (stageRef.current !== 'loading') return
         if (p.phase === 'model') {
           setModelStatus({ message: p.message })
         } else {
@@ -233,17 +287,23 @@ function AR({ refreshUser, user }) {
           })
         }
       })
+      clearSlowTimer()
       if (result.ready === 0) {
         setStage('error')
-        setError('暂无可用地标参考图。请管理员在后台上传地标照片，或先使用扫码模式。')
+        setError(
+          landmarksUnavailable
+            ? '地标数据没能加载出来，可能是网络不稳定。请检查网络后点「重试」，或先用扫码模式。'
+            : '暂无可用地标参考图。请管理员在后台上传地标照片，或先使用扫码模式。'
+        )
         return
       }
       stageRef.current = 'scanning'
       setStage('scanning')
       startScannerLoop()
     } catch (err) {
+      clearSlowTimer()
       setStage('error')
-      setError('识别模型加载失败，请检查网络连接，或改用扫码模式。')
+      setError('识别模型没能加载成功，请检查网络后点「重试」，或先用扫码模式。')
     }
   }
 
@@ -433,6 +493,37 @@ function AR({ refreshUser, user }) {
 
   const showInfo = treasure && ['matched', 'unlocking', 'unlocked'].includes(stage)
 
+  // 战绩海报数据：解锁数只统计当前校区的宝藏，避免跨校区进度串台
+  const shareData = useMemo(() => {
+    const unlockedIds = Array.isArray(user && user.unlockedTreasures)
+      ? user.unlockedTreasures.map((id) => String(id))
+      : []
+    const unlockedCount = landmarks.filter((item) => unlockedIds.includes(String(item._id))).length
+    const firstAchievement =
+      reward && Array.isArray(reward.achievements) && reward.achievements.length > 0
+        ? reward.achievements[0].name
+        : ''
+    return {
+      schoolName: currentSchool ? currentSchool.name : '',
+      nickname: (user && user.nickname) || '寻宝玩家',
+      points: (user && user.points) || 0,
+      unlockedCount,
+      totalCount: landmarks.length,
+      achievement: firstAchievement || (user && user.achievements?.[0]?.name) || ''
+    }
+  }, [user, landmarks, reward, currentSchool])
+
+  // 解锁后推荐下一个还没解锁的宝藏；全部解锁时不显示继续寻宝按钮
+  const nextTreasure = useMemo(() => {
+    const unlockedIds = new Set(
+      (Array.isArray(user && user.unlockedTreasures) ? user.unlockedTreasures : []).map((id) =>
+        String(id)
+      )
+    )
+    if (treasure) unlockedIds.add(String(treasure._id))
+    return landmarks.find((item) => !unlockedIds.has(String(item._id))) || null
+  }, [landmarks, user, treasure])
+
   return (
     <div className="page ar-page" style={{ paddingBottom: 0 }}>
       <ARStage
@@ -495,20 +586,24 @@ function AR({ refreshUser, user }) {
         points={reward ? reward.points : 0}
         achievements={reward ? reward.achievements : []}
         sponsor={reward ? reward.sponsor : null}
-        shareData={{
-          nickname: user.nickname,
-          points: user.points,
-          unlockedCount: user.unlockedTreasures?.length || 0,
-          totalCount: undefined,
-          achievement: reward && reward.achievements?.length ? reward.achievements[0].name : ''
-        }}
+        shareData={user ? shareData : undefined}
+        nextTreasure={nextTreasure}
         onClose={() => {
           setRewardVisible(false)
           setReward(null)
         }}
       />
 
-      <AIGuide open={guideOpen} treasure={treasure} onClose={() => setGuideOpen(false)} />
+      <AIGuide
+        open={guideOpen}
+        treasure={treasure}
+        onNavigate={(target) => {
+          setGuideOpen(false)
+          // 跳到地图页并在那边自动规划步行路线
+          navigate('/map', { state: { routeTreasureId: target._id } })
+        }}
+        onClose={() => setGuideOpen(false)}
+      />
     </div>
   )
 }

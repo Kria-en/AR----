@@ -1,4 +1,64 @@
 /* ========== 登录 / 注册 ========== */
+/* 注册页校区选择器：可搜索、可按省筛选，库外学校可用定位自建 */
+.school-pick-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.school-pick-panel {
+  margin-top: 8px;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+}
+.school-pick-list {
+  max-height: 220px;
+  overflow-y: auto;
+  margin: 8px 0;
+}
+.school-pick-item {
+  width: 100%;
+  display: block;
+  padding: 9px 10px;
+  margin-bottom: 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.school-pick-item span {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.school-pick-item.active {
+  border-color: var(--primary);
+  background: rgba(143, 106, 36, 0.12);
+}
+.school-pick-self {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+}
+.school-pick-self input {
+  width: 100%;
+}
+
 .auth-wrap {
   min-height: 100vh;
   display: flex;
@@ -135,7 +195,7 @@
   border-radius: 10px;
   flex: none;
   object-fit: cover;
-  background: var(--bg-elev);
+  background: linear-gradient(135deg, #243a2f 0%, #101a14 100%);
 }
 .map-main {
   flex: 1;
@@ -155,27 +215,23 @@
 .map-page {
   padding-bottom: calc(var(--nav-h) + var(--safe-bottom) + 20px);
 }
+/* 附近宝藏：等宽两列网格，卡片尺寸与对齐方式统一 */
 .map-treasure-strip {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
   gap: 10px;
   margin-bottom: 8px;
   padding: 2px 0 6px;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: none;
-}
-.map-treasure-strip::-webkit-scrollbar {
-  display: none;
 }
 .map-treasure-strip .map-item {
-  flex: 0 0 250px;
+  min-width: 0;
   flex-direction: column;
   gap: 8px;
   margin-bottom: 0;
   padding: 10px;
   border-left: 1px solid var(--border);
   border-top: 2px solid var(--primary);
-  scroll-snap-align: start;
 }
 .map-treasure-strip .map-item.unlocked {
   border-left-color: var(--border);
@@ -185,6 +241,19 @@
   width: 100%;
   height: 110px;
 }
+.map-treasure-strip .map-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+.map-treasure-strip .map-name {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  line-height: 1.35;
+  min-height: calc(1.35em * 2);
+}
 .map-treasure-strip .map-desc {
   display: -webkit-box;
   overflow: hidden;
@@ -193,6 +262,7 @@
   margin-bottom: 4px;
 }
 .map-treasure-strip .meta-row {
+  margin-top: auto;
   gap: 6px 10px;
   flex-wrap: wrap;
 }
@@ -293,6 +363,28 @@
   width: 100% !important;
   height: 100% !important;
   display: block;
+}
+.ar-model-loading {
+  position: absolute;
+  left: 50%;
+  top: 33%;
+  transform: translate(-50%, -50%);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: var(--radius-pill);
+  background: rgba(6, 10, 9, 0.62);
+  border: 1px solid rgba(201, 168, 106, 0.28);
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 12.5px;
+  pointer-events: none;
+}
+.ar-model-loading .spinner {
+  width: 15px;
+  height: 15px;
+  border-width: 2px;
 }
 @keyframes modelPop {
   from {
@@ -733,6 +825,34 @@
   border: 1px solid var(--border);
   margin-bottom: 12px;
 }
+/* 校区按省分组：组头可点击折叠，组内沿用原卡片样式 */
+.school-group {
+  margin-bottom: 14px;
+}
+.school-group-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface-strong);
+  color: var(--text);
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.school-group-caret {
+  display: inline-flex;
+  color: var(--muted);
+  transition: transform var(--dur) var(--ease);
+}
+.school-group-caret.open {
+  transform: rotate(90deg);
+  color: var(--primary);
+}
 .admin-item-head {
   display: flex;
   justify-content: space-between;
@@ -776,6 +896,39 @@
 }
 
 /* ========== 真实校园地图 ========== */
+/* 站内步行路线状态条：加载中 / 成功（距离与时间）/ 失败可重试 */
+.route-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  margin-bottom: 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.route-bar.loading {
+  color: var(--primary);
+  border-color: rgba(143, 106, 36, 0.35);
+  background: rgba(143, 106, 36, 0.08);
+}
+.route-bar.ok {
+  color: var(--success);
+  border-color: rgba(61, 122, 74, 0.35);
+  background: rgba(61, 122, 74, 0.08);
+}
+.route-bar.error {
+  color: var(--danger);
+  border-color: rgba(173, 64, 52, 0.35);
+  background: rgba(173, 64, 52, 0.08);
+}
+.route-bar .btn {
+  width: auto;
+  flex: none;
+}
+
 .campus-map {
   position: relative;
   width: 100%;
@@ -1149,7 +1302,7 @@
   width: 96px;
   border-radius: 12px;
   overflow: hidden;
-  background: var(--bg-2);
+  background: linear-gradient(135deg, #243a2f 0%, #101a14 100%);
 }
 .home-pick-cover img {
   display: block;
@@ -1539,23 +1692,18 @@
   color: var(--muted);
   font-size: 11.5px;
 }
+/* 校园活动：换行平铺，每张活动卡占满一行，信息不被截断 */
 .home-activity-scroll {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   margin-bottom: 16px;
   padding-bottom: 2px;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: none;
-}
-.home-activity-scroll::-webkit-scrollbar {
-  display: none;
 }
 .home-activity-scroll .activity-banner {
-  flex: 0 0 82%;
+  flex: 1 1 100%;
   margin-bottom: 0;
   align-items: flex-start;
-  scroll-snap-align: start;
 }
 .home-activity-scroll .activity-sub {
   display: -webkit-box;
@@ -1902,6 +2050,58 @@
   margin-top: 2px;
 }
 
+/* 首页「江农第一站」入口：登录后可见，直达新生三站路线 */
+.home-journey-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 15px 16px;
+  margin-bottom: 16px;
+  border-radius: 16px;
+  text-decoration: none;
+  color: #f6efdd;
+  background: linear-gradient(135deg, #1d3a2f 0%, #2f5645 100%);
+  box-shadow: 0 8px 18px rgba(29, 58, 47, 0.16);
+}
+.home-journey-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.home-journey-eyebrow {
+  font-size: 11px;
+  letter-spacing: 2px;
+  color: #cbb98a;
+}
+.home-journey-title {
+  margin-top: 3px;
+  font-size: 19px;
+  letter-spacing: 2px;
+  font-weight: 700;
+}
+.home-journey-sub {
+  margin-top: 4px;
+  font-size: 11.5px;
+  letter-spacing: 0.5px;
+  color: #cdd8cb;
+}
+.home-journey-seals {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+.home-journey-seals span {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid rgba(231, 201, 138, 0.72);
+  color: #e7c98a;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .shop-balance {
   display: flex;
   align-items: center;
@@ -1927,22 +2127,30 @@
   overflow: hidden;
 }
 .shop-item-cover {
+  position: relative;
+  flex: 0 0 auto;
   height: 96px;
   display: grid;
   place-items: center;
+  overflow: hidden;
   color: var(--primary);
   background: rgba(201, 168, 106, 0.1);
 }
 .shop-item-cover img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 .shop-item-body {
+  position: relative;
+  z-index: 1;
   padding: 12px;
   display: flex;
   flex-direction: column;
   gap: 6px;
+  background: var(--bg-elev);
 }
 .shop-item-name {
   font-weight: 700;
@@ -1974,20 +2182,57 @@
 }
 
 /* 商城：商户专区与兑换凭证 */
+.scroll-block {
+  margin-bottom: 10px;
+}
+.shop-cats-block {
+  margin-bottom: 14px;
+}
+/* 横向可拖动滚动条：内容超出时才显示，便于桌面端拖拽查看 */
+.hscroll-rail {
+  position: relative;
+  height: 8px;
+  margin: 4px 2px 0;
+  border-radius: 999px;
+  background: rgba(74, 58, 34, 0.12);
+  cursor: pointer;
+  touch-action: none;
+}
+.hscroll-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  border-radius: 999px;
+  background: rgba(201, 168, 106, 0.85);
+  cursor: grab;
+  touch-action: none;
+  will-change: transform;
+}
+.hscroll-thumb:hover {
+  background: var(--primary);
+}
+.hscroll-thumb:active {
+  cursor: grabbing;
+  background: var(--primary);
+}
+.hscroll-rail.is-hidden {
+  height: 0;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
 .merchant-strip {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
-  overflow-x: auto;
   padding: 2px 2px 8px;
-  margin-bottom: 10px;
-  scrollbar-width: none;
-}
-.merchant-strip::-webkit-scrollbar {
-  display: none;
+  margin-bottom: 0;
 }
 .merchant-card {
-  flex: 0 0 auto;
-  width: 172px;
+  flex: 1 1 calc(50% - 5px);
+  min-width: 0;
+  width: auto;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -2207,14 +2452,10 @@
 }
 .shop-cats {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
-  overflow-x: auto;
   padding-bottom: 4px;
-  margin-bottom: 14px;
-  scrollbar-width: none;
-}
-.shop-cats::-webkit-scrollbar {
-  display: none;
+  margin-bottom: 0;
 }
 .shop-cat {
   display: inline-flex;
@@ -2239,6 +2480,68 @@
 .shop-cat-count {
   font-size: 11px;
   opacity: 0.75;
+}
+/* 兑换详情弹窗：图、名称、所需/可用积分、库存与限兑一次看全 */
+.shop-redeem-detail {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.shop-redeem-cover {
+  flex: 0 0 auto;
+  width: 96px;
+  height: 96px;
+  border-radius: 12px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: rgba(201, 168, 106, 0.14);
+  color: var(--primary);
+}
+.shop-redeem-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.shop-redeem-info {
+  flex: 1;
+  min-width: 0;
+}
+.shop-redeem-name {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.shop-redeem-desc {
+  margin: 6px 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.shop-redeem-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 8px 0;
+}
+.shop-redeem-stats div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11.5px;
+}
+.shop-redeem-stats strong {
+  font-size: 13.5px;
+}
+.shop-redeem-term {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.shop-redeem-warn {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #b23b2e;
 }
 .shop-item-cover {
   position: relative;
@@ -2824,6 +3127,17 @@
   color: var(--muted);
   font-size: 12px;
 }
+/* 好友页顶部邀请规则提示条 */
+.qq-invite-tip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+}
+.qq-invite-tip .icon {
+  flex: none;
+  color: var(--primary);
+}
 .qq-accept {
   flex: none;
   width: auto;
@@ -2926,6 +3240,31 @@
 .profile-hero-card:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
+}
+/* 游客版「我的」 */
+.guest-login-card {
+  border-bottom: 1px solid var(--border);
+  border-radius: 18px;
+  margin-bottom: 14px;
+  cursor: default;
+}
+.guest-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 16px;
+}
+.guest-actions .btn {
+  flex: 1;
+  justify-content: center;
+}
+.guest-benefits {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.55;
 }
 .profile-avatar-wrap {
   position: relative;
