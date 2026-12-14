@@ -16,13 +16,20 @@ const { normalizeApplication } = require('../services/schoolApplication');
 const { generateInviteCode } = require('../services/invite');
 const { copySchoolContent } = require('../services/schoolContent');
 const { geocodeAddress } = require('../services/geocode');
+const { guessProvinceFromAddress } = require('../utils/province');
 const { invalidateSchoolCache } = require('../middleware/school');
 const { createRateLimiter } = require('../utils/rateLimit');
 const router = express.Router();
 
 const PUBLIC_FIELDS =
-  '_id name code address center zoom amapKey amapSecurityCode inviteCode isTemplate isActive createdAt';
+  '_id name code address province center zoom amapKey amapSecurityCode inviteCode isTemplate isActive source createdAt';
 const CODE_RE = /^[a-z0-9_-]{2,32}$/;
+const PROVINCE_MAX = 20;
+
+// 省份只做去空格与长度截断，保证与高德返回的「江西省」这类写法可直接比对
+function normalizeProvince(value) {
+  return String(value === undefined || value === null ? '' : value).trim().slice(0, PROVINCE_MAX);
+}
 
 // 公开申请限流：每 IP 每小时最多 5 次
 const applyLimiter = createRateLimiter({ windowMs: 60 * 60 * 1000, max: 5, name: 'school-apply' });
@@ -66,6 +73,7 @@ function serialize(school, fallback = {}, options = {}) {
     name: school.name || DEFAULT_NAME,
     code: school.code,
     address: school.address || '',
+    province: school.province || '',
     center: {
       lat: typeof school.center?.lat === 'number' ? school.center.lat : DEFAULT_CENTER.lat,
       lng: typeof school.center?.lng === 'number' ? school.center.lng : DEFAULT_CENTER.lng
@@ -78,6 +86,7 @@ function serialize(school, fallback = {}, options = {}) {
     hasOwnAmapKey: Boolean(school.amapKey),
     isActive: school.isActive !== false,
     createdAt: school.createdAt,
+    source: school.source === 'user' ? 'user' : 'admin',
     // 邀请码与模板标记只对管理员可见，避免公开接口泄露
     ...(options.includeInvite ? { inviteCode: school.inviteCode || '' } : {}),
     ...(options.includeTemplate ? { isTemplate: Boolean(school.isTemplate) } : {})
@@ -215,11 +224,13 @@ router.post('/applications/:id/approve', auth, requireSuperAdmin, async (req, re
     // 通过地址自动定位，失败时退回默认中心
     let center = { ...DEFAULT_CENTER };
     let address = application.address;
+    let province = '';
     if (address) {
       try {
         const geo = await geocodeAddress(address);
         center = { lat: geo.lat, lng: geo.lng };
         address = geo.address || address;
+        province = geo.province || '';
       } catch (error) {
         // 地理编码失败不阻塞审核
       }
@@ -229,6 +240,7 @@ router.post('/applications/:id/approve', auth, requireSuperAdmin, async (req, re
       name: application.name,
       code: application.code,
       address,
+      province: province || guessProvinceFromAddress(address),
       center,
       zoom: 16,
       inviteCode: await uniqueInviteCode()
@@ -361,6 +373,8 @@ router.post('/', auth, requireSuperAdmin, async (req, res) => {
     const school = await School.create({
       ...result.value,
       code,
+      // 省份未填时按地址本地推断，不依赖地理编码服务
+      province: normalizeProvince(body.province) || guessProvinceFromAddress(result.value.address),
       inviteCode: await uniqueInviteCode(),
       ...(body.isTemplate !== undefined ? { isTemplate: Boolean(body.isTemplate) } : {})
     });
@@ -445,12 +459,15 @@ router.post('/import', auth, requireSuperAdmin, async (req, res) => {
       let lat = row.lat;
       let lng = row.lng;
       let address = row.address;
+      // CSV 手填省份优先，未填时才用地理编码识别结果，避免覆盖人工校正
+      let province = row.province || '';
       if (lat === null) {
         try {
           const geo = await geocodeAddress(address);
           lat = geo.lat;
           lng = geo.lng;
           address = geo.address || address;
+          if (!province) province = geo.province || '';
         } catch (error) {
           results.push({
             line: row.line,
@@ -469,6 +486,8 @@ router.post('/import', auth, requireSuperAdmin, async (req, res) => {
           name: row.name,
           code: row.code,
           address,
+          // CSV 未填省份时先按地址本地推断，避免批量导入后省榜为空
+          province: province || guessProvinceFromAddress(address),
           center: { lat, lng },
           zoom: row.zoom,
           inviteCode: await uniqueInviteCode()
@@ -542,6 +561,52 @@ router.post('/import', auth, requireSuperAdmin, async (req, res) => {
   }
 });
 
+// 批量补齐省份：按地址本地推断，不调地理编码、不动坐标与地址，可重复执行
+router.post('/fill-provinces', auth, requireSuperAdmin, async (req, res) => {
+  try {
+    const schools = await School.find({
+      $or: [{ province: '' }, { province: null }, { province: { $exists: false } }]
+    })
+      .select('_id name address')
+      .lean();
+
+    const targets = schools.filter((item) => String(item.address || '').trim());
+    const results = [];
+    const updates = [];
+
+    targets.forEach((item) => {
+      const province = guessProvinceFromAddress(item.address);
+      if (province) {
+        updates.push({
+          updateOne: { filter: { _id: item._id }, update: { $set: { province } } }
+        });
+      }
+      results.push({
+        _id: item._id,
+        name: item.name,
+        address: item.address,
+        province: province || '',
+        status: province ? 'filled' : 'failed',
+        error: province ? null : '地址中未识别到省份，请手动设置'
+      });
+    });
+
+    if (updates.length > 0) {
+      await School.bulkWrite(updates);
+      invalidateSchoolCache();
+    }
+
+    res.json({
+      total: targets.length,
+      filled: updates.length,
+      failed: targets.length - updates.length,
+      results
+    });
+  } catch (error) {
+    res.status(500).json({ error: '补齐省份失败' });
+  }
+});
+
 async function uniqueAdminUsername(base) {
   let candidate = base;
   let index = 0;
@@ -584,6 +649,10 @@ router.put('/:id', auth, async (req, res) => {
     school.address = result.value.address !== undefined ? result.value.address : school.address;
     school.center = result.value.center;
     school.zoom = result.value.zoom;
+    // 仍然是空省份时按地址兜底推断，便于省榜与分组直接可用
+    if (!school.province) {
+      school.province = guessProvinceFromAddress(school.address);
+    }
 
     if (superAdmin) {
       if (body.code !== undefined) {
@@ -598,6 +667,8 @@ router.put('/:id', auth, async (req, res) => {
       }
       if (body.isActive !== undefined) school.isActive = Boolean(body.isActive);
       if (body.isTemplate !== undefined) school.isTemplate = Boolean(body.isTemplate);
+      // 省份影响省级榜单口径，只允许超管修改，校区管理员传入也会被忽略
+      if (body.province !== undefined) school.province = normalizeProvince(body.province);
       if (body.amapKey !== undefined) school.amapKey = String(body.amapKey || '').trim();
       if (body.amapSecurityCode !== undefined) {
         school.amapSecurityCode = String(body.amapSecurityCode || '').trim();

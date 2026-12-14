@@ -66,3 +66,31 @@ test('默认管理员用户名来自学校编码且合法', () => {
   assert.equal(buildAdminUsername('ncu'), 'admin_ncu');
   assert.ok(buildAdminUsername('a'.repeat(40)).length <= 32);
 });
+
+test('省份列可选：填写时保留，缺失时为空（兼容旧 CSV）', () => {
+  const withProvince = normalizeRow(
+    { name: '测试大学', code: 'TEST_UNI', province: ' 江西省 ', lat: 28.7, lng: 115.8 },
+    0
+  );
+  assert.equal(withProvince.ok, true);
+  assert.equal(withProvince.value.province, '江西省');
+
+  const legacy = normalizeRow({ name: '旧格式大学', code: 'old_uni', lat: 28.7, lng: 115.8 }, 1);
+  assert.equal(legacy.ok, true);
+  assert.equal(legacy.value.province, '');
+});
+
+test('省份超长自动截断到 20 字', () => {
+  const long = normalizeRow(
+    {
+      name: '测试大学',
+      code: 'long_uni',
+      province: '江西省'.repeat(12),
+      lat: 28.7,
+      lng: 115.8
+    },
+    0
+  );
+  assert.equal(long.ok, true);
+  assert.equal(long.value.province.length, 20);
+});

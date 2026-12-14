@@ -44,6 +44,10 @@ userSchema.pre('save', async function(next) {
   next();
 });
 
+// 排行榜按积分排序：本校榜按校区过滤、全国榜全表排序，各补一条复合/单字段索引
+userSchema.index({ schoolId: 1, points: -1 });
+userSchema.index({ points: -1 });
+
 userSchema.methods.comparePassword = function(password) {
   return bcrypt.compare(password, this.passwordHash);
 };

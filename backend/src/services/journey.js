@@ -137,10 +137,6 @@ function answerJourneyStep({ journey, stationId, stepId, answer, journeySteps })
   if (!completedBefore && !unlocked) {
     return { ok: false, code: 'STATION_LOCKED' };
   }
-  // 正式流程先识别地标再答题；已完成站点允许回顾，不重复要求识别
-  if (!completedBefore && !keys.has(landmarkKey(journey.id, station.id))) {
-    return { ok: false, code: 'LANDMARK_REQUIRED' };
-  }
 
   const raw = normalize(answer);
   if (!raw) return { ok: false, code: 'ANSWER_REQUIRED' };

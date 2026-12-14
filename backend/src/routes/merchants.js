@@ -3,7 +3,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const Merchant = require('../models/Merchant');
 const ShopItem = require('../models/ShopItem');
-const { auth, requireAdmin } = require('../middleware/auth');
+const { auth, optionalAuth, requireAdmin } = require('../middleware/auth');
 const { requireSchool, schoolScope } = require('../middleware/school');
 
 const router = express.Router();
@@ -45,8 +45,8 @@ function normalizeMerchant(body = {}) {
   };
 }
 
-// 学生端：本校启用商户 + 在售商品数
-router.get('/', auth, requireSchool, async (req, res) => {
+// 学生端：本校启用商户 + 在售商品数（游客可浏览）
+router.get('/', optionalAuth, requireSchool, async (req, res) => {
   try {
     const [merchants, counts] = await Promise.all([
       Merchant.find({ schoolId: req.schoolId, isActive: true })
@@ -138,8 +138,8 @@ router.delete('/admin/:id', auth, requireAdmin, async (req, res) => {
   }
 });
 
-// 学生端：商户详情 + 在售商品，同时统计曝光
-router.get('/:id', auth, requireSchool, async (req, res) => {
+// 学生端：商户详情 + 在售商品，同时统计曝光（游客可浏览）
+router.get('/:id', optionalAuth, requireSchool, async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(404).json({ error: '商户不存在', code: 'NOT_FOUND' });
@@ -168,8 +168,8 @@ router.get('/:id', auth, requireSchool, async (req, res) => {
   }
 });
 
-// 学生端：点击商户（进入页面/点击广告位）
-router.post('/:id/click', auth, requireSchool, async (req, res) => {
+// 学生端：点击商户（进入页面/点击广告位，游客点击同样计入曝光）
+router.post('/:id/click', optionalAuth, requireSchool, async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(404).json({ error: '商户不存在', code: 'NOT_FOUND' });

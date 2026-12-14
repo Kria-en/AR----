@@ -2,8 +2,9 @@ const express = require('express');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const School = require('../models/School');
-const { getDefaultSchool } = require('../middleware/school');
+const { getDefaultSchool, invalidateSchoolCache } = require('../middleware/school');
 const { normalizeInviteCode } = require('../services/invite');
+const { createUserSchool } = require('../services/userSchool');
 const { auth } = require('../middleware/auth');
 const { createRateLimiter } = require('../utils/rateLimit');
 const router = express.Router();
@@ -18,6 +19,8 @@ function signToken(user) {
 // 登录/注册限流：单进程内存实现，单实例部署足够；多实例需换 Redis
 const loginLimiter = createRateLimiter({ windowMs: 60000, max: 10, name: 'login' });
 const registerLimiter = createRateLimiter({ windowMs: 60000, max: 5, name: 'register' });
+// 自建校区限流：同一 IP 每小时最多创建 5 次，防止被刷校区
+const userSchoolLimiter = createRateLimiter({ windowMs: 60 * 60 * 1000, max: 5, name: 'user-school' });
 
 function clientKey(req) {
   return req.ip || (req.connection && req.connection.remoteAddress) || 'unknown';
@@ -67,6 +70,19 @@ router.post('/register', async (req, res) => {
         return res.status(400).json({ error: '校区不存在或已停用', code: 'INVALID_SCHOOL' });
       }
       schoolId = school._id;
+    } else if (body.customSchool && String(body.customSchool.name || '').trim()) {
+      // 库里没有我的学校：用当前位置自建一所轻量校区，只用于定位与归属
+      if (!(await userSchoolLimiter(clientKey(req)))) return rateLimited(res);
+      try {
+        const { school } = await createUserSchool(body.customSchool);
+        schoolId = school._id;
+        invalidateSchoolCache();
+      } catch (error) {
+        return res.status(400).json({
+          error: error.message || '创建我的校区失败',
+          code: error.code || 'USER_SCHOOL_FAILED'
+        });
+      }
     } else {
       const fallback = await getDefaultSchool();
       schoolId = fallback ? fallback._id : null;

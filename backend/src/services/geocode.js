@@ -52,7 +52,9 @@ async function geocodeAddress(address) {
     return {
       lat,
       lng,
-      address: data.geocodes[0].formatted_address || text
+      address: data.geocodes[0].formatted_address || text,
+      // 高德地理编码结果自带省份，用于校区按省管理；识别不到时给空字符串
+      province: String(data.geocodes[0].province || '').trim().slice(0, 20)
     };
   } catch (error) {
     if (error instanceof GeocodeError) throw error;

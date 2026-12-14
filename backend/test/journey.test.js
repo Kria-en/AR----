@@ -48,23 +48,13 @@ test('路线首页不提前下发答案与解析', () => {
   assert.equal(statue.stamp.label, '校史印');
 });
 
-test('未识别地标不能答题；识别后按顺序解锁', () => {
-  const blocked = answerJourneyStep({
-    journey: JOURNEY,
-    stationId: 'statue',
-    stepId: 'quiz',
-    answer: 'jiangxi-industrial',
-    journeySteps: []
-  });
-  assert.equal(blocked.ok, false);
-  assert.equal(blocked.code, 'LANDMARK_REQUIRED');
-
+test('解锁后可直接答题，按顺序解锁下一站', () => {
   const wrong = answerJourneyStep({
     journey: JOURNEY,
     stationId: 'statue',
     stepId: 'quiz',
     answer: 'jiangxi-agricultural',
-    journeySteps: [MARK('statue')]
+    journeySteps: []
   });
   assert.equal(wrong.ok, true);
   assert.equal(wrong.correct, false);
@@ -75,12 +65,12 @@ test('未识别地标不能答题；识别后按顺序解锁', () => {
     stationId: 'statue',
     stepId: 'quiz',
     answer: 'jiangxi-industrial',
-    journeySteps: [MARK('statue')]
+    journeySteps: []
   });
   assert.equal(correct.correct, true);
   assert.equal(correct.justStamped, true);
 
-  const keys = [MARK('statue'), stepKey(JOURNEY.id, 'statue', 'quiz')];
+  const keys = [stepKey(JOURNEY.id, 'statue', 'quiz')];
   const unlocked = unlockedStations(JOURNEY, toStepSet(keys));
   assert.deepEqual(unlocked, [true, true, false]);
 });

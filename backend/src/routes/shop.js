@@ -5,7 +5,7 @@ const Redemption = require('../models/Redemption');
 const Merchant = require('../models/Merchant');
 const EventLog = require('../models/EventLog');
 const User = require('../models/User');
-const { auth, requireAdmin } = require('../middleware/auth');
+const { auth, optionalAuth, requireAdmin } = require('../middleware/auth');
 const { requireSchool, schoolScope } = require('../middleware/school');
 const {
   normalizeShopItem,
@@ -68,14 +68,14 @@ async function redeemedCounts(userId) {
   return map;
 }
 
-// 玩家：本校上架商品 + 个人剩余可兑换次数
-router.get('/items', auth, requireSchool, async (req, res) => {
+// 玩家：本校上架商品 + 个人剩余可兑换次数（游客可浏览，兑换仍需登录）
+router.get('/items', optionalAuth, requireSchool, async (req, res) => {
   try {
     const filter = { schoolId: req.schoolId, isActive: true };
     if (CATEGORIES.includes(req.query.category)) filter.category = req.query.category;
     const [items, counts, merchantMap] = await Promise.all([
       ShopItem.find(filter).sort({ featured: -1, sortOrder: 1, cost: 1 }).lean(),
-      redeemedCounts(req.user._id),
+      req.user ? redeemedCounts(req.user._id) : Promise.resolve(new Map()),
       loadMerchantMap(req.schoolId)
     ]);
     res.json(
@@ -88,7 +88,7 @@ router.get('/items', auth, requireSchool, async (req, res) => {
             ? merchantBrief(merchantMap.get(String(item.merchantId)))
             : null,
           redeemedCount: redeemed,
-          remainingLimit: limit > 0 ? Math.max(0, limit - redeemed) : null
+          remainingLimit: req.user && limit > 0 ? Math.max(0, limit - redeemed) : null
         };
       })
     );

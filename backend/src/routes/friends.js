@@ -2,6 +2,7 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const FriendRequest = require('../models/FriendRequest');
+const EventLog = require('../models/EventLog');
 const Notification = require('../models/Notification');
 const User = require('../models/User');
 const { auth } = require('../middleware/auth');
@@ -10,6 +11,9 @@ const { userRoom } = require('../utils/realtime');
 const { sendRequest, acceptRequest, rejectRequest, removeFriend } = require('../services/friends');
 const { evaluateAchievements } = require('../utils/achievements');
 const router = express.Router();
+
+// 邀请奖励：成为好友时双方各得的积分，后续调整只改这里
+const INVITE_BONUS = 10;
 
 router.use(auth, requireSchool);
 
@@ -268,12 +272,57 @@ router.post('/requests/:id/accept', async (req, res) => {
       User.findById(req.user._id),
       User.findById(request.fromId)
     ]);
+
+    // 成为好友的双方各得邀请积分；同一对用户只发一次，删好友后重加不再重复加分
+    let bonusPoints = 0;
+    try {
+      if (me && other) {
+        const rewarded = await EventLog.findOne({
+          type: 'invite',
+          $or: [
+            { userId: me._id, relatedUserId: other._id },
+            { userId: other._id, relatedUserId: me._id }
+          ]
+        })
+          .select('_id')
+          .lean();
+        if (!rewarded) {
+          me.points = (me.points || 0) + INVITE_BONUS;
+          other.points = (other.points || 0) + INVITE_BONUS;
+          await Promise.all([
+            EventLog.create([
+              {
+                type: 'invite',
+                userId: me._id,
+                schoolId: me.schoolId || req.schoolId,
+                relatedUserId: other._id,
+                points: INVITE_BONUS
+              },
+              {
+                type: 'invite',
+                userId: other._id,
+                schoolId: other.schoolId || req.schoolId,
+                relatedUserId: me._id,
+                points: INVITE_BONUS
+              }
+            ]),
+            me.save(),
+            other.save()
+          ]);
+          bonusPoints = INVITE_BONUS;
+        }
+      }
+    } catch (error) {
+      // 奖励发放失败不影响好友关系建立
+      bonusPoints = 0;
+    }
+
     const newAchievements = evaluateAchievements(me, {});
     if (newAchievements.length > 0) await me.save();
     const otherAchievements = evaluateAchievements(other, {});
     if (otherAchievements.length > 0) await other.save();
 
-    res.json({ message: '已添加好友', newAchievements });
+    res.json({ message: '已添加好友', newAchievements, bonusPoints });
   } catch (error) {
     res.status(500).json({ error: '处理申请失败' });
   }

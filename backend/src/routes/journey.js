@@ -25,10 +25,7 @@ function stateFor(journeySteps) {
 
 // 路线首页 + 站点数据：答案字段已剔除，未完成步骤不下发解析
 router.get(BASE, auth, (req, res) => {
-  res.json({
-    ...stateFor(req.user.journeySteps),
-    dev: { landmarkMockEnabled: landmarkMockEnabled() }
-  });
+  res.json(stateFor(req.user.journeySteps));
 });
 
 // 提交站点任务答案：答错可重试；答对以 $addToSet 落库，重复提交不会重复盖章
@@ -48,14 +45,12 @@ router.post(`${BASE}/answer`, auth, async (req, res) => {
         STATION_NOT_FOUND: 404,
         STEP_NOT_FOUND: 404,
         STATION_LOCKED: 403,
-        LANDMARK_REQUIRED: 403,
         ANSWER_REQUIRED: 400
       };
       const messageMap = {
         STATION_NOT_FOUND: '站点不存在',
         STEP_NOT_FOUND: '任务步骤不存在',
         STATION_LOCKED: '请先完成上一站任务',
-        LANDMARK_REQUIRED: '请先完成本站现场地标识别',
         ANSWER_REQUIRED: '请选择一个答案'
       };
       return res.status(statusMap[result.code] || 400).json({

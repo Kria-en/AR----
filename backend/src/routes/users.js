@@ -12,7 +12,16 @@ const { sendRequest } = require('../services/friends');
 const { saveDataUrl } = require('../services/assetStore');
 const { auth, isAdminUser, isSuperAdmin } = require('../middleware/auth');
 const { schoolScope } = require('../middleware/school');
+const { EXCLUDE_ADMINS } = require('./leaderboard');
 const router = express.Router();
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const BEIJING_OFFSET = 8 * 60 * 60 * 1000;
+
+// 北京时间自然日编号，用于把同一自然日的多条记录折叠成一天
+function beijingDayKey(value) {
+  return Math.floor((new Date(value).getTime() + BEIJING_OFFSET) / DAY_MS);
+}
 
 router.get('/me', auth, async (req, res) => {
   // 明确返回角色，避免旧数据缺少 role 时前端无法区分超级管理员
@@ -41,6 +50,69 @@ router.get('/me/achievements', auth, async (req, res) => {
     );
   } catch (error) {
     res.status(500).json({ error: '获取成就失败' });
+  }
+});
+
+// 连续寻宝天数：按北京时间自然日去重，从今天（或昨天）往前数连续解锁的天数
+router.get('/me/streak', auth, async (req, res) => {
+  try {
+    // 只取近一年数据，足够覆盖任意连续天数且避免全表扫描
+    const since = new Date(Date.now() - 366 * DAY_MS);
+    const logs = await EventLog.find({
+      type: 'unlock',
+      userId: req.user._id,
+      createdAt: { $gte: since }
+    })
+      .select('createdAt')
+      .lean();
+
+    const days = new Set(logs.map((log) => beijingDayKey(log.createdAt)));
+    const today = beijingDayKey(Date.now());
+    const todayActive = days.has(today);
+    // 今天还没解锁时从昨天开始数，连续记录不会因为「今天还没玩」而中断
+    let cursor = todayActive ? today : today - 1;
+    let streakDays = 0;
+    while (days.has(cursor)) {
+      streakDays += 1;
+      cursor -= 1;
+    }
+    res.json({ streakDays, todayActive });
+  } catch (error) {
+    res.status(500).json({ error: '获取连续寻宝失败' });
+  }
+});
+
+// 本周周报：近 7 天的解锁 / 答题 / 签到 / 积分，以及本校当前积分排名
+router.get('/me/weekly', auth, async (req, res) => {
+  try {
+    const since = new Date(Date.now() - 7 * DAY_MS);
+    const logs = await EventLog.find({ userId: req.user._id, createdAt: { $gte: since } })
+      .select('type correct points')
+      .lean();
+
+    const weekly = { unlocks: 0, answers: 0, correctAnswers: 0, checkins: 0, points: 0 };
+    logs.forEach((log) => {
+      weekly.points += Number(log.points) || 0;
+      if (log.type === 'unlock') weekly.unlocks += 1;
+      else if (log.type === 'answer') {
+        weekly.answers += 1;
+        if (log.correct) weekly.correctAnswers += 1;
+      } else if (log.type === 'checkin') weekly.checkins += 1;
+    });
+
+    // 排名口径与排行榜一致：排除管理员，本校积分更高的人数 + 1；无校区或管理员返回 0
+    let rank = 0;
+    if (!isAdminUser(req.user) && req.user.schoolId) {
+      rank =
+        (await User.countDocuments({
+          schoolId: req.user.schoolId,
+          ...EXCLUDE_ADMINS,
+          points: { $gt: req.user.points }
+        })) + 1;
+    }
+    res.json({ ...weekly, rank });
+  } catch (error) {
+    res.status(500).json({ error: '获取本周周报失败' });
   }
 });
 

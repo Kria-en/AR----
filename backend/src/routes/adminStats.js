@@ -38,6 +38,10 @@ const countIf = (condition) => ({ $sum: { $cond: [condition, 1, 0] } });
 const isUnlock = { $eq: ['$type', 'unlock'] };
 const isAnswer = { $eq: ['$type', 'answer'] };
 const isCorrectAnswer = { $and: [isAnswer, { $eq: ['$correct', true] }] };
+// 「发放积分」只统计发放类事件的正向积分，排除兑换等消耗型事件（points 为负数）
+const isAwardPoints = {
+  $and: [{ $in: ['$type', ['unlock', 'answer', 'checkin']] }, { $gt: ['$points', 0] }]
+};
 
 router.get('/stats', auth, requireAdmin, async (req, res) => {
   try {
@@ -78,7 +82,7 @@ router.get('/stats', auth, requireAdmin, async (req, res) => {
             unlocks: countIf(isUnlock),
             answers: countIf(isAnswer),
             correct: countIf(isCorrectAnswer),
-            points: { $sum: '$points' }
+            points: { $sum: { $cond: [isAwardPoints, '$points', 0] } }
           }
         }
       ]),

@@ -22,6 +22,8 @@ function normalizeRow(row = {}, index = 0) {
   const name = text(row.name, 40);
   const code = text(row.code, 32).toLowerCase();
   const address = text(row.address, 120);
+  // 可选列：省级行政区，超长直接截断，旧 CSV 无此列时为空
+  const province = text(row.province, 20);
   const lat = numberOrNull(row.lat);
   const lng = numberOrNull(row.lng);
   const zoomRaw = numberOrNull(row.zoom);
@@ -77,6 +79,7 @@ function normalizeRow(row = {}, index = 0) {
       name,
       code,
       address,
+      province,
       lat,
       lng,
       zoom,
