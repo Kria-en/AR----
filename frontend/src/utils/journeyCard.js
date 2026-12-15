@@ -50,22 +50,28 @@ export function hintSourceLabel({ source, remote, fallback, reason } = {}) {
       AI_TIMEOUT: '模型超时',
       AI_NETWORK: '网络不可用',
       AI_EMPTY: '模型返回空内容',
-      AI_BAD_JSON: '模型返回格式异常'
+      AI_BAD_JSON: '模型返回格式异常',
+      AI_BAD_SHAPE: '模型返回结构异常',
+      AI_LEAK: '模型提示含答案',
+      AI_TOO_LONG: '模型提示过长',
+      REQUEST_FAILED: '请求失败'
     }
     return `预置提示 · ${reasonMap[reason] || 'AI 暂不可用'}`
   }
   return '预置提示'
 }
 
+// 面板名称与回答来源分开：两种模式都叫「现场向导 / 预置提示」，
+// 具体是 AI 实时还是预置，由每次回答的 hintSourceLabel 决定。
 export function hintModeCopy(mode) {
   if (mode === 'remote') {
     return {
       label: '预置提示',
-      note: '只使用预置提示并如实标记，不请求 AI 向导；适合没有网络或需要稳定线索时。'
+      note: '只使用手册内置的分级线索，并如实标注来源；适合没有网络或需要稳定线索时。'
     }
   }
   return {
-    label: 'AI 向导',
-    note: '优先请求 AI 向导；模型超时或不可用时自动回退预置提示，并如实标记来源。'
+    label: '现场向导',
+    note: '优先请求向导生成线索；模型超时、格式异常或含答案时自动回退预置线索，并如实标注来源。'
   }
 }

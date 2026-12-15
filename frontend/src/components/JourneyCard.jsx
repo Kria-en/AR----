@@ -205,6 +205,7 @@ function JourneyCard({ open, onClose, data }) {
   const canvasRef = useRef(null)
   const [poster, setPoster] = useState('')
   const [error, setError] = useState('')
+  const [retryKey, setRetryKey] = useState(0)
   const card = normalizeJourneyCard(data || {})
   const cardKey = JSON.stringify(card)
 
@@ -222,12 +223,12 @@ function JourneyCard({ open, onClose, data }) {
         setPoster(canvas.toDataURL('image/png'))
         setError('')
       } catch (err) {
-        setError('纪念卡生成失败，请重试')
+        setError('纪念卡生成失败，可以重试一次')
       }
     })
     return () => cancelAnimationFrame(raf)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, cardKey])
+  }, [open, cardKey, retryKey])
 
   if (!open) return null
 
@@ -263,6 +264,16 @@ function JourneyCard({ open, onClose, data }) {
         ) : (
           <div className="journey-card-preview journey-card-loading">
             {error || '纪念卡生成中…'}
+            {error && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ marginTop: '10px' }}
+                onClick={() => setRetryKey((value) => value + 1)}
+              >
+                重新生成
+              </button>
+            )}
           </div>
         )}
 

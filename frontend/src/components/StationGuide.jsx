@@ -1,18 +1,32 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { hintModeCopy, hintSourceLabel } from '../utils/journeyCard'
 
-// 现场/远程共用的两级提示面板：远程只读预置提示，现场优先请求 AI 向导
-function StationGuide({ station, question, mode = 'onsite', guide, requestHint }) {
+// 现场/远程共用的两级提示面板：远程只读预置提示，现场优先请求向导生成线索
+// questionKey 变化（切站、同站切题、重开）时清空该题的提示、等待与错误状态
+function StationGuide({ station, question, questionKey, mode = 'onsite', guide, requestHint }) {
   const [answers, setAnswers] = useState({})
   const [busyLevel, setBusyLevel] = useState(0)
   const [error, setError] = useState('')
+  // 轮次编号：迟到的请求不能覆盖当前题，也不能改动新请求的等待状态
+  const roundRef = useRef(0)
   const copy = hintModeCopy(mode)
+  const resetKey = `${mode}|${(station && station.id) || ''}|${
+    questionKey || (question && question.id) || ''
+  }`
 
   useEffect(() => {
+    roundRef.current += 1
     setAnswers({})
     setError('')
     setBusyLevel(0)
-  }, [mode, station && station.id])
+  }, [resetKey])
+
+  useEffect(
+    () => () => {
+      roundRef.current += 1
+    },
+    []
+  )
 
   if (!question) return null
 
@@ -20,6 +34,7 @@ function StationGuide({ station, question, mode = 'onsite', guide, requestHint }
 
   const ask = async (level) => {
     if (busyLevel) return
+    const round = roundRef.current
     setBusyLevel(level)
     setError('')
     const preset = presetFor(level)
@@ -41,6 +56,7 @@ function StationGuide({ station, question, mode = 'onsite', guide, requestHint }
 
     try {
       const result = await requestHint(level)
+      if (round !== roundRef.current) return
       const hint = String((result && result.hint) || '').trim()
       setAnswers((prev) => ({
         ...prev,
@@ -48,13 +64,14 @@ function StationGuide({ station, question, mode = 'onsite', guide, requestHint }
           hint: hint || preset,
           focus: result && result.focus,
           level,
-          source: hint ? result.source || 'ai' : 'preset',
+          source: hint ? (result && result.source) || 'ai' : 'preset',
           remote: false,
-          fallback: hint ? Boolean(result.fallback) : true,
-          reason: hint ? result.reason : 'AI_EMPTY'
+          fallback: hint ? Boolean(result && result.fallback) : true,
+          reason: hint ? result && result.reason : 'AI_EMPTY'
         }
       }))
     } catch (err) {
+      if (round !== roundRef.current) return
       // 模型或网络异常时自动显示预置提示，并如实标记
       setAnswers((prev) => ({
         ...prev,
@@ -69,7 +86,7 @@ function StationGuide({ station, question, mode = 'onsite', guide, requestHint }
       }))
       setError('向导暂时联系不上，已显示预置提示')
     } finally {
-      setBusyLevel(0)
+      if (round === roundRef.current) setBusyLevel(0)
     }
   }
 

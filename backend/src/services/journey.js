@@ -13,6 +13,21 @@ function landmarkKey(journeyId, stationId) {
   return `${journeyId}:${stationId}:landmark`;
 }
 
+// 通关时间以键的形式落在 journeySteps 里，避免新增数据库字段；
+// 纪念卡与证书读取原始通关时间，隔天重新打开不会变成当天日期。
+const COMPLETED_PREFIX = 'completed-at';
+
+function completionKey(journeyId, iso) {
+  return `${journeyId}:${COMPLETED_PREFIX}:${iso}`;
+}
+
+function findCompletedAt(journeyId, journeySteps) {
+  const prefix = `${journeyId}:${COMPLETED_PREFIX}:`;
+  const list = Array.isArray(journeySteps) ? journeySteps : [];
+  const hit = list.find((key) => typeof key === 'string' && key.startsWith(prefix));
+  return hit ? hit.slice(prefix.length) : null;
+}
+
 function toStepSet(journeySteps) {
   return new Set(Array.isArray(journeySteps) ? journeySteps.filter(Boolean) : []);
 }
@@ -79,6 +94,7 @@ function buildJourneyState(journey, journeySteps) {
       eyebrow: station.eyebrow,
       stamp: station.stamp,
       taskSummary: station.taskSummary,
+      tip: station.tip || '',
       intro: station.intro,
       content: station.content,
       steps,
@@ -118,6 +134,7 @@ function buildJourneyState(journey, journeySteps) {
       percent: totalStations > 0 ? Math.round((completedStations / totalStations) * 100) : 0,
       stamps,
       completed: completedStations === totalStations,
+      completedAt: findCompletedAt(journey.id, journeySteps),
       nextStationId: nextStation ? nextStation.id : null
     }
   };
@@ -190,6 +207,8 @@ module.exports = {
   normalize,
   stepKey,
   landmarkKey,
+  completionKey,
+  findCompletedAt,
   toStepSet,
   findStation,
   findStep,

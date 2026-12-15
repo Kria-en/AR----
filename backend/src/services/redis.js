@@ -2,6 +2,9 @@
 // 未配置或连接失败时保持单进程行为，不影响服务启动。
 const { createClient } = require('redis');
 
+// 连接超时：Redis 配了地址但不可达时不能阻塞服务启动，超时后回退单进程
+const CONNECT_TIMEOUT_MS = Number(process.env.REDIS_CONNECT_TIMEOUT_MS || 3000);
+
 let commandClient = null;
 let pubClient = null;
 let subClient = null;
@@ -13,6 +16,44 @@ function attachErrorHandler(client, label) {
   });
 }
 
+function connectWithTimeout(client) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error(`连接超时（${CONNECT_TIMEOUT_MS}ms）`));
+    }, CONNECT_TIMEOUT_MS);
+    client.connect().then(
+      () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(client);
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+async function safeDisconnect(client) {
+  if (!client) return;
+  try {
+    await client.disconnect();
+  } catch (err) {
+    try {
+      if (typeof client.destroy === 'function') client.destroy();
+    } catch (destroyErr) {
+      // 已在关闭过程中，忽略
+    }
+  }
+}
+
 // 通用命令连接：供限流等场景复用
 async function initRedis() {
   const url = process.env.REDIS_URL;
@@ -21,7 +62,13 @@ async function initRedis() {
 
   const client = createClient({ url });
   attachErrorHandler(client, 'client');
-  await client.connect();
+  try {
+    await connectWithTimeout(client);
+  } catch (err) {
+    console.error('[redis] 连接失败，退回单进程模式:', err.message);
+    await safeDisconnect(client);
+    return null;
+  }
   commandClient = client;
   ready = true;
   console.log('[redis] connected');
@@ -38,7 +85,13 @@ async function initRealtime() {
   const sub = pub.duplicate();
   attachErrorHandler(pub, 'pub');
   attachErrorHandler(sub, 'sub');
-  await Promise.all([pub.connect(), sub.connect()]);
+  try {
+    await Promise.all([connectWithTimeout(pub), connectWithTimeout(sub)]);
+  } catch (err) {
+    console.error('[redis] 实时广播连接失败，退回单进程模式:', err.message);
+    await Promise.all([safeDisconnect(pub), safeDisconnect(sub)]);
+    return null;
+  }
   pubClient = pub;
   subClient = sub;
   return { pubClient, subClient };

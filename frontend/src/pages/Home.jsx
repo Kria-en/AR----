@@ -11,17 +11,19 @@ import EmptyState from '../components/EmptyState'
 import SharePoster from '../components/SharePoster'
 import OnboardingGuide from '../components/OnboardingGuide'
 import { isDemoUser } from '../services/roles'
+import { readTrialProgress, ROUTE_STATIONS } from '../services/journeyTrial'
 import { applyImageFallback, landmarkFallback } from '../utils/image'
+import '../styles/exploration.css'
 
 const QUICK_LINKS = [
-  { to: '/map', icon: 'map', tone: 'tone-cyan', label: '校园地图', sub: '查看宝藏位置' },
-  { to: '/ar', icon: 'scan', tone: 'tone-violet', label: 'AR 寻宝', sub: '识别地标解锁' },
-  { to: '/tasks', icon: 'target', tone: 'tone-orange', label: '任务中心', sub: '答题解谜挑战' },
-  { to: '/chapters', icon: 'list', tone: 'tone-blue', label: '主线剧情', sub: '按章节探索校园' },
-  { to: '/activities', icon: 'zap', tone: 'tone-orange', label: '校园活动', sub: '组队与定向赛' },
-  { to: '/chat', icon: 'chat', tone: 'tone-cyan', label: '校园聊天', sub: '广场与同学私聊' },
-  { to: '/shop', icon: 'gift', tone: 'tone-orange', label: '积分商城', sub: '积分兑换奖品' },
-  { to: '/leaderboard', icon: 'trophy', tone: 'tone-blue', label: '排行榜', sub: '查看全校排名' }
+  { to: '/map', icon: 'map', label: '校园地图', sub: '查看宝藏位置' },
+  { to: '/ar', icon: 'scan', label: 'AR 寻宝', sub: '识别地标解锁' },
+  { to: '/tasks', icon: 'target', label: '任务中心', sub: '答题解谜挑战' },
+  { to: '/chapters', icon: 'list', label: '主线剧情', sub: '按章节探索校园' },
+  { to: '/activities', icon: 'zap', label: '校园活动', sub: '组队与定向赛' },
+  { to: '/chat', icon: 'chat', label: '校园聊天', sub: '广场与同学私聊' },
+  { to: '/shop', icon: 'gift', label: '积分商城', sub: '积分兑换奖品' },
+  { to: '/leaderboard', icon: 'trophy', label: '排行榜', sub: '查看全校排名' }
 ]
 
 function Home({ user, refreshUser }) {
@@ -37,14 +39,24 @@ function Home({ user, refreshUser }) {
   const [schoolPickOpen, setSchoolPickOpen] = useState(false)
   const [checkinBusy, setCheckinBusy] = useState('')
   const [loading, setLoading] = useState(true)
-  const [guestMoreOpen, setGuestMoreOpen] = useState(false)
+  const [appendixOpen, setAppendixOpen] = useState(false)
   const [guideTreasure, setGuideTreasure] = useState(null)
   const [onboardingOpen, setOnboardingOpen] = useState(false)
   const [streakDays, setStreakDays] = useState(0)
   const [tasks, setTasks] = useState([])
+  const [trialProgress, setTrialProgress] = useState(() => readTrialProgress())
+  const [journeyState, setJourneyState] = useState(null)
   const schoolKey = currentSchool ? currentSchool._id : ''
 
   useEffect(() => {
+    // 切换校区时先清空上一个校区的旧数据，避免串台
+    setTreasures([])
+    setActivities([])
+    setChapters([])
+    setNotices([])
+    setRanking([])
+    setTasks([])
+    setLoading(true)
     loadTreasures()
     loadActivity()
     loadChapters()
@@ -53,6 +65,31 @@ function Home({ user, refreshUser }) {
     loadTasks()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [schoolKey, user])
+
+  // 正式路线进度：仅 demo 账号可访问正式路线，其他账号不请求
+  useEffect(() => {
+    let active = true
+    if (!isDemoUser(user)) {
+      setJourneyState(null)
+      return undefined
+    }
+    api.journey
+      .get()
+      .then((data) => {
+        if (active) setJourneyState(data)
+      })
+      .catch(() => {
+        if (active) setJourneyState(null)
+      })
+    return () => {
+      active = false
+    }
+  }, [user])
+
+  // 本机试玩存档：只显示真实进度，没有存档就不显示「继续」
+  useEffect(() => {
+    setTrialProgress(readTrialProgress())
+  }, [user])
 
   // 新手引导：仅首次访问弹出，完成或跳过后写入标记
   useEffect(() => {
@@ -226,7 +263,6 @@ function Home({ user, refreshUser }) {
       : treasures.length > 0
         ? treasures[new Date().getDate() % treasures.length]
         : null
-  const isPersonalizedPick = Boolean(todayPick && !isUnlocked(todayPick._id))
 
   // 每日一题：按北京时间自然日确定性挑一道题，纯前端不计分
   const dayIndex = Math.floor((Date.now() + 8 * 60 * 60 * 1000) / (24 * 60 * 60 * 1000))
@@ -238,353 +274,336 @@ function Home({ user, refreshUser }) {
   const myPoints = user?.points || 0
 
   const isGuest = !user
-  const greetingBlock = (
-      <div className="home-greeting">
-        <p className="home-hello">{user ? '欢迎回来' : '欢迎来到'}</p>
-        <h1 className="home-name">你好，{user ? user.nickname : '探险者'}</h1>
-        <p className="home-hello">
-          {user ? '准备好开始今天的寻宝了吗？' : '登录后可解锁宝藏、答题攒积分'}
-        </p>
-        {!user && (
-          <div className="guest-actions" style={{ marginTop: '12px', maxWidth: '320px' }}>
-            <Link className="btn btn-primary btn-sm" to="/login?redirect=%2F">
-              登录
-            </Link>
-            <Link className="btn btn-secondary btn-sm" to="/register?redirect=%2F">
-              注册
-            </Link>
-          </div>
-        )}
-        {schools.length > 1 && currentSchool && (
-          <button
-            type="button"
-            className="chip chip-action mt-8"
-            onClick={() => setSchoolPickOpen(true)}
-            aria-label="切换浏览校区"
-          >
-            <Icon name="location" size={13} /> {currentSchool.name}
-            {isVisitor ? ' · 访客模式' : ''}
-            <Icon name="chevron" size={13} />
-          </button>
-        )}
-      </div>
-  )
+  const isDemo = isDemoUser(user)
 
-  const tryBlock = !user && (
-        <Link to="/try" className="home-journey-card">
-          <div className="home-journey-main">
-            <span className="home-journey-eyebrow">免登录试玩 · 无需相机 / 定位</span>
-            <strong className="home-journey-title">30 秒体验一次寻宝</strong>
-            <span className="home-journey-sub">选照片 → 地标识别 → 开宝箱 → 答题盖章</span>
-          </div>
-          <Icon name="chevron" size={16} />
-        </Link>
-  )
+  // 本机试玩存档：仅在确实有进度时展示继续入口，不展示虚假进度
+  const trialStampCount = Object.keys(trialProgress.stamps || {}).length
+  const trialFinished =
+    trialStampCount >= ROUTE_STATIONS.length && Boolean(trialProgress.completedAt)
+  const trialCurrent = ROUTE_STATIONS[trialProgress.current] || null
 
-  const demoBlock = isDemoUser(user) && (
-        <Link to="/journey" className="home-journey-card">
-          <div className="home-journey-main">
-            <span className="home-journey-eyebrow">新生路线 · 三站探索</span>
-            <strong className="home-journey-title">江农第一站</strong>
-            <span className="home-journey-sub">校史 · 借阅 · 找教室，集齐三枚印章</span>
-          </div>
-          <div className="home-journey-seals" aria-hidden="true">
-            <span>史</span>
-            <span>书</span>
-            <span>知</span>
-          </div>
-          <Icon name="chevron" size={16} />
-        </Link>
-  )
+  const demoJourney = journeyState && journeyState.journey ? journeyState : null
+  const demoProgress = demoJourney ? demoJourney.progress : null
+  const demoNext = demoJourney
+    ? demoJourney.stations.find((station) => station.id === demoProgress.nextStationId)
+    : null
 
-  const activitiesBlock = activities.length > 0 && (
-        <>
-          <div className="row between home-section-head">
-            <h3>校园活动</h3>
-            <Link to="/activities" className="home-section-more">
-              全部活动 <Icon name="chevron" size={12} />
-            </Link>
-          </div>
-          <div className="home-activity-scroll">
-            {activities.map((activity) => (
-              <div
-                key={activity._id}
-                className="activity-banner"
-                style={{ borderColor: activity.themeColor || undefined }}
-              >
-                <div
-                  className="activity-badge"
-                  style={{
-                    background: activity.themeColor || undefined,
-                    color: activity.themeColor ? '#1a1408' : undefined
-                  }}
-                >
-                  {activity.type === 'team' ? '组队' : '活动'}
-                </div>
-                <div className="grow">
-                  <div className="activity-title">{activity.name}</div>
-                  <div className="activity-sub">
-                    {activity.bannerText ||
-                      activity.description ||
-                      `积分 x${activity.rewardMultiplier}`}
-                  </div>
-                  <div className="activity-sub">
-                    积分 x{activity.rewardMultiplier}
-                    {activity.bonusPoints > 0 ? ` · 额外 +${activity.bonusPoints}` : ''}
-                    {activity.scope === 'treasures' ? ' · 指定宝藏' : ''}
-                    {activity.audience === 'new' ? ' · 仅新用户' : ''}
-                    {' · 截止 '}
-                    {new Date(activity.endAt).toLocaleString()}
-                  </div>
-                </div>
-                {activity.checkinEnabled && (
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    disabled={activity.checkedInToday || checkinBusy === activity._id}
-                    onClick={() => handleCheckin(activity)}
-                  >
-                    {activity.checkedInToday
-                      ? '已签到'
-                      : checkinBusy === activity._id
-                        ? '签到中…'
-                        : `签到 +${activity.checkinPoints}`}
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        </>
-  )
+  // 手册封面：访客与 demo 账号用江农三站实景照片，登录用户用自己校区的宝藏照片
+  const heroPhotoList =
+    isGuest || isDemo
+      ? ROUTE_STATIONS.map((station) => ({ src: station.image, alt: station.name }))
+      : todayPick
+        ? [{ src: coverOf(todayPick), alt: todayPick.name }]
+        : treasures
+            .slice(0, 3)
+            .map((treasure) => ({ src: coverOf(treasure), alt: treasure.name }))
+  const heroPhotos =
+    heroPhotoList.length > 0
+      ? heroPhotoList
+      : [{ src: landmarkFallback(currentSchool?.name || '校园'), alt: currentSchool?.name || '校园' }]
 
-  const noticesBlock = notices.length > 0 && (
-        <>
-          <div className="row between home-section-head">
-            <h3>校园公告</h3>
-            <Link to="/notifications" className="home-section-more">
-              全部 <Icon name="chevron" size={12} />
-            </Link>
-          </div>
-          <div className="home-notice-list">
-            {notices.map((notice) => (
-              <Link key={notice._id} to="/notifications" className="home-notice-item">
-                <span
-                  className={`home-notice-tag ${notice.type === 'activity' ? 'activity' : ''}`}
-                >
-                  {notice.type === 'activity' ? '活动' : '公告'}
-                </span>
-                <div className="grow">
-                  <div className="home-notice-title">{notice.title}</div>
-                  {notice.content && <div className="home-notice-content">{notice.content}</div>}
-                </div>
-                <span className="home-notice-time">{formatNoticeTime(notice.createdAt)}</span>
-              </Link>
-            ))}
-          </div>
-        </>
-  )
+  const demoDone = demoProgress ? demoProgress.completedStations : 0
+  const demoTotal = demoProgress ? demoProgress.totalStations : ROUTE_STATIONS.length
+  const heroDone = isDemo ? demoDone : isGuest ? trialStampCount : unlockedCount
+  const heroTotal = isDemo ? demoTotal : isGuest ? ROUTE_STATIONS.length : treasures.length
+  const heroPercent = heroTotal > 0 ? Math.min(100, (heroDone / heroTotal) * 100) : 0
+
+  const heroKicker = isDemo
+    ? '正式路线 · 江农第一站'
+    : isGuest
+      ? '江西农业大学 · 免登录体验'
+      : `${currentSchool?.name || '我的校园'} · 实景寻宝`
+
+  const heroTitle = isDemo
+    ? '江农第一站'
+    : isGuest
+      ? '三站走读江农'
+      : unlockedCount > 0
+        ? '继续你的校园寻宝'
+        : '从校园地标开始寻宝'
+
+  const heroSub = isDemo
+    ? demoProgress
+      ? demoProgress.completed
+        ? '三站已完成，可保存探索纪念卡'
+        : demoNext
+          ? `下一站：${demoNext.landmarkName} · ${demoNext.taskSummary}`
+          : '继续完成剩余站点'
+      : '校史 · 借阅 · 找教室，集齐三枚印章'
+    : isGuest
+      ? trialFinished
+        ? '三枚印章已集齐，可保存校园探索纪念卡'
+        : trialStampCount > 0
+          ? `已完成 ${trialStampCount} / ${ROUTE_STATIONS.length} 站 · 下一站${trialCurrent ? ` ${trialCurrent.shortName}` : ''}`
+          : '先贤雕像 · 图书馆 · 综合楼，集齐校史印、书海印、知行印'
+      : treasures.length > 0
+        ? `已解锁 ${unlockedCount} / ${treasures.length} 处校园宝藏`
+        : '管理员发布宝藏后即可开始'
+
+  const heroNote = isDemo
+    ? '正式路线进度保存在账号内'
+    : isGuest
+      ? '免登录 · 无需相机和定位 · 进度只保存在当前浏览器'
+      : `${myPoints} 积分${streakDays > 0 ? ` · 连续寻宝 ${streakDays} 天` : ''}`
+
+  const heroCta = isDemo
+    ? demoProgress?.completed
+      ? '查看探索纪念卡'
+      : demoDone > 0
+        ? `继续第 ${Math.min(demoDone + 1, demoTotal)} 站`
+        : '开始路线'
+    : isGuest
+      ? trialFinished
+        ? '查看通关纪念卡'
+        : trialStampCount > 0
+          ? `继续探索 · 第 ${Math.min(trialProgress.current + 1, ROUTE_STATIONS.length)} 站`
+          : '开始探索'
+      : unlockedCount > 0
+        ? '继续探索'
+        : '开始探索'
+
+  const heroTo = isDemo ? '/journey' : isGuest ? '/try' : '/map'
+
+  // 三站印章：访客读本机试玩存档，demo 账号读正式路线进度
+  const stampEarned = (station) =>
+    isDemo
+      ? Boolean(
+          demoJourney &&
+            demoJourney.stations.some((item) => item.id === station.id && item.completed)
+        )
+      : Boolean(trialProgress.stamps && trialProgress.stamps[station.id])
 
   const pickBlock = todayPick && (
-        <>
-          <div className="row between home-section-head">
-            <h3>今日推荐</h3>
-            <span className="muted" style={{ fontSize: '12px' }}>
-              {isPersonalizedPick ? '推荐你下一个去解锁' : '每天一处新地标'}
-            </span>
-          </div>
-          <div className="card home-pick">
-            <div className="home-pick-cover">
-              <img
-                src={coverOf(todayPick)}
-                alt={todayPick.name}
-                loading="lazy"
-                onError={(e) => applyImageFallback(e, todayPick.name)}
-              />
-            </div>
-            <div className="grow">
-              <div className="home-pick-name">{todayPick.name}</div>
-              <p className="home-pick-desc">
-                {todayPick.description || '靠近地标，用 AR 识别即可解锁这处宝藏。'}
-              </p>
-              <div className="home-pick-meta">
-                <span className="badge badge-primary">+{todayPick.rewardPoints} 积分</span>
-                <span className="muted" style={{ fontSize: '12px' }}>
-                  {'★'.repeat(Math.max(1, Math.min(3, todayPick.difficulty || 1)))} 难度
-                </span>
-                {isUnlocked(todayPick._id) && <span className="badge badge-success">已解锁</span>}
-              </div>
-              <Link to="/map" className="btn btn-secondary btn-sm home-pick-btn">
-                去寻宝 <Icon name="chevron" size={14} />
-              </Link>
-            </div>
-          </div>
-        </>
+    <section className="ex-pick" aria-label="今日推荐">
+      <div className="ex-pick-media">
+        <img
+          src={coverOf(todayPick)}
+          alt={todayPick.name}
+          loading="lazy"
+          onError={(e) => applyImageFallback(e, todayPick.name)}
+        />
+        <span className="ex-pick-badge">今日推荐</span>
+      </div>
+      <div className="ex-pick-body">
+        <h3 className="ex-pick-name">{todayPick.name}</h3>
+        <p className="ex-pick-desc">
+          {todayPick.description || '靠近地标，用 AR 识别即可解锁这处宝藏。'}
+        </p>
+        <div className="ex-pick-meta">
+          <span className="ex-gold">+{todayPick.rewardPoints} 积分</span>
+          <span>{'★'.repeat(Math.max(1, Math.min(3, todayPick.difficulty || 1)))} 难度</span>
+          {isUnlocked(todayPick._id) && <span className="ex-badge-ok">已解锁</span>}
+        </div>
+        <Link to="/map" className="ex-pick-btn">
+          去寻宝 <Icon name="chevron" size={13} />
+        </Link>
+      </div>
+    </section>
   )
 
   const dailyQuestionBlock = dailyTask && (
-        <>
-          <div className="row between home-section-head">
-            <h3>今日一题</h3>
-            <Link to="/tasks" className="home-section-more">
-              全部任务 <Icon name="chevron" size={12} />
-            </Link>
-          </div>
-          <button
-            type="button"
-            className="card"
-            style={{
-              width: '100%',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '12px',
-              textAlign: 'left',
-              marginBottom: '16px'
-            }}
-            onClick={() => navigate('/tasks', { state: { taskId: dailyTask._id } })}
-          >
-            <span className="quick-icon tone-orange" style={{ flex: 'none' }}>
-              <Icon name="target" size={20} />
-            </span>
-            <span className="grow">
-              <span style={{ display: 'block', fontSize: '14px', fontWeight: 700, lineHeight: 1.5 }}>
-                {dailyTask.question}
-              </span>
-              <span className="muted" style={{ fontSize: '12px' }}>
-                每日一题 · 答对 +{dailyTask.rewardPoints || 0} 积分
-              </span>
-            </span>
-            <Icon name="chevron" size={14} />
-          </button>
-        </>
+    <button
+      type="button"
+      className="ex-q"
+      onClick={() => navigate('/tasks', { state: { taskId: dailyTask._id } })}
+    >
+      <span className="ex-q-head">
+        <span className="ex-q-tag">今日一题</span>
+        <span className="ex-q-meta">答对 +{dailyTask.rewardPoints || 0} 积分</span>
+      </span>
+      <span className="ex-q-text">{dailyTask.question}</span>
+    </button>
   )
 
-  const rankingBlock = ranking.length > 0 && (
-        <>
-          <div className="row between home-section-head">
-            <h3>本周榜单</h3>
-            <Link to="/leaderboard" className="home-section-more">
-              完整排行 <Icon name="chevron" size={12} />
-            </Link>
-          </div>
-          <div className="card home-rank-card">
-            {ranking.slice(0, 3).map((row, index) => (
-              <div
-                key={row._id}
-                className={`home-rank-row ${String(row._id) === myId ? 'mine' : ''}`}
+  const activitiesBlock = activities.length > 0 && (
+    <>
+      <div className="row between home-section-head">
+        <h3>校园活动</h3>
+        <Link to="/activities" className="home-section-more">
+          全部活动 <Icon name="chevron" size={12} />
+        </Link>
+      </div>
+      <div className="home-activity-scroll">
+        {activities.map((activity) => (
+          <div
+            key={activity._id}
+            className="activity-banner"
+            style={{ borderColor: activity.themeColor || undefined }}
+          >
+            <div
+              className="activity-badge"
+              style={{
+                background: activity.themeColor || undefined,
+                color: activity.themeColor ? '#1a1408' : undefined
+              }}
+            >
+              {activity.type === 'team' ? '组队' : '活动'}
+            </div>
+            <div className="grow">
+              <div className="activity-title">{activity.name}</div>
+              <div className="activity-sub">
+                {activity.bannerText ||
+                  activity.description ||
+                  `积分 x${activity.rewardMultiplier}`}
+              </div>
+              <div className="activity-sub">
+                积分 x{activity.rewardMultiplier}
+                {activity.bonusPoints > 0 ? ` · 额外 +${activity.bonusPoints}` : ''}
+                {activity.scope === 'treasures' ? ' · 指定宝藏' : ''}
+                {activity.audience === 'new' ? ' · 仅新用户' : ''}
+                {' · 截止 '}
+                {new Date(activity.endAt).toLocaleString()}
+              </div>
+            </div>
+            {activity.checkinEnabled && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={activity.checkedInToday || checkinBusy === activity._id}
+                onClick={() => handleCheckin(activity)}
               >
-                <span className={`home-rank-no rank-${index + 1}`}>{index + 1}</span>
-                <span className="grow">{row.nickname}</span>
-                <strong>{row.points || 0}</strong>
-                <span className="home-rank-unit">积分</span>
-              </div>
-            ))}
-            {myRank > 3 && (
-              <div className="home-rank-row mine">
-                <span className="home-rank-no">{myRank}</span>
-                <span className="grow">我</span>
-                <strong>{myPoints}</strong>
-                <span className="home-rank-unit">积分</span>
-              </div>
+                {activity.checkedInToday
+                  ? '已签到'
+                  : checkinBusy === activity._id
+                    ? '签到中…'
+                    : `签到 +${activity.checkinPoints}`}
+              </button>
             )}
           </div>
-        </>
-  )
-
-  const chapterBlock = currentChapter && (
-        <Link to="/chapters" className="card chapter-home-card">
-          <div className="grow">
-            <div className="muted" style={{ fontSize: '12px' }}>
-              主线剧情
-            </div>
-            <div className="chapter-home-title">
-              {currentChapter.progress?.completed ? '全部章节已完成' : currentChapter.title}
-            </div>
-            <div className="muted" style={{ fontSize: '12px', marginTop: '4px' }}>
-              {currentChapter.progress?.completed
-                ? '恭喜通关，可回顾剧情结尾'
-                : `本章进度 ${currentChapter.progress?.unlocked || 0}/${currentChapter.progress?.total || 0}`}
-            </div>
-            <div className="progress" style={{ height: '6px', marginTop: '10px' }}>
-              <div
-                className="progress-bar"
-                style={{ width: `${currentChapter.progress?.percent || 0}%` }}
-              />
-            </div>
-          </div>
-          <span className="btn btn-secondary btn-sm">
-            进入主线 <Icon name="chevron" size={14} />
-          </span>
-        </Link>
-  )
-
-  const statsBlock = (
-      <div className="home-stat-card">
-        <div className="home-stat-ring">
-          <ProgressRing value={progress} size={108} label="寻宝进度" />
-        </div>
-        <div className="home-stat-info">
-          <div className="home-stat-row">
-            <span className="muted">当前积分</span>
-            <strong style={{ color: 'var(--warning)' }}>{user ? user.points || 0 : 0}</strong>
-          </div>
-          <div className="home-stat-row">
-            <span className="muted">已解锁宝藏</span>
-            <strong style={{ color: 'var(--success)' }}>
-              {unlockedCount}/{treasures.length}
-            </strong>
-          </div>
-          <div className="home-stat-row">
-            <span className="muted">完成任务</span>
-            <strong style={{ color: 'var(--primary)' }}>
-              {user?.completedTasks?.length || 0}
-            </strong>
-          </div>
-          {user && streakDays > 0 && (
-            <div style={{ marginTop: '6px' }}>
-              <span className="badge badge-primary">连续寻宝 {streakDays} 天</span>
-            </div>
-          )}
-          {user ? (
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              style={{ marginTop: '10px' }}
-              onClick={() => setShareOpen(true)}
-            >
-              <Icon name="download" size={15} /> 分享海报
-            </button>
-          ) : (
-            <p className="muted" style={{ marginTop: '10px', fontSize: '12px' }}>
-              登录后记录你的寻宝进度
-            </p>
-          )}
-        </div>
+        ))}
       </div>
+    </>
   )
 
-  const quickBlock = (
+  const noticesBlock = notices.length > 0 && (
     <>
-      <h3 style={{ marginBottom: '12px' }}>快速入口</h3>
-      <div className="quick-grid mb-16">
-        {quickLinks.map((item) => (
-          <Link key={item.to} to={item.to} className="quick-tile">
-            <div className={`quick-icon ${item.tone}`}>
-              <Icon name={item.icon} size={21} />
+      <div className="row between home-section-head">
+        <h3>校园公告</h3>
+        <Link to="/notifications" className="home-section-more">
+          全部 <Icon name="chevron" size={12} />
+        </Link>
+      </div>
+      <div className="home-notice-list">
+        {notices.map((notice) => (
+          <Link key={notice._id} to="/notifications" className="home-notice-item">
+            <span className={`home-notice-tag ${notice.type === 'activity' ? 'activity' : ''}`}>
+              {notice.type === 'activity' ? '活动' : '公告'}
+            </span>
+            <div className="grow">
+              <div className="home-notice-title">{notice.title}</div>
+              {notice.content && <div className="home-notice-content">{notice.content}</div>}
             </div>
-            <div className="quick-label">{item.label}</div>
+            <span className="home-notice-time">{formatNoticeTime(notice.createdAt)}</span>
           </Link>
         ))}
       </div>
     </>
   )
 
+  const rankingBlock = ranking.length > 0 && (
+    <>
+      <div className="row between home-section-head">
+        <h3>本周榜单</h3>
+        <Link to="/leaderboard" className="home-section-more">
+          完整排行 <Icon name="chevron" size={12} />
+        </Link>
+      </div>
+      <div className="card home-rank-card">
+        {ranking.slice(0, 3).map((row, index) => (
+          <div key={row._id} className={`home-rank-row ${String(row._id) === myId ? 'mine' : ''}`}>
+            <span className={`home-rank-no rank-${index + 1}`}>{index + 1}</span>
+            <span className="grow">{row.nickname}</span>
+            <strong>{row.points || 0}</strong>
+            <span className="home-rank-unit">积分</span>
+          </div>
+        ))}
+        {myRank > 3 && (
+          <div className="home-rank-row mine">
+            <span className="home-rank-no">{myRank}</span>
+            <span className="grow">我</span>
+            <strong>{myPoints}</strong>
+            <span className="home-rank-unit">积分</span>
+          </div>
+        )}
+      </div>
+    </>
+  )
+
+  const chapterBlock = currentChapter && (
+    <Link to="/chapters" className="card chapter-home-card">
+      <div className="grow">
+        <div className="muted" style={{ fontSize: '12px' }}>
+          主线剧情
+        </div>
+        <div className="chapter-home-title">
+          {currentChapter.progress?.completed ? '全部章节已完成' : currentChapter.title}
+        </div>
+        <div className="muted" style={{ fontSize: '12px', marginTop: '4px' }}>
+          {currentChapter.progress?.completed
+            ? '恭喜通关，可回顾剧情结尾'
+            : `本章进度 ${currentChapter.progress?.unlocked || 0}/${currentChapter.progress?.total || 0}`}
+        </div>
+        <div className="progress" style={{ height: '6px', marginTop: '10px' }}>
+          <div
+            className="progress-bar"
+            style={{ width: `${currentChapter.progress?.percent || 0}%` }}
+          />
+        </div>
+      </div>
+      <span className="btn btn-secondary btn-sm">
+        进入主线 <Icon name="chevron" size={14} />
+      </span>
+    </Link>
+  )
+
+  const statsBlock = (
+    <div className="home-stat-card">
+      <div className="home-stat-ring">
+        <ProgressRing value={progress} size={96} label="寻宝进度" />
+      </div>
+      <div className="home-stat-info">
+        <div className="home-stat-row">
+          <span className="muted">当前积分</span>
+          <strong style={{ color: 'var(--warning)' }}>{user ? user.points || 0 : 0}</strong>
+        </div>
+        <div className="home-stat-row">
+          <span className="muted">已解锁宝藏</span>
+          <strong style={{ color: 'var(--success)' }}>
+            {unlockedCount}/{treasures.length}
+          </strong>
+        </div>
+        <div className="home-stat-row">
+          <span className="muted">完成任务</span>
+          <strong style={{ color: 'var(--primary)' }}>{user?.completedTasks?.length || 0}</strong>
+        </div>
+        {user && streakDays > 0 && (
+          <div style={{ marginTop: '6px' }}>
+            <span className="badge badge-primary">连续寻宝 {streakDays} 天</span>
+          </div>
+        )}
+        {user ? (
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            style={{ marginTop: '10px' }}
+            onClick={() => setShareOpen(true)}
+          >
+            <Icon name="download" size={15} /> 分享海报
+          </button>
+        ) : (
+          <p className="muted" style={{ marginTop: '10px', fontSize: '12px' }}>
+            登录后记录你的寻宝进度
+          </p>
+        )}
+      </div>
+    </div>
+  )
+
   const treasuresBlock = (
     <>
-      <div className="row between" style={{ marginBottom: '12px' }}>
-        <h3>宝藏点</h3>
-        <span className="muted" style={{ fontSize: '12px' }}>
-          共 {treasures.length} 个
-        </span>
+      <div className="ex-vault-head">
+        <h3>地标图鉴</h3>
+        <span>共 {treasures.length} 处</span>
       </div>
 
       {loading ? (
@@ -639,60 +658,141 @@ function Home({ user, refreshUser }) {
     </>
   )
 
-  // 游客首屏先「玩」：试玩 → 今日推荐 → 本周榜单；活动与公告折叠进「更多」，功能不删
-  const hasMoreDynamic = Boolean(activitiesBlock || noticesBlock)
-  const moreBlock = isGuest && hasMoreDynamic && (
-    <>
-      <div className="row between home-section-head">
-        <h3>更多校园动态</h3>
-        <button
-          type="button"
-          className="chip chip-action"
-          onClick={() => setGuestMoreOpen((open) => !open)}
-          aria-expanded={guestMoreOpen}
-        >
-          {guestMoreOpen ? '收起' : '展开活动 / 公告'} <Icon name="chevron" size={12} />
-        </button>
-      </div>
-      {guestMoreOpen && (
-        <>
-          {activitiesBlock}
-          {noticesBlock}
-        </>
-      )}
-    </>
+  // 榜单、公告、活动、剧情、统计属于次要内容，统一收进可展开的「手册附页」，入口不删
+  const appendixItems = [activitiesBlock, noticesBlock, rankingBlock, chapterBlock, statsBlock].filter(
+    Boolean
   )
 
   return (
-    <div className="page">
-      {isGuest ? (
-        <>
-          {greetingBlock}
-          {tryBlock}
-          {pickBlock}
-          {dailyQuestionBlock}
-          {rankingBlock}
-          {moreBlock}
-          {chapterBlock}
-          {statsBlock}
-          {quickBlock}
-          {treasuresBlock}
-        </>
-      ) : (
-        <>
-          {greetingBlock}
-          {demoBlock}
-          {activitiesBlock}
-          {noticesBlock}
-          {pickBlock}
-          {dailyQuestionBlock}
-          {rankingBlock}
-          {chapterBlock}
-          {statsBlock}
-          {quickBlock}
-          {treasuresBlock}
-        </>
+    <div className="page exploration exploration-home">
+      <header className="ex-top">
+        <div className="ex-brand">
+          <span className="ex-brand-mark" aria-hidden="true">
+            寻
+          </span>
+          <div className="ex-brand-text">
+            <p className="ex-brand-name">江农寻宝手册</p>
+            {schools.length > 1 && currentSchool ? (
+              <button
+                type="button"
+                className="ex-school"
+                onClick={() => setSchoolPickOpen(true)}
+                aria-label="切换浏览校区"
+              >
+                <Icon name="location" size={12} />
+                <span>
+                  {currentSchool.name}
+                  {isVisitor ? ' · 访客' : ''}
+                </span>
+                <Icon name="chevron" size={11} />
+              </button>
+            ) : (
+              <p className="ex-school-static">
+                {currentSchool ? currentSchool.name : '校园实景寻宝'}
+              </p>
+            )}
+          </div>
+        </div>
+        {user ? (
+          <Link to="/profile" className="ex-me" aria-label="进入个人中心">
+            <b>{user.nickname}</b>
+            <span>{myPoints} 积分</span>
+          </Link>
+        ) : (
+          <div className="ex-auth">
+            <Link className="ex-auth-login" to="/login?redirect=%2F">
+              登录
+            </Link>
+            <Link className="ex-auth-register" to="/register?redirect=%2F">
+              注册
+            </Link>
+          </div>
+        )}
+      </header>
+
+      <section className="ex-hero" aria-labelledby="ex-hero-title">
+        <div className={`ex-hero-media ex-hero-media-${heroPhotos.length}`} aria-hidden="true">
+          {heroPhotos.map((photo, index) => (
+            <img
+              key={`${photo.src}-${index}`}
+              src={photo.src}
+              alt=""
+              loading={index === 0 ? 'eager' : 'lazy'}
+              onError={(event) => applyImageFallback(event, photo.alt)}
+            />
+          ))}
+        </div>
+        <div className="ex-hero-sheet">
+          <span className="ex-kicker">{heroKicker}</span>
+          <h1 className="ex-hero-title" id="ex-hero-title">
+            {heroTitle}
+          </h1>
+          <p className="ex-hero-sub">{heroSub}</p>
+
+          {(isGuest || isDemo) && (
+            <div className="ex-stamps" aria-label="三站印章">
+              {ROUTE_STATIONS.map((station) => (
+                <span
+                  key={station.id}
+                  className={`ex-stamp${stampEarned(station) ? ' earned' : ''}`}
+                >
+                  <b aria-hidden="true">{station.stamp.glyph}</b>
+                  <em>{station.stamp.label}</em>
+                </span>
+              ))}
+            </div>
+          )}
+
+          <div className="ex-hero-meter" role="presentation">
+            <span style={{ width: `${heroPercent}%` }} />
+          </div>
+          <p className="ex-hero-note">{heroNote}</p>
+
+          <div className="ex-hero-actions">
+            <Link to={heroTo} className="ex-cta">
+              <span>{heroCta}</span>
+              <Icon name="arrowRight" size={17} />
+            </Link>
+            {(isGuest || isDemo) && (
+              <Link to="/map" className="ex-cta-ghost">
+                校园地图
+              </Link>
+            )}
+          </div>
+        </div>
+      </section>
+
+      <nav className="ex-index" aria-label="探索入口">
+        {quickLinks.map((item) => (
+          <Link key={item.to} to={item.to} className="ex-index-item" aria-label={item.sub}>
+            <span className="ex-index-icon" aria-hidden="true">
+              <Icon name={item.icon} size={17} />
+            </span>
+            <span className="ex-index-label">{item.label}</span>
+          </Link>
+        ))}
+      </nav>
+
+      {pickBlock}
+      {dailyQuestionBlock}
+
+      {appendixItems.length > 0 && (
+        <section className="ex-appendix">
+          <button
+            type="button"
+            className="ex-appendix-toggle"
+            onClick={() => setAppendixOpen((open) => !open)}
+            aria-expanded={appendixOpen}
+          >
+            <span className="ex-appendix-title">手册附页</span>
+            <span className="ex-appendix-sub">活动 · 公告 · 榜单 · 剧情</span>
+            <Icon name="chevron" size={14} />
+          </button>
+          {appendixOpen && <div className="ex-appendix-body">{appendixItems}</div>}
+        </section>
       )}
+
+      {treasuresBlock}
 
       <OnboardingGuide open={onboardingOpen} onClose={closeOnboarding} />
 
@@ -723,7 +823,8 @@ function Home({ user, refreshUser }) {
             <div className="school-pick-list">
               {schools.map((school) => {
                 const active = currentSchool && String(school._id) === String(currentSchool._id)
-                const isHomeSchool = user?.schoolId && String(school._id) === String(user.schoolId)
+                const isHomeSchool =
+                  user?.schoolId && String(school._id) === String(user.schoolId)
                 return (
                   <button
                     key={school._id}

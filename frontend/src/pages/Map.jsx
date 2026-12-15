@@ -9,12 +9,12 @@ import { wgs84ToGcj02 } from '../services/coord'
 import CampusMap from '../components/CampusMap'
 import CampusSketchMap from '../components/CampusSketchMap'
 import Icon from '../components/Icon'
-import ProgressRing from '../components/ProgressRing'
 import AIGuide from '../components/AIGuide'
 import MemoryPanel from '../components/MemoryPanel'
 import Skeleton from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
 import { applyImageFallback, landmarkFallback } from '../utils/image'
+import '../styles/exploration.css'
 
 function Map() {
   const navigate = useNavigate()
@@ -41,6 +41,9 @@ function Map() {
   const [selfId, setSelfId] = useState('')
   const [selfName, setSelfName] = useState('')
   const [query, setQuery] = useState('')
+  // 地图默认只突出当前选中的地标名称，避免小屏标签重叠；列表默认收起，可展开查看
+  const [activeId, setActiveId] = useState('')
+  const [listOpen, setListOpen] = useState(false)
   const socketRef = useRef(null)
   const coordsRef = useRef(null)
   const lastLocationRef = useRef(0)
@@ -146,6 +149,7 @@ function Map() {
 
   // 宝藏详情依赖登录态接口：游客点击时先登录并回跳地图
   const openTreasure = (treasure) => {
+    setActiveId(String(treasure._id))
     if (!getToken()) {
       navigate(`/login?redirect=${encodeURIComponent('/map')}`)
       return
@@ -331,8 +335,9 @@ function Map() {
   // 只统计当前校区宝藏的解锁数：unlockedTreasures 是跨校区的全局记录
   const unlockedCount = treasures.filter((treasure) => isUnlocked(treasure._id)).length
   const totalCount = treasures.length
-  const progress = totalCount > 0 ? (unlockedCount / totalCount) * 100 : 0
   const hasAmapKey = Boolean(currentSchool && currentSchool.amapKey)
+  // 路线目标优先作为地图上唯一显示名称的地标
+  const mapActiveId = routeTarget ? String(routeTarget._id) : activeId
 
   const routeSummary = (() => {
     if (!routeState) return ''
@@ -375,33 +380,57 @@ function Map() {
     )
   }, [treasures, queryTrim])
 
+  // 一旦开始搜索就展开下方列表，匹配结果不用再多点一次
+  useEffect(() => {
+    if (query.trim()) setListOpen(true)
+  }, [query])
+
   return (
-    <div className="page map-page">
-      <div className="page-head">
-        <h1 className="page-title">校园地图</h1>
-        <p className="page-sub">寻找校园中的宝藏点，靠近后用 AR 识别解锁</p>
+    <div className="page exploration exploration-map">
+      <div className="ex-map-top">
+        <div className="ex-map-row">
+          <div className="ex-map-school">
+            <strong>{currentSchool?.name || '我的校园'}</strong>
+            <span>{hasAmapKey ? '高德实景地图' : '示意地图 · 未配置高德 Key'}</span>
+          </div>
+          <button
+            type="button"
+            className="ex-locate"
+            onClick={locateMe}
+            disabled={locating}
+            aria-label="定位到我的位置"
+          >
+            <Icon name="location" size={16} />
+            {locating ? '定位中…' : '定位'}
+          </button>
+        </div>
+
+        <div className="ex-search">
+          <Icon name="search" size={17} />
+          <input
+            value={query}
+            placeholder="搜索宝藏点（名称 / 描述）"
+            onChange={(event) => setQuery(event.target.value)}
+            aria-label="搜索宝藏点"
+          />
+          {query && (
+            <button type="button" className="ex-search-clear" onClick={() => setQuery('')}>
+              清除
+            </button>
+          )}
+        </div>
+
+        <p className="ex-map-status">
+          <span className={`ex-dot${coords ? ' is-on' : ''}`} aria-hidden="true" />
+          {locating ? '定位中…' : coords ? '定位已开启' : '定位未开启'}
+          <span className="ex-sep">·</span>
+          已解锁 {unlockedCount}/{totalCount}
+          {locateError && <em className="ex-map-error">{locateError}</em>}
+        </p>
       </div>
 
-      {hasAmapKey ? (
-        <div className="card" ref={mapCardRef}>
-          <div className="row between mb-8" style={{ alignItems: 'center' }}>
-            <strong style={{ fontSize: '15px' }}>{currentSchool.name || '我的校园'}</strong>
-            <div className="row" style={{ gap: '8px', alignItems: 'center' }}>
-              <span className="muted" style={{ fontSize: '12px' }}>
-                高德地图
-              </span>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={locateMe}
-                disabled={locating}
-              >
-                <Icon name="location" size={13} />
-                {locating ? '定位中…' : '定位'}
-              </button>
-            </div>
-          </div>
-          {routeBar}
+      <div className="ex-map-body" ref={mapCardRef}>
+        {hasAmapKey ? (
           <CampusMap
             amapKey={currentSchool.amapKey}
             securityCode={currentSchool.amapSecurityCode}
@@ -414,178 +443,136 @@ function Map() {
             focusSignal={locateTick}
             teammates={teammates.filter((member) => String(member.userId) !== selfId)}
             onSelectTreasure={openTreasure}
+            activeId={mapActiveId}
             routeTarget={routeTarget}
             routeOrigin={routeOrigin}
             routeSeq={routeSeq}
             onRouteState={setRouteState}
-            height={320}
+            height="100%"
           />
-          {locateError && (
-            <p style={{ fontSize: '12px', color: 'var(--danger)', marginTop: '8px' }}>
-              {locateError}
-            </p>
-          )}
-        </div>
-      ) : (
-        <div className="card" ref={mapCardRef}>
-          <div className="row between mb-8" style={{ alignItems: 'center' }}>
-            <strong style={{ fontSize: '15px' }}>{currentSchool?.name || '我的校园'}</strong>
-            <div className="row" style={{ gap: '8px', alignItems: 'center' }}>
-              <span className="muted" style={{ fontSize: '12px' }}>
-                示意地图
-              </span>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={locateMe}
-                disabled={locating}
-              >
-                <Icon name="location" size={13} />
-                {locating ? '定位中…' : '定位'}
-              </button>
-            </div>
-          </div>
-          <p className="muted" style={{ fontSize: '12px', margin: '0 0 8px' }}>
-            {routeTarget
-              ? '当前为示意地图，配置高德 Key 后可显示步行路线。'
-              : '当前为示意地图，配置高德 Key 后可显示真实校园地图。'}
-          </p>
+        ) : (
           <CampusSketchMap
             treasures={treasures}
             unlockedIds={unlockedTreasures}
             userCoords={coordsGcj}
             userName={selfName}
             onSelectTreasure={openTreasure}
-            height={360}
+            height="100%"
           />
-          <div className="sketch-legend">
-            <span>
-              <i className="locked" />
-              未解锁
+        )}
+
+        {!hasAmapKey && (
+          <p className="ex-map-note">
+            {routeTarget
+              ? '当前为示意地图，配置高德 Key 后可显示步行路线。'
+              : '当前为示意地图，配置高德 Key 后可显示真实校园地图。'}
+          </p>
+        )}
+
+        {routeBar && <div className="ex-map-route">{routeBar}</div>}
+
+        <div className={`ex-sheet${listOpen ? ' is-open' : ''}`}>
+          <button
+            type="button"
+            className="ex-sheet-handle"
+            onClick={() => setListOpen((open) => !open)}
+            aria-expanded={listOpen}
+          >
+            <span className="ex-sheet-title">附近宝藏</span>
+            <span className="ex-sheet-count">
+              {queryTrim
+                ? `${filteredTreasures.length}/${totalCount} 匹配`
+                : `${totalCount} 处 · 点开看名称`}
             </span>
-            <span>
-              <i className="unlocked" />
-              已解锁
-            </span>
-            <span>
-              <i className="me" />
-              我的位置
-            </span>
-            <span className="sketch-note">示意地图 · 非精确比例</span>
-          </div>
-          {locateError && (
-            <p style={{ fontSize: '12px', color: 'var(--danger)', marginTop: '8px' }}>
-              {locateError}
-            </p>
+            <Icon name="chevron" size={14} />
+          </button>
+
+          {listOpen && (
+            <div className="ex-sheet-body">
+              {!hasAmapKey && (
+                <div className="sketch-legend ex-sketch-legend">
+                  <span>
+                    <i className="locked" />
+                    未解锁
+                  </span>
+                  <span>
+                    <i className="unlocked" />
+                    已解锁
+                  </span>
+                  <span>
+                    <i className="me" />
+                    我的位置
+                  </span>
+                </div>
+              )}
+
+              {loading ? (
+                <Skeleton rows={3} />
+              ) : treasures.length === 0 ? (
+                <EmptyState icon="map" title="暂无宝藏点" text="管理员发布后即可在地图上看到" />
+              ) : filteredTreasures.length === 0 ? (
+                <EmptyState
+                  icon="search"
+                  title="没找到匹配的宝藏点"
+                  text="换个关键词，或点「清除」查看全部"
+                />
+              ) : (
+                filteredTreasures.map((treasure) => {
+                  const unlocked = isUnlocked(treasure._id)
+                  const dist =
+                    coordsGcj && treasure.location
+                      ? distanceMeters(coordsGcj, treasure.location)
+                      : null
+                  const cover = treasure.image || landmarkFallback(treasure.name)
+                  const active = String(treasure._id) === String(mapActiveId)
+                  return (
+                    <div
+                      key={treasure._id}
+                      className={`map-item${unlocked ? ' unlocked' : ''}${active ? ' is-active' : ''}`}
+                      role="button"
+                      tabIndex={0}
+                      style={{ cursor: 'pointer' }}
+                      onClick={() => openTreasure(treasure)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') openTreasure(treasure)
+                      }}
+                    >
+                      <img
+                        className="map-thumb"
+                        src={cover}
+                        alt={treasure.name}
+                        loading="lazy"
+                        onError={(e) => applyImageFallback(e, treasure.name)}
+                      />
+                      <div className="map-main">
+                        <div className="row between" style={{ alignItems: 'flex-start' }}>
+                          <div className="map-name">{treasure.name}</div>
+                          {unlocked && <span className="badge badge-success">已解锁</span>}
+                        </div>
+                        <div className="map-desc">{treasure.description}</div>
+                        <div className="meta-row">
+                          <span>
+                            <Icon name="star" size={13} /> 难度 {treasure.difficulty || 1}
+                          </span>
+                          <span className="ex-gold">+{treasure.rewardPoints} 积分</span>
+                          {dist !== null && (
+                            <span>
+                              <Icon name="location" size={13} /> {formatDistance(dist)}
+                            </span>
+                          )}
+                          <span>
+                            <Icon name="sparkles" size={13} /> AI 向导
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  )
+                })
+              )}
+            </div>
           )}
         </div>
-      )}
-
-      <div className="card" style={{ display: 'flex', alignItems: 'center', gap: '18px' }}>
-        <ProgressRing value={progress} size={104} label="已解锁" />
-        <div className="grow">
-          <div className="home-stat-row">
-            <span className="muted">进度</span>
-            <strong>
-              {unlockedCount}/{totalCount}
-            </strong>
-          </div>
-          <div className="home-stat-row">
-            <span className="muted">剩余</span>
-            <strong style={{ color: 'var(--warning)' }}>{Math.max(0, totalCount - unlockedCount)}</strong>
-          </div>
-          <div className="home-stat-row">
-            <span className="muted">定位</span>
-            <span className={`badge ${coords ? 'badge-success' : 'badge-warn'}`}>
-              {locating ? '定位中…' : coords ? '已开启' : '未开启'}
-            </span>
-          </div>
-        </div>
       </div>
-
-      <div className="row between home-section-head">
-        <h3>附近宝藏</h3>
-        <span className="muted" style={{ fontSize: '12px' }}>
-          {queryTrim ? `${filteredTreasures.length}/${treasures.length} 匹配` : `${treasures.length} 个`}
-        </span>
-      </div>
-
-      <div className="qq-search">
-        <input
-          value={query}
-          placeholder="搜索宝藏点（名称 / 描述）"
-          onChange={(event) => setQuery(event.target.value)}
-          aria-label="搜索宝藏点"
-        />
-        {query && (
-          <button type="button" className="qq-search-btn" onClick={() => setQuery('')}>
-            清除
-          </button>
-        )}
-      </div>
-
-      {loading ? (
-        <Skeleton rows={4} />
-      ) : treasures.length === 0 ? (
-        <div className="card">
-          <EmptyState icon="map" title="暂无宝藏点" text="管理员发布后即可在地图上看到" />
-        </div>
-      ) : filteredTreasures.length === 0 ? (
-        <div className="card">
-          <EmptyState icon="search" title="没找到匹配的宝藏点" text="换个关键词，或点「清除」查看全部" />
-        </div>
-      ) : (
-        <div className="map-treasure-strip">
-          {filteredTreasures.map((treasure) => {
-          const unlocked = isUnlocked(treasure._id)
-          const dist =
-            coordsGcj && treasure.location ? distanceMeters(coordsGcj, treasure.location) : null
-          const cover = treasure.image || landmarkFallback(treasure.name)
-          return (
-            <div
-              key={treasure._id}
-              className={`map-item ${unlocked ? 'unlocked' : ''}`}
-              role="button"
-              tabIndex={0}
-              style={{ cursor: 'pointer' }}
-              onClick={() => openTreasure(treasure)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') openTreasure(treasure)
-              }}
-            >
-              <img
-                className="map-thumb"
-                src={cover}
-                alt={treasure.name}
-                loading="lazy"
-                onError={(e) => applyImageFallback(e, treasure.name)}
-              />
-              <div className="map-main">
-                <div className="row between" style={{ alignItems: 'flex-start' }}>
-                  <div className="map-name">{treasure.name}</div>
-                  {unlocked && <span className="badge badge-success">已解锁</span>}
-                </div>
-                <div className="map-desc">{treasure.description}</div>
-                <div className="meta-row">
-                  <span>
-                    <Icon name="star" size={13} /> 难度 {treasure.difficulty || 1}
-                  </span>
-                  <span style={{ color: 'var(--success)' }}>+{treasure.rewardPoints} 积分</span>
-                  {dist !== null && (
-                    <span>
-                      <Icon name="location" size={13} /> {formatDistance(dist)}
-                    </span>
-                  )}
-                  <span style={{ color: 'var(--accent)' }}>
-                    <Icon name="sparkles" size={13} /> AI 向导
-                  </span>
-                </div>
-              </div>
-            </div>
-          )
-        })}
-        </div>
-      )}
 
       <MemoryPanel
         open={Boolean(memoryTreasure)}

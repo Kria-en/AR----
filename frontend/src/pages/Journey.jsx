@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../services/api'
 import { useToast } from '../components/Toast'
@@ -121,7 +121,7 @@ function ModeBar({ mode, onChange }) {
           className={mode === 'onsite' ? 'active' : ''}
           onClick={() => onChange('onsite')}
         >
-          AI 向导
+          现场向导
         </button>
         <button
           type="button"
@@ -219,6 +219,8 @@ function Journey({ user }) {
   const [hintBusy, setHintBusy] = useState('')
   const [hintError, setHintError] = useState('')
   const [cardOpen, setCardOpen] = useState(false)
+  // 提示请求轮次：切站、切题、重开后迟到的响应不能覆盖当前题
+  const hintRoundRef = useRef(0)
 
   const loadJourney = async () => {
     setLoading(true)
@@ -240,16 +242,42 @@ function Journey({ user }) {
 
   // 切换站点时清空上一站的提示，避免把别站线索带过来
   useEffect(() => {
+    hintRoundRef.current += 1
     setHints({})
     setHintError('')
     setHintBusy('')
   }, [stationId])
 
+  // 同一站内切题（答对进入下一步）时也清空提示与答错状态
+  const activeStepId = useMemo(() => {
+    if (!data) return ''
+    const station = (data.stations || []).find((item) => item.id === stationId)
+    return (station && station.currentStep && station.currentStep.id) || stationId || ''
+  }, [data, stationId])
+
+  useEffect(() => {
+    hintRoundRef.current += 1
+    setHints({})
+    setHintError('')
+    setHintBusy('')
+    setWrong(null)
+    setAttempts(0)
+  }, [activeStepId])
+
+  useEffect(
+    () => () => {
+      hintRoundRef.current += 1
+    },
+    []
+  )
+
   const changeMode = (next) => {
     if (next === mode) return
+    hintRoundRef.current += 1
     setMode(next)
     setHints({})
     setHintError('')
+    setHintBusy('')
     try {
       localStorage.setItem(MODE_STORAGE_KEY, next)
     } catch (err) {
@@ -260,12 +288,15 @@ function Journey({ user }) {
   const askGuide = async (station, step, level) => {
     if (!station || !step || hintBusy) return
     const key = `${station.id}:${step.id}:${level}`
+    const round = hintRoundRef.current
     setHintBusy(key)
     setHintError('')
     try {
       const result = await api.journey.hint(station.id, step.id, level, mode)
+      if (round !== hintRoundRef.current) return
       setHints((prev) => ({ ...prev, [key]: result }))
     } catch (err) {
+      if (round !== hintRoundRef.current) return
       // 接口不可用时仍给出手册里的预置线索，并如实标记为降级
       setHints((prev) => ({
         ...prev,
@@ -280,7 +311,7 @@ function Journey({ user }) {
       }))
       setHintError(err.message || '向导暂时联系不上，已显示预置提示')
     } finally {
-      setHintBusy('')
+      if (round === hintRoundRef.current) setHintBusy('')
     }
   }
 
@@ -292,7 +323,9 @@ function Journey({ user }) {
       nickname: user.nickname,
       schoolName: '江西农业大学 · 东区',
       stamps: data.stations.map((station) => station.stamp),
-      tips: data.journey.campusTips || []
+      tips: data.journey.campusTips || [],
+      // 使用首次通关时间，隔天重新打开纪念卡不会变成当天
+      completedAt: data.progress.completedAt || undefined
     }
   }, [data, user.nickname])
 
@@ -333,6 +366,8 @@ function Journey({ user }) {
   }
 
   const continueAfterReview = () => {
+    // 连点只触发一次跳转
+    if (!review) return
     const current = data.stations.find((station) => station.id === review.stationId)
     const completed = review.stationCompleted
     setReview(null)
@@ -400,7 +435,13 @@ function Journey({ user }) {
           </div>
           <p className="journey-cert-text">{journey.completionText}</p>
           <div className="journey-cert-meta">
-            <span>{new Date().toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' })}</span>
+            <span>
+              {new Date(progress.completedAt || Date.now()).toLocaleDateString('zh-CN', {
+                year: 'numeric',
+                month: 'long',
+                day: 'numeric'
+              })}
+            </span>
             <span>江西农业大学 · 东区</span>
           </div>
         </article>
@@ -694,6 +735,9 @@ function Journey({ user }) {
               <Stamp stamp={station.stamp} earned />
               <span>{station.stamp.label} · 已收入手册</span>
             </div>
+          )}
+          {reviewHere.stationCompleted && station.tip && (
+            <p className="journey-takeaway">带走一条校园技巧：{station.tip}</p>
           )}
           <button type="button" className="journey-btn primary" onClick={continueAfterReview}>
             {reviewHere.stationCompleted

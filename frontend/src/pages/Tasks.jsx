@@ -7,6 +7,7 @@ import Icon from '../components/Icon'
 import Skeleton from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
 import { useToast } from '../components/Toast'
+import '../styles/fieldbook.css'
 
 const TYPE_META = {
   quiz: { label: '选择题', icon: 'list' },
@@ -29,6 +30,7 @@ function Tasks({ user, setUser }) {
   const [filter, setFilter] = useState('all')
   const [submitting, setSubmitting] = useState(false)
   const [showHint, setShowHint] = useState(false)
+  const [query, setQuery] = useState('')
 
   useEffect(() => {
     setLoading(true)
@@ -129,7 +131,16 @@ function Tasks({ user, setUser }) {
   const totalCount = tasks.length
   const progress = totalCount > 0 ? (completedCount / totalCount) * 100 : 0
 
-  const filteredTasks = filter === 'all' ? tasks : tasks.filter((t) => t.type === filter)
+  // 支持按地标名称或题目文字搜索，与题型筛选叠加
+  const normalizedQuery = query.trim().toLowerCase()
+  const filteredTasks = tasks.filter((t) => {
+    const matchType = filter === 'all' || t.type === filter
+    const matchQuery =
+      !normalizedQuery ||
+      (t.question || '').toLowerCase().includes(normalizedQuery) ||
+      (t.treasureName || '').toLowerCase().includes(normalizedQuery)
+    return matchType && matchQuery
+  })
 
   const tabs = [
     { id: 'all', label: '全部' },
@@ -139,27 +150,44 @@ function Tasks({ user, setUser }) {
   ]
 
   return (
-    <div className="page">
-      <div className="page-head">
+    <div className="page fb-page fb-tasks">
+      <div className="fb-tasks-head">
+        <div className="fb-eyebrow">探险委托簿</div>
         <h1 className="page-title">任务中心</h1>
-        <p className="page-sub">完成挑战，赢取额外积分</p>
+        <p className="page-sub">按图索骥，完成委托赢取积分</p>
       </div>
 
-      <div className="card">
-        <div className="row between mb-8" style={{ fontSize: '13px' }}>
-          <span className="muted">任务进度</span>
-          <strong>
-            {completedCount}/{totalCount}
-          </strong>
+      {totalCount > 0 && (
+        <div className="card" style={{ marginBottom: 12 }}>
+          <div className="fb-progress-row">
+            <span className="fb-progress-label">委托进度</span>
+            <span className="fb-progress-val">
+              {completedCount}/{totalCount}
+            </span>
+            <span className="fb-progress-bar-wrap">
+              <span className="progress">
+                <span className="progress-bar" style={{ width: `${progress}%` }} />
+              </span>
+            </span>
+          </div>
         </div>
-        <div className="progress">
-          <div className="progress-bar" style={{ width: `${progress}%` }} />
-        </div>
+      )}
+
+      <div className="fb-search">
+        <Icon name="search" size={17} />
+        <input
+          type="text"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="搜索地标或题目…"
+          aria-label="搜索任务"
+        />
       </div>
 
       <div className="tabs">
         {tabs.map((tab) => {
-          const count = tab.id === 'all' ? tasks.length : tasks.filter((t) => t.type === tab.id).length
+          const count =
+            tab.id === 'all' ? tasks.length : tasks.filter((t) => t.type === tab.id).length
           return (
             <button
               key={tab.id}
@@ -175,36 +203,40 @@ function Tasks({ user, setUser }) {
 
       {loading ? (
         <Skeleton rows={4} />
+      ) : tasks.length === 0 ? (
+        <div className="card">
+          <EmptyState icon="list" title="暂无委托" text="请先探索地图，或等待管理员发布任务" />
+        </div>
       ) : filteredTasks.length === 0 ? (
         <div className="card">
-          <EmptyState icon="list" title="暂无任务" text="请先探索地图，或等待管理员发布任务" />
+          <EmptyState icon="search" title="没有匹配的委托" text="换个地标或题目关键词试试" />
         </div>
       ) : (
         filteredTasks.map((task) => {
           const completed = isCompleted(task._id)
           const meta = TYPE_META[task.type] || { label: '任务', icon: 'target' }
           return (
-            <div key={task._id} className="task-card">
-              <div className={`task-icon ${completed ? 'done' : ''}`}>
+            <button
+              key={task._id}
+              type="button"
+              className={`task-card ${completed ? 'is-done' : ''}`}
+              onClick={() => openTask(task)}
+            >
+              <span className={`task-icon ${completed ? 'done' : ''}`}>
                 <Icon name={completed ? 'check' : meta.icon} size={22} />
-              </div>
-              <div className="task-main">
-                <div className="row between" style={{ alignItems: 'flex-start' }}>
-                  <div className="task-q">{task.question}</div>
-                  {completed && <span className="badge badge-success">已完成</span>}
-                </div>
-                <div className="task-meta mb-8">
+              </span>
+              <span className="task-main">
+                <span className="task-q">{task.question}</span>
+                <span className="task-meta">
                   <span>{meta.label}</span>
-                  <span>宝藏：{task.treasureName}</span>
-                  <span style={{ color: 'var(--success)' }}>+{task.rewardPoints} 积分</span>
-                </div>
-                {!completed && (
-                  <button className="btn btn-primary btn-sm" onClick={() => openTask(task)}>
-                    开始挑战
-                  </button>
-                )}
-              </div>
-            </div>
+                  <span>· {task.treasureName}</span>
+                  <span className="task-reward">+{task.rewardPoints} 积分</span>
+                </span>
+              </span>
+              {!user && <span className="fb-tag preview">预览</span>}
+              {completed && <span className="fb-tag done">已完成</span>}
+              <Icon name="chevron" size={18} className="task-chevron" />
+            </button>
           )
         })
       )}

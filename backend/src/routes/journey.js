@@ -10,6 +10,7 @@ const {
   unlockedStations,
   toStepSet,
   landmarkKey,
+  completionKey,
   landmarkMockEnabled
 } = require('../services/journey');
 const { hintForJourneyStep } = require('../services/journeyHint');
@@ -76,6 +77,18 @@ router.post(`${BASE}/answer`, auth, async (req, res) => {
       { new: true, projection: { journeySteps: 1 } }
     );
 
+    // 首次通关时记录一次真实通关时间，重申提交不会覆盖
+    let steps = updated ? updated.journeySteps : req.user.journeySteps;
+    const nextState = stateFor(steps);
+    if (nextState.progress.completed && !nextState.progress.completedAt) {
+      const stamped = await User.findByIdAndUpdate(
+        req.user._id,
+        { $addToSet: { journeySteps: completionKey(JOURNEY.id, new Date().toISOString()) } },
+        { new: true, projection: { journeySteps: 1 } }
+      );
+      if (stamped) steps = stamped.journeySteps;
+    }
+
     res.json({
       correct: true,
       stationId: result.station.id,
@@ -85,7 +98,7 @@ router.post(`${BASE}/answer`, auth, async (req, res) => {
       stationCompleted: result.stationCompleted,
       explanation: result.explanation,
       sources: result.sources,
-      journey: stateFor(updated ? updated.journeySteps : req.user.journeySteps)
+      journey: stateFor(steps)
     });
   } catch (error) {
     console.error('journey answer error:', error);

@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import Icon from '../../components/Icon'
 import AROverlay from '../../components/AROverlay'
 import { formatDistance } from '../../services/geo'
@@ -53,6 +53,14 @@ function ARStage({
   onEnterXR,
   onExitXR
 }) {
+  // 3D 初始化失败时退回简化开箱，识别结果与后续解锁流程都不受影响
+  const [modelFailed, setModelFailed] = useState(false)
+  const treasureKey = treasure ? treasure._id : ''
+
+  useEffect(() => {
+    setModelFailed(false)
+  }, [treasureKey, show3D])
+
   const statusText =
     stage === 'loading'
       ? '正在初始化…'
@@ -263,21 +271,30 @@ function ARStage({
       )}
 
       {showInfo && show3D && treasure && (
-        <Suspense
-          fallback={
-            <div className="ar-model-loading muted">
-              <span className="spinner" />
-              正在加载宝藏模型…
-            </div>
-          }
-        >
-          <ARModelViewer
-            className="ar-model"
-            modelUrl={treasure.modelUrl}
-            open={chestOpened}
-            quality={lowMode ? 'low' : 'high'}
-          />
-        </Suspense>
+        modelFailed ? (
+          <div className={`ar-model-fallback ${chestOpened ? 'open' : ''}`} aria-hidden="true">
+            <span className="ar-chest-lid" />
+            <span className="ar-chest-body" />
+            <span className="ar-chest-tag">简化开箱 · 3D 不可用</span>
+          </div>
+        ) : (
+          <Suspense
+            fallback={
+              <div className="ar-model-loading muted">
+                <span className="spinner" />
+                正在加载宝藏模型…
+              </div>
+            }
+          >
+            <ARModelViewer
+              className="ar-model"
+              modelUrl={treasure.modelUrl}
+              open={chestOpened}
+              quality={lowMode ? 'low' : 'high'}
+              onError={() => setModelFailed(true)}
+            />
+          </Suspense>
+        )
       )}
 
       {showInfo && (

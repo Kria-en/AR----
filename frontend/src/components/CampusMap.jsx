@@ -17,6 +17,8 @@ function CampusMap({
   focusSignal = 0,
   teammates = [],
   onSelectTreasure,
+  // 当前选中的宝藏：只有它的名称会显示在地图上，避免小屏标签互相重叠
+  activeId = '',
   // 步行路线：路线目标点、起点快照、请求序号（序号变化即重新规划）
   routeTarget = null,
   routeOrigin = null,
@@ -102,20 +104,25 @@ function CampusMap({
       const loc = treasure.location
       if (!loc || typeof loc.lat !== 'number' || typeof loc.lng !== 'number') return
       const unlocked = unlockedSet.has(String(treasure._id))
+      const active = activeId !== '' && String(treasure._id) === String(activeId)
 
       const content = document.createElement('div')
-      content.className = `campus-marker ${unlocked ? 'is-unlocked' : ''}`
+      content.className = `campus-marker${unlocked ? ' is-unlocked' : ''}${active ? ' is-active' : ''}`
       const icon = document.createElement('span')
       icon.textContent = unlocked ? '✓' : '★'
-      const label = document.createElement('em')
-      label.textContent = treasure.name
-      content.append(icon, label)
+      content.append(icon)
+      // 默认不显示名称：小屏多个标签会互相遮挡，名称在下方列表中查看
+      if (active) {
+        const label = document.createElement('em')
+        label.textContent = treasure.name
+        content.append(label)
+      }
 
       const marker = new AMap.Marker({
         position: [loc.lng, loc.lat],
         content,
         offset: new AMap.Pixel(-16, -16),
-        zIndex: unlocked ? 110 : 100,
+        zIndex: active ? 130 : unlocked ? 110 : 100,
         title: treasure.name
       })
       marker.on('click', () => onSelectRef.current?.(treasure))
@@ -164,7 +171,7 @@ function CampusMap({
       markersRef.current.forEach((marker) => marker.setMap(null))
       markersRef.current = []
     }
-  }, [ready, treasures, unlockedIds, userCoords, userName, teammates])
+  }, [ready, treasures, unlockedIds, userCoords, userName, teammates, activeId])
 
   // 首次获得定位时自动居中；点击“定位”按钮时通过 focusSignal 再次居中
   useEffect(() => {

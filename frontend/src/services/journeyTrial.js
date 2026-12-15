@@ -3,9 +3,9 @@
 // 远程试玩只使用本文件与本机 localStorage，不调用正式进度接口。
 export const TRY_STORAGE_KEY = 'jn_first_stop_try_v1'
 export const TRY_CAMPUS_TIPS = [
-  '先看楼层索引再上楼：教室号第一位数字，通常就是楼层。',
+  '读懂校史先看年份：分清「创办」和「更名」，题目问的是创办时的名字。',
   '在图书馆找书，先查索书号，再按分类号去对应书架区间。',
-  '樱花季文明赏花：不折枝、不摇树，把盛放留给下一位路过的人。'
+  '先看楼层索引再上楼：教室号第一位数字，通常就是楼层。'
 ]
 
 export const ROUTE_STATIONS = [
@@ -29,22 +29,32 @@ export const ROUTE_STATIONS = [
       '校史广场中央，青铜雕像手执书卷。它守着的不是一个人的名字，而是一所学校从 1905 年走来的路。',
     story:
       '1905 年，江西实业学堂在赣鄱大地开学；1908 年更名为江西高等农业学堂；1958 年创办江西共产主义劳动大学总校；1980 年定名江西农业大学。雕像手中的书卷，是这段来路的起点。',
+    content: {
+      type: 'clue',
+      badge: '正式校史 · 附出处',
+      title: '校史线索卡',
+      note: '校史事实来自江西农业大学官方公开信息。',
+      facts: [
+        { text: '学校办学溯源于 1905 年创立的江西实业学堂。', source: '江西农业大学官网《学校简介》' },
+        { text: '1908 年，学堂更名为江西高等农业学堂。', source: '江西农业大学信息公开网' },
+        { text: '1958 年，学校创办江西共产主义劳动大学总校。', source: '江西农业大学官网《学校简介》' },
+        { text: '1980 年，学校更名为江西农业大学。', source: '江西农业大学官网《学校简介》' }
+      ]
+    },
+    tip: '读懂校史先看年份：分清「创办」和「更名」。',
     steps: [
       {
         id: 'quiz',
         title: '校史选择题',
         question: '根据校史线索卡，江西农业大学的办学源头是 1905 年创办的哪所学堂？',
-        options: ['江西实业学堂', '江西高等农业学堂', '江西农学院', '江西共产主义劳动大学'],
-        answer: 0,
-        hint: '线索卡第一条写的就是办学源头。',
+        options: ['江西高等农业学堂', '江西实业学堂', '江西农学院', '江西共产主义劳动大学'],
+        answer: 1,
+        hint: '线索卡第一条写的就是办学源头，先看年份。',
         hints: {
-          1: '线索卡第一条写的就是办学源头，先看年份。',
-          2: '1905 年创办的那所学堂，名字里有“实业”。'
+          1: '先看校史线索卡上最早的年份，读那一行写的是什么。',
+          2: '分清「创办」和「更名」：题目问的是最早创办时的校名，不是后来更名后的名字。'
         },
-        hints: {
-          1: '先看校史线索卡第一条，注意 1905 年后面跟着的学堂名称。',
-          2: '1905 年创办的是江西实业学堂；1908 年更名的是另一所，别选混了。'
-        },
+        wrongFeedback: '还不正确。回到线索卡第一条，先找出最早的年份，再看那一行写的是创办还是更名。',
         explanation:
           '1905 年创办的江西实业学堂，是学校办学的源头；1908 年才更名为江西高等农业学堂。'
       }
@@ -70,22 +80,38 @@ export const ROUTE_STATIONS = [
       '图书馆里，每本书都有自己的坐标。先读懂索书号，再去对应的书架区间，就能少走很多弯路。',
     story:
       '模拟馆藏卡上写着《赣鄱农书选读》，索书号 S3-62/17，馆藏地在东区图书馆 3F 农业科学区。找到索书号，再比较分类号所在的区间，就能定位书架。',
+    content: {
+      type: 'catalog',
+      badge: '模拟馆藏卡 · 教学示例',
+      title: '模拟馆藏卡',
+      note: '本卡为教学演示用模拟馆藏卡，不是真实馆藏记录。',
+      fields: [
+        { label: '书名', value: '《赣鄱农书选读》' },
+        { label: '责任者', value: '编写组（示例）' },
+        { label: '索书号', value: 'S3-62/17' },
+        { label: '馆藏地', value: '东区图书馆 3F · 农业科学区（示例）' },
+        { label: '状态', value: '可借（示例）' }
+      ],
+      shelves: [
+        { range: 'S1–S3', name: '农学与农业基础', note: '作物栽培、农学总论等' },
+        { range: 'S4–S6', name: '植物保护与园艺', note: '病虫害防治、果树蔬菜等' },
+        { range: 'S7–S9', name: '畜牧与水产', note: '家畜、家禽、水产养殖等' }
+      ]
+    },
+    tip: '找书先查索书号，再按分类号去对应书架区间。',
     steps: [
       {
         id: 'callno',
         title: '找出索书号',
         question: '从模拟馆藏卡中，找出《赣鄱农书选读》的索书号。',
-        options: ['S3-62/17', 'I247.5/88', 'TP311.5/204'],
-        answer: 0,
+        options: ['I247.5/88', 'S3-62/17', 'TP311.5/204'],
+        answer: 1,
         hint: '索书号通常标在馆藏卡中部，由分类号、著者号等组成。',
         hints: {
-          1: '索书号通常由分类号和著者号组成，看看馆藏卡中部。',
-          2: '以 S 开头、斜杠前是 S3-62 的那一串就是索书号。'
-        },
-        hints: {
           1: '把目光放在模拟馆藏卡中部，找由字母、数字和斜杠组成的编号。',
-          2: '索书号以 S 开头，形如 S3-62/17；另外两个是文学与计算机类编号。'
+          2: '依次看馆藏卡每一行的字段名，找到字段名是「索书号」的那一行，读它右边的编号。'
         },
+        wrongFeedback: '再回到馆藏卡上看一眼：索书号通常由字母、数字和分隔符组合而成。',
         explanation:
           '卡片上标注的索书号是 S3-62/17。找到它，才能继续判断这本书应该放在哪个书架区间。'
       },
@@ -97,13 +123,10 @@ export const ROUTE_STATIONS = [
         answer: 0,
         hint: '先看字母后第一位数字：S3 落在 S1–S3 之间。',
         hints: {
-          1: '先看分类号的首字母和第一位数字。',
-          2: 'S3 介于 S1 与 S3 之间，属于农学与农业基础区。'
+          1: '先看索书号里字母后面的第一个数字。',
+          2: '把这个数字与各书架的起止编号比较，边界也算在内。'
         },
-        hints: {
-          1: '先读索书号最前面的分类号，再对照三个书架区间的字母和数字。',
-          2: '分类号是 S3；3 落在以 S1 开头、以 S3 结束的区间里。'
-        },
+        wrongFeedback: '再比较一下数字区间：先看分类号里的数字，再对照每个书架区间的起止编号，边界也算在内。',
         explanation:
           'S3 落在 S1–S3 区间，所以应去「农学与农业基础」书架。先看字母大类，再比较数字区间，就能快速定位。'
       }
@@ -129,6 +152,20 @@ export const ROUTE_STATIONS = [
       '综合楼里既有教室，也有办事窗口。第一次来，先在入口的楼层索引前停一分钟，会比逐层找更快。',
     story:
       '示例楼层索引里，301–312 在 3F 语言实验室。教室号的第一位数字，通常就是楼层。先读教室号，再对照索引，就能直接找到。',
+    content: {
+      type: 'floorIndex',
+      badge: '示例楼层索引 · 教学示例',
+      title: '东区综合楼楼层索引（示例）',
+      note: '本索引为教学演示用示例数据，不代表综合楼真实楼层安排，也不是所有学校的通用编号规则。',
+      rows: [
+        { floor: '1F', range: '101–108', label: '学生事务大厅' },
+        { floor: '2F', range: '201–216', label: '公共教室' },
+        { floor: '3F', range: '301–312', label: '语言实验室' },
+        { floor: '4F', range: '401–408', label: '计算机房' },
+        { floor: '5F', range: '501', label: '报告厅' }
+      ]
+    },
+    tip: '先在入口看楼层索引，再按教室号第一位数字上楼。',
     steps: [
       {
         id: 'floor',
@@ -138,13 +175,10 @@ export const ROUTE_STATIONS = [
         answer: 1,
         hint: '先看教室号的第一位数字，再对照索引里的房间区间。',
         hints: {
-          1: '教室号的第一位数字通常代表楼层。',
-          2: '305 的第一位是 3，对照索引里的 301–312。'
+          1: '先看教室号 305 的第一位数字。',
+          2: '教室号的第一位数字通常对应楼层，把它与索引里每行的房间区间对照。'
         },
-        hints: {
-          1: '先看教室号 305 的第一位数字，再去索引里找对应的房间区间。',
-          2: '第一位是 3；索引里 301–312 那一行，对应的就是目标楼层。'
-        },
+        wrongFeedback: '先看 305 的第一位数字，再在索引里找到以同样数字开头的房间区间。',
         explanation:
           '305 的第一位数字是 3，对应索引中的 3F（301–312）。先读教室号，再对照楼层区间，就能直接找到楼层。'
       }
@@ -174,74 +208,80 @@ export function stationLandmark(station) {
   }
 }
 
-// 远程试玩样张：每站两张正例 + 一张错误站点 + 一张干扰图
+// 远程试玩样张：每站两张正例 + 一张其他地标 + 一张非地标图
+// kind 只用于测试断言，界面不据此标注对错，避免提前泄露结果
 export const TRY_SAMPLES = [
   {
     id: 'statue-walk',
     stationId: 'statue',
-    label: '先贤雕像 · 侧前方',
+    label: '先贤雕像 · 视角一',
     image: '/try-samples/statue-walk.jpg',
     kind: 'positive',
-    pendingRealShot: true,
-    note: '参考图裁切模拟，实拍待补'
+    source: '参考图裁切',
+    note: '由本站参考图裁切得到'
   },
   {
     id: 'statue-ref',
     stationId: 'statue',
-    label: '先贤雕像 · 参考视角',
+    label: '先贤雕像 · 参考图',
     image: '/landmarks/statue_1.jpg',
     kind: 'reference',
-    note: '与识别参考图一致，用于基线验证'
+    source: '站内参考图',
+    note: '与站内识别参考图为同一张'
   },
   {
     id: 'library-walk',
     stationId: 'library',
-    label: '图书馆 · 侧前方',
+    label: '图书馆 · 视角一',
     image: '/try-samples/library-walk.jpg',
     kind: 'positive',
-    pendingRealShot: true,
-    note: '参考图裁切模拟，实拍待补'
+    source: '参考图裁切',
+    note: '由本站参考图裁切得到'
   },
   {
     id: 'library-ref',
     stationId: 'library',
-    label: '图书馆 · 参考视角',
+    label: '图书馆 · 参考图',
     image: '/landmarks/library_1.jpg',
     kind: 'reference',
-    note: '与识别参考图一致，用于基线验证'
+    source: '站内参考图',
+    note: '与站内识别参考图为同一张'
   },
   {
     id: 'building-walk',
     stationId: 'building',
-    label: '综合楼 · 侧前方',
+    label: '综合楼 · 视角一',
     image: '/try-samples/building-walk.jpg',
     kind: 'positive',
-    pendingRealShot: true,
-    note: '参考图裁切模拟，实拍待补'
+    source: '参考图裁切',
+    note: '由本站参考图裁切得到'
   },
   {
     id: 'building-ref',
     stationId: 'building',
-    label: '综合楼 · 参考视角',
+    label: '综合楼 · 参考图',
     image: '/landmarks/admin_1.jpg',
     kind: 'reference',
-    note: '与识别参考图一致，用于基线验证'
+    source: '站内参考图',
+    note: '与站内识别参考图为同一张'
   },
   {
     id: 'wrong-cherry',
     stationId: null,
-    label: '错误站点 · 樱花大道',
+    label: '樱花大道 · 校园照片',
     image: '/landmarks/cherry_1.jpg',
     kind: 'wrong',
-    note: '真实地标照片，但不属于本次三站'
+    source: '校园地标照片',
+    note: '校园里的另一处地标'
   },
   {
     id: 'distractor',
     stationId: null,
-    label: '干扰图 · 非地标',
+    label: '非地标画面',
     image: '/try-samples/distractor.jpg',
     kind: 'distractor',
-    note: '非校园地标画面，用于验证反例'
+    source: '非地标照片',
+    note: '不含校园地标的画面'
   }
 ]
 
@@ -295,12 +335,14 @@ export function writeTrialProgress(progress) {
     ...progress,
     updatedAt: new Date().toISOString()
   })
+  let persisted = true
   try {
     localStorage.setItem(TRY_STORAGE_KEY, JSON.stringify(next))
   } catch (err) {
-    // 隐私模式或配额不足时静默失败
+    // 隐私模式或配额不足：当前页面继续可用，但不能声称已保存
+    persisted = false
   }
-  return next
+  return { ...next, persisted }
 }
 
 export function stampTrialProgress(progress, stationId, detail = {}) {

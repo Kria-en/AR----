@@ -23,3 +23,10 @@ Thumbs.db
 # 临时文件
 .screenshots/
 *.tmp
+99_临时文件/
+.pai/
+
+# 投稿材料与文档产物
+outputs/
+.trae/documents/
+*.pdf

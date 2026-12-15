@@ -991,6 +991,18 @@
   color: var(--seal-bright);
 }
 
+/* 每站完成后的可带走技巧 */
+.journey-takeaway {
+  margin: 10px 0 2px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--seal-bright);
+  border-radius: 0 8px 8px 0;
+  background: rgba(163, 58, 44, 0.08);
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
 /* ---------- 已完成 / 未解锁 ---------- */
 .journey-done,
 .journey-locked {

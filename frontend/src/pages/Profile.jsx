@@ -9,6 +9,7 @@ import Icon from '../components/Icon'
 import EmptyState from '../components/EmptyState'
 import SharePoster from '../components/SharePoster'
 import { useToast } from '../components/Toast'
+import '../styles/fieldbook.css'
 
 const REDEMPTION_STATUS = { pending: '待发放', fulfilled: '已发放', rejected: '已驳回' }
 const FONT_SCALE_KEY = 'a11y_fontscale'
@@ -184,9 +185,10 @@ function Profile({ user, setUser }) {
   }
 
   return (
-    <div className="page">
+    <div className="page fb-page fb-profile">
       <div className="page-head row between" style={{ alignItems: 'flex-start' }}>
         <div>
+          <div className="fb-eyebrow">探险者档案</div>
           <h1 className="page-title">我的</h1>
           <p className="page-sub">管理资料、好友与积分</p>
         </div>
@@ -449,7 +451,7 @@ function Profile({ user, setUser }) {
 
       <div className="card">
         <h3 className="card-title">
-          <Icon name="award" size={17} /> 我的成就
+          <Icon name="award" size={17} /> 勋章收藏册
           {achievements.length > 0 && (
             <span className="muted" style={{ fontSize: '12px', marginLeft: 'auto' }}>
               {unlockedCount}/{achievements.length}
@@ -484,32 +486,48 @@ function Profile({ user, setUser }) {
                 </button>
                 {!collapsedGroups[category] && (
                   <div className="achievement-grid">
-                  {items.map((a) => (
-                    <div key={a.id} className={`achievement ${a.unlocked ? '' : 'locked'}`}>
-                      <div className="achievement-icon">
-                        <Icon name={a.unlocked ? 'award' : 'lock'} size={19} />
-                      </div>
-                      <div style={{ minWidth: 0, flex: 1 }}>
-                        <div className="achievement-name">
-                          {a.name}
+                  {items.map((a) => {
+                    const locked = !a.unlocked
+                    const hidden = Boolean(a.hidden) && locked
+                    return (
+                      <div
+                        key={a.id}
+                        className={`fb-medal ${a.unlocked ? 'unlocked' : 'locked'} ${
+                          hidden ? 'is-hidden' : ''
+                        }`}
+                      >
+                        <div className="fb-medal-icon">
+                          <Icon name={a.unlocked ? 'award' : 'lock'} size={20} />
+                        </div>
+                        <div className="fb-medal-body">
+                          <div className="fb-medal-head">
+                            <span className="fb-medal-name">{a.name}</span>
+                            {a.unlocked ? (
+                              <span className="fb-medal-tag got">已获得</span>
+                            ) : hidden ? (
+                              <span className="fb-medal-tag">隐藏</span>
+                            ) : (
+                              <span className="fb-medal-tag">未解锁</span>
+                            )}
+                          </div>
+                          <div className="fb-medal-desc">{a.description}</div>
+                          {locked && a.target > 0 && (
+                            <div className="fb-medal-progress">
+                              <span className="progress">
+                                <span className="progress-bar" style={{ width: `${a.percent}%` }} />
+                              </span>
+                              <span className="fb-medal-count">
+                                {a.current}/{a.target}
+                              </span>
+                            </div>
+                          )}
                           {a.rewardPoints > 0 && (
-                            <span className="achievement-reward">+{a.rewardPoints}</span>
+                            <span className="fb-medal-reward">+{a.rewardPoints} 积分</span>
                           )}
                         </div>
-                        <div className="achievement-desc">{a.description}</div>
-                        {!a.unlocked && a.target > 0 && (
-                          <>
-                            <div className="progress" style={{ height: '5px', marginTop: '6px' }}>
-                              <div className="progress-bar" style={{ width: `${a.percent}%` }} />
-                            </div>
-                            <div className="achievement-desc" style={{ marginTop: '3px' }}>
-                              {a.current}/{a.target}
-                            </div>
-                          </>
-                        )}
                       </div>
-                    </div>
-                  ))}
+                    )
+                  })}
                 </div>
                 )}
               </div>

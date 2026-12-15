@@ -4,10 +4,16 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { createChestScene } from '../services/chestScene'
 
 // 3D 宝箱渲染容器：负责 renderer / 相机 / 尺寸，场景内容见 services/chestScene.js
-function ARModelViewer({ modelUrl, open = false, className = 'ar-model', quality = 'high' }) {
+// 图形环境不可用时通过 onError 通知父级，父级可改用简化开箱，识别结果不受影响
+function ARModelViewer({ modelUrl, open = false, className = 'ar-model', quality = 'high', onError }) {
   const mountRef = useRef(null)
   const [failed, setFailed] = useState(false)
   const openRef = useRef(open ? 1 : 0)
+  const onErrorRef = useRef(onError)
+
+  useEffect(() => {
+    onErrorRef.current = onError
+  }, [onError])
 
   useEffect(() => {
     openRef.current = open ? 1 : 0
@@ -17,11 +23,20 @@ function ARModelViewer({ modelUrl, open = false, className = 'ar-model', quality
     const mount = mountRef.current
     if (!mount) return undefined
 
+    setFailed(false)
+    let notified = false
+    const reportFailure = (error) => {
+      setFailed(true)
+      if (notified) return
+      notified = true
+      if (onErrorRef.current) onErrorRef.current(error)
+    }
+
     let renderer
     try {
       renderer = new THREE.WebGLRenderer({ antialias: quality !== 'low', alpha: true })
     } catch (err) {
-      setFailed(true)
+      reportFailure(err)
       return undefined
     }
 
@@ -35,7 +50,17 @@ function ARModelViewer({ modelUrl, open = false, className = 'ar-model', quality
     const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 100)
     camera.position.set(0, 0.2, 5)
 
-    const chest = createChestScene({ modelUrl, quality })
+    let chest
+    try {
+      chest = createChestScene({ modelUrl, quality })
+    } catch (err) {
+      renderer.dispose()
+      if (renderer.domElement.parentNode) {
+        renderer.domElement.parentNode.removeChild(renderer.domElement)
+      }
+      reportFailure(err)
+      return undefined
+    }
 
     // 室内环境贴图：让金属包边与木质表面有真实反射，避免发黑
     let envTexture = null
@@ -86,8 +111,7 @@ function ARModelViewer({ modelUrl, open = false, className = 'ar-model', quality
     }
   }, [modelUrl, quality])
 
-  if (failed) return null
-  return <div ref={mountRef} className={className} aria-hidden="true" />
+  // 失败时保留空容器，避免卸载后无法在参数变化时重新初始化
+  return <div ref={mountRef} className={className} data-failed={failed || undefined} aria-hidden="true" />
 }
-
 export default ARModelViewer
