@@ -3,6 +3,8 @@ import { Link, useNavigate } from 'react-router-dom'
 import { QRCodeCanvas } from 'qrcode.react'
 import { api } from '../services/api'
 import { getToken } from '../services/authStorage'
+import { wgs84ToGcj02 } from '../services/coord'
+import { isAdminUser } from '../services/roles'
 import Icon from '../components/Icon'
 import Skeleton from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
@@ -33,6 +35,57 @@ function formatDate(value) {
   return new Date(value).toLocaleDateString()
 }
 
+function formatDateTime(value) {
+  if (!value) return ''
+  return new Date(value).toLocaleString('zh-CN', { hour12: false })
+}
+
+// 上次看到的兑换状态快照：用于进入商城时提示「已核销 / 已驳回」的变化
+const SEEN_KEY = 'shop_redemption_seen_v1'
+
+function readSeen() {
+  try {
+    const raw = localStorage.getItem(SEEN_KEY)
+    return raw ? JSON.parse(raw) : null
+  } catch (err) {
+    return null
+  }
+}
+
+function writeSeen(rows) {
+  try {
+    const snapshot = {}
+    rows.forEach((row) => {
+      snapshot[row._id] = row.status
+    })
+    localStorage.setItem(SEEN_KEY, JSON.stringify(snapshot))
+  } catch (err) {
+    // 隐私模式下不写快照，只是不再提示变化
+  }
+}
+
+// 兑换前取当前定位：浏览器 GPS 为 WGS-84，转成 GCJ-02 后由后端判断是否在当前校区
+function currentCampusCoords() {
+  return new Promise((resolve, reject) => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      reject(new Error('当前浏览器不支持定位，无法确认是否在校区范围内'))
+      return
+    }
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const { latitude, longitude } = position.coords
+        if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+          reject(new Error('未能获取当前位置，请开启定位后重试'))
+          return
+        }
+        resolve(wgs84ToGcj02(latitude, longitude))
+      },
+      () => reject(new Error('定位失败，请允许浏览器定位并确保身处校区内')),
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30 * 1000 }
+    )
+  })
+}
+
 // 积分商城：商户专区 + 分类浏览 + 商品兑换 + 兑换码/二维码
 function Shop({ user, refreshUser }) {
   const { show } = useToast()
@@ -48,6 +101,7 @@ function Shop({ user, refreshUser }) {
   const [pendingItem, setPendingItem] = useState(null)
   const [redeemResult, setRedeemResult] = useState(null)
   const [expanded, setExpanded] = useState('')
+  const [statusChanges, setStatusChanges] = useState([])
 
   const load = async () => {
     try {
@@ -58,7 +112,21 @@ function Shop({ user, refreshUser }) {
         api.merchants.list()
       ])
       setItems(Array.isArray(itemList) ? itemList : [])
-      setRedemptions(Array.isArray(records) ? records : [])
+      const rows = Array.isArray(records) ? records : []
+      setRedemptions(rows)
+      // 与上次看到的状态对比：商户核销或管理员驳回后，用户下次进商城能立刻看到变化
+      const seen = readSeen()
+      if (seen) {
+        const changes = rows
+          .filter((row) => seen[row._id] && seen[row._id] !== row.status)
+          .map((row) => ({
+            id: row._id,
+            name: row.itemName || '兑换商品',
+            status: row.status
+          }))
+        setStatusChanges(changes)
+      }
+      if (rows.length > 0) writeSeen(rows)
       setMerchants(Array.isArray(merchantList) ? merchantList : [])
     } catch (err) {
       show(err.message || '加载商城失败', 'error')
@@ -91,7 +159,9 @@ function Shop({ user, refreshUser }) {
     if (!item || busy) return
     setBusy(item._id)
     try {
-      const result = await api.shop.redeem(item._id)
+      // 兑换要求定位在当前校区，先取定位再提交，拿不到定位直接提示
+      const coords = await currentCampusCoords()
+      const result = await api.shop.redeem(item._id, coords)
       setPendingItem(null)
       setRedeemResult(result.redemption)
       show(`兑换成功，剩余 ${result.points} 积分`, 'success')
@@ -129,6 +199,20 @@ function Shop({ user, refreshUser }) {
           <Link to="/tasks" className="btn btn-secondary btn-sm">
             <Icon name="target" size={15} /> 做任务
           </Link>
+          {user && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => navigate('/profile?points=1')}
+            >
+              <Icon name="list" size={15} /> 积分明细
+            </button>
+          )}
+          {isAdminUser(user) && (
+            <Link to="/verify" className="btn btn-success btn-sm">
+              <Icon name="scan" size={15} /> 核销台
+            </Link>
+          )}
         </div>
       </div>
 
@@ -258,6 +342,27 @@ function Shop({ user, refreshUser }) {
           共 {redemptions.length} 条
         </span>
       </div>
+
+      {statusChanges.length > 0 && (
+        <div className="card shop-status-notice">
+          <Icon name="bell" size={17} />
+          <div className="grow">
+            <strong>有 {statusChanges.length} 条兑换状态已更新</strong>
+            <span className="muted">
+              {statusChanges
+                .map((row) => `${row.name}：${STATUS_TEXT[row.status] || row.status}`)
+                .join('；')}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setStatusChanges([])}
+          >
+            知道了
+          </button>
+        </div>
+      )}
       {!user ? (
         <div className="card">
           <p className="muted" style={{ fontSize: '13px', margin: 0 }}>
@@ -279,6 +384,19 @@ function Shop({ user, refreshUser }) {
                   {new Date(row.createdAt).toLocaleString()} · 消耗 {row.cost} 积分
                   {row.merchantName ? ` · 商户：${row.merchantName}` : ''}
                 </div>
+                {row.status === 'fulfilled' && (
+                  <div className="admin-meta shop-redeem-done">
+                    <Icon name="check" size={13} />
+                    {row.usedAt ? `已于 ${formatDateTime(row.usedAt)} 核销` : '已完成核销'}
+                    {row.merchantName ? ` · 门店：${row.merchantName}` : ''}
+                  </div>
+                )}
+                {row.status === 'rejected' && (
+                  <div className="admin-meta shop-redeem-done">
+                    <Icon name="refresh" size={13} />
+                    兑换已驳回，{row.cost} 积分与库存已返还
+                  </div>
+                )}
                 {row.code && (
                   <div className="redeem-code-row">
                     <span className="redeem-code">{formatCode(row.code)}</span>
@@ -291,7 +409,12 @@ function Shop({ user, refreshUser }) {
                         {expanded === row._id ? '收起二维码' : '出示二维码'}
                       </button>
                     )}
-                    {row.expiresAt && (
+                    {row.status === 'fulfilled' && (
+                      <span className="muted" style={{ fontSize: '12px' }}>
+                        兑换码已失效
+                      </span>
+                    )}
+                    {row.status === 'pending' && row.expiresAt && (
                       <span className="muted" style={{ fontSize: '12px' }}>
                         有效期至 {formatDate(row.expiresAt)}
                       </span>
@@ -373,6 +496,9 @@ function Shop({ user, refreshUser }) {
                     ? `兑换后 ${pendingItem.validDays} 天内有效。`
                     : '长期有效。'}
                   {pendingItem.terms ? `（${pendingItem.terms}）` : ''}
+                </p>
+                <p className="muted" style={{ fontSize: '12px', lineHeight: 1.6 }}>
+                  <Icon name="location" size={13} /> 兑换需定位在当前校区范围内，请允许浏览器获取定位。
                 </p>
                 {user && user.points != null && user.points < pendingItem.cost && (
                   <p className="shop-redeem-warn">积分不足，去寻宝或做任务再赚一些吧</p>

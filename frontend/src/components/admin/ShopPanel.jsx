@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../services/api'
+import { compressImage } from '../../utils/image'
 import Icon from '../Icon'
 import { useToast } from '../Toast'
 import { useQrScanner } from '../../hooks/useQrScanner'
@@ -59,6 +60,8 @@ function ShopPanel() {
   const [verifyResult, setVerifyResult] = useState(null)
   const [scanOpen, setScanOpen] = useState(false)
   const [scanError, setScanError] = useState('')
+  const [imageUploading, setImageUploading] = useState(false)
+  const imageInputRef = useRef(null)
   const videoRef = useRef(null)
   const canvasRef = useRef(null)
   const streamRef = useRef(null)
@@ -164,6 +167,23 @@ function ShopPanel() {
       show(err.message || '保存失败', 'error')
     } finally {
       setSaving(false)
+    }
+  }
+
+  // 商品图：本地压缩成 DataURL，保存后由后端落盘为可访问 URL
+  const handleImageFile = async (event) => {
+    const file = (event.target.files && event.target.files[0]) || null
+    if (!file) return
+    setImageUploading(true)
+    try {
+      const compressed = await compressImage(file, 1024, 0.82)
+      setForm((prev) => ({ ...prev, image: compressed }))
+      show('图片已就绪，保存后生效', 'success')
+    } catch (err) {
+      show('图片处理失败，请换一张试试', 'error')
+    } finally {
+      setImageUploading(false)
+      event.target.value = ''
     }
   }
 
@@ -360,13 +380,48 @@ function ShopPanel() {
               />
             </div>
             <div className="input-group">
-              <label>图片地址（可选）</label>
+              <label>商品图片（可选）</label>
+              {form.image ? (
+                <div className="shop-image-preview">
+                  <img src={form.image} alt={form.name || '商品图片'} />
+                  <div className="row gap-8">
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => imageInputRef.current?.click()}
+                      disabled={imageUploading}
+                    >
+                      <Icon name="upload" size={15} /> 换一张
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-sm"
+                      onClick={() => setForm({ ...form, image: '' })}
+                    >
+                      移除
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => imageInputRef.current?.click()}
+                  disabled={imageUploading}
+                >
+                  <Icon name="upload" size={15} /> {imageUploading ? '处理中…' : '上传图片'}
+                </button>
+              )}
               <input
-                type="text"
-                value={form.image}
-                onChange={(e) => setForm({ ...form, image: e.target.value })}
-                placeholder="https://…"
+                ref={imageInputRef}
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={handleImageFile}
               />
+              <span className="upload-hint">
+                直接从相册或电脑选图，建议正方形，上传后自动压缩。
+              </span>
             </div>
             <div className="field-row">
               <div className="input-group">

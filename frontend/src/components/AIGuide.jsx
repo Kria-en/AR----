@@ -2,33 +2,51 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from '../services/api'
 import { bearing, distanceMeters, formatDistance } from '../services/geo'
+import {
+  isTouchMobile,
+  loadVoices,
+  speakText,
+  stopSpeech,
+  supportsSpeech,
+  warmupSpeech
+} from '../services/tts'
 import AiAvatar from './AiAvatar'
 import Icon from './Icon'
+import { useToast } from './Toast'
 
 const DEFAULT_SUGGESTIONS = ['这里有什么故事？', '给点提示', '这题到底考什么？']
 const DIRECTION_NAMES = ['正北', '东北', '正东', '东南', '正南', '西南', '正西', '西北']
+// 触发朗读后这么久仍没有 onstart，判定为浏览器拦截了语音
+const SPEECH_WATCHDOG_MS = 1500
 
-// 浏览器原生语音合成/语音识别能力探测，不支持时对应入口直接隐藏
-const canSpeak = typeof window !== 'undefined' && Boolean(window.speechSynthesis)
+// 浏览器原生语音识别能力探测，不支持时语音输入入口直接隐藏
 const SpeechRecognitionCtor =
   typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : null
 const canListen = Boolean(SpeechRecognitionCtor)
 
 function AIGuide({ open, treasure, userCoords, onClose, onNavigate }) {
+  const { show } = useToast()
+  // 能力在渲染时探测，避免模块加载阶段就读到不存在的对象
+  const speechSupported = supportsSpeech()
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
   const [suggestions, setSuggestions] = useState(DEFAULT_SUGGESTIONS)
-  // 默认开启朗读，用户可点右上角「朗读」随时关闭
-  const [tts, setTts] = useState(canSpeak)
+  // 桌面端默认开启朗读；手机端默认开启但会做拦截兜底，失败后回落为手动朗读
+  const [tts, setTts] = useState(speechSupported)
   // 是否正在朗读：只驱动数字人头像动嘴与声波动画，不影响对话逻辑
   const [speaking, setSpeaking] = useState(false)
   const [listening, setListening] = useState(false)
   const bodyRef = useRef(null)
   const timerRef = useRef(null)
   const sendingRef = useRef(false)
-  const ttsRef = useRef(canSpeak)
+  const ttsRef = useRef(speechSupported)
   const recognitionRef = useRef(null)
+  const watchdogRef = useRef(null)
+  // 语音被拦截的提示每次打开只弹一次，避免打扰
+  const speechHintedRef = useRef(false)
+  // 用户是否手动切换过朗读开关（手动设过就不再覆盖其选择）
+  const ttsUserSetRef = useRef(false)
 
   const persona =
     treasure && treasure.aiPersona && treasure.aiPersona.name ? treasure.aiPersona : null
@@ -51,31 +69,60 @@ function AIGuide({ open, treasure, userCoords, onClose, onNavigate }) {
     }
   }
 
-  function stopSpeech() {
-    setSpeaking(false)
-    try {
-      if (window.speechSynthesis) window.speechSynthesis.cancel()
-    } catch (err) {
-      // 部分浏览器不支持语音合成，忽略
+  function clearWatchdog() {
+    if (watchdogRef.current) {
+      clearTimeout(watchdogRef.current)
+      watchdogRef.current = null
     }
   }
 
+  // 停止朗读：清理守卫计时器并复位头像动画
+  function stopSpeaking() {
+    clearWatchdog()
+    setSpeaking(false)
+    stopSpeech()
+  }
+
+  // 真正发声；手机端若被系统拦截，回落为手动朗读并提示一次
   function speak(text) {
-    if (!ttsRef.current || !window.speechSynthesis || !text) return
-    try {
-      window.speechSynthesis.cancel()
-      const utterance = new window.SpeechSynthesisUtterance(text)
-      utterance.lang = 'zh-CN'
-      utterance.rate = 1.02
-      // 朗读状态用于头像动嘴，语音失败时直接恢复常态
-      utterance.onstart = () => setSpeaking(true)
-      utterance.onend = () => setSpeaking(false)
-      utterance.onerror = () => setSpeaking(false)
-      window.speechSynthesis.speak(utterance)
-    } catch (err) {
-      // 语音失败不影响文字对话
+    if (!ttsRef.current || !text || !supportsSpeech()) return
+    clearWatchdog()
+    setSpeaking(false)
+    const ok = speakText(text, {
+      onStart: () => {
+        clearWatchdog()
+        setSpeaking(true)
+      },
+      onEnd: () => {
+        clearWatchdog()
+        setSpeaking(false)
+      },
+      onError: () => {
+        clearWatchdog()
+        setSpeaking(false)
+      }
+    })
+    if (!ok) return
+    // 移动端首次自动播报常被浏览器静默拦截，没有 onstart 就引导用户手动点朗读
+    watchdogRef.current = window.setTimeout(() => {
+      watchdogRef.current = null
       setSpeaking(false)
+      setTts(false)
+      if (!speechHintedRef.current) {
+        speechHintedRef.current = true
+        show('点右上角「朗读」即可开口播报', 'info')
+      }
+    }, SPEECH_WATCHDOG_MS)
+  }
+
+  // 用户手势内开启朗读：先预热语音引擎再播报上一条回复
+  function startTtsByGesture() {
+    if (!supportsSpeech()) {
+      show('当前浏览器不支持语音朗读，可换用系统浏览器打开', 'error')
+      return
     }
+    warmupSpeech()
+    loadVoices()
   }
 
   function stopListening() {
@@ -101,7 +148,7 @@ function AIGuide({ open, treasure, userCoords, onClose, onNavigate }) {
     }
     if (!SpeechRecognitionCtor) return
     try {
-      stopSpeech()
+      stopSpeaking()
       const recognition = new SpeechRecognitionCtor()
       recognition.lang = 'zh-CN'
       recognition.continuous = false
@@ -137,7 +184,15 @@ function AIGuide({ open, treasure, userCoords, onClose, onNavigate }) {
   useEffect(() => {
     if (!open) return
     clearTyping()
-    stopSpeech()
+    stopSpeaking()
+    speechHintedRef.current = false
+    // 用户没手动关过朗读时，每次打开都重新尝试自动播报
+    if (!ttsUserSetRef.current) {
+      setTts(speechSupported)
+      ttsRef.current = speechSupported
+    }
+    // 移动端音色列表异步加载，提前拉一次减少首次播报无声的概率
+    if (isTouchMobile()) loadVoices()
     sendingRef.current = false
     setSending(false)
     setInput('')
@@ -153,14 +208,14 @@ function AIGuide({ open, treasure, userCoords, onClose, onNavigate }) {
   useEffect(() => {
     if (open) return
     clearTyping()
-    stopSpeech()
+    stopSpeaking()
     stopListening()
   }, [open])
 
   useEffect(
     () => () => {
       clearTyping()
-      stopSpeech()
+      stopSpeaking()
       stopListening()
     },
     []
@@ -212,6 +267,8 @@ function AIGuide({ open, treasure, userCoords, onClose, onNavigate }) {
     sendingRef.current = true
     setSending(true)
     setInput('')
+    // 发送发生在用户手势内，顺手解锁语音引擎，保证随后自动朗读能出声
+    if (ttsRef.current) warmupSpeech()
 
     const history = messages
       .filter((message) => !message.typing && message.id !== 'greeting')
@@ -252,7 +309,7 @@ function AIGuide({ open, treasure, userCoords, onClose, onNavigate }) {
 
   if (!open) return null
 
-  const speakable = typeof window !== 'undefined' && Boolean(window.speechSynthesis)
+  const lastGuide = [...messages].reverse().find((message) => message.role === 'guide' && message.content)
 
   // 页面容器带 transform，fixed 会相对它定位；用 Portal 挂到 body 才能贴住视口
   return createPortal(
@@ -266,23 +323,31 @@ function AIGuide({ open, treasure, userCoords, onClose, onNavigate }) {
               {personaTitle} · {(treasure && treasure.name) || '校园寻宝'}
             </div>
           </div>
-          {speakable && (
-            <button
-              className={`ai-tts-toggle ${tts ? 'active' : ''}`}
-              onClick={() => {
-                const next = !tts
-                setTts(next)
-                ttsRef.current = next
-                if (!next) stopSpeech()
-                else {
-                  const last = [...messages].reverse().find((message) => message.role === 'guide')
-                  if (last && last.content) speak(last.content)
-                }
-              }}
-            >
-              {tts ? '朗读中' : '朗读'}
-            </button>
-          )}
+          <button
+            type="button"
+            className={`ai-tts-toggle ${tts ? 'active' : ''}`}
+            aria-pressed={tts}
+            aria-label={tts ? '关闭朗读' : '开启朗读'}
+            onClick={() => {
+              if (!supportsSpeech()) {
+                show('当前浏览器不支持语音朗读，可换用系统浏览器打开', 'error')
+                return
+              }
+              ttsUserSetRef.current = true
+              const next = !tts
+              startTtsByGesture()
+              setTts(next)
+              ttsRef.current = next
+              if (!next) {
+                stopSpeaking()
+              } else if (lastGuide) {
+                // 手势内直接播报，确保手机浏览器允许发声
+                speak(lastGuide.content)
+              }
+            }}
+          >
+            {tts ? '朗读中' : '朗读'}
+          </button>
           <button className="ai-guide-close" onClick={onClose} aria-label="关闭">
             <Icon name="close" size={17} />
           </button>
@@ -323,8 +388,31 @@ function AIGuide({ open, treasure, userCoords, onClose, onNavigate }) {
           )}
           {messages.map((message) => (
             <div key={message.id} className={`ai-bubble ${message.role}`}>
-              {message.content}
-              {message.typing && <span className="typing-cursor" />}
+              <span className="ai-bubble-text">
+                {message.content}
+                {message.typing && <span className="typing-cursor" />}
+              </span>
+              {message.role === 'guide' && !message.typing && message.content && (
+                <button
+                  type="button"
+                  className="ai-bubble-speak"
+                  aria-label="朗读这条回复"
+                  title="朗读这条回复"
+                  onClick={() => {
+                    if (!supportsSpeech()) {
+                      show('当前浏览器不支持语音朗读，可换用系统浏览器打开', 'error')
+                      return
+                    }
+                    ttsUserSetRef.current = true
+                    startTtsByGesture()
+                    setTts(true)
+                    ttsRef.current = true
+                    speak(message.content)
+                  }}
+                >
+                  <Icon name="volume" size={13} />
+                </button>
+              )}
             </div>
           ))}
         </div>

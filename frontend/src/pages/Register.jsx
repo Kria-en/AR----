@@ -4,6 +4,7 @@ import { api } from '../services/api'
 import { wgs84ToGcj02 } from '../services/coord'
 import { distanceMeters } from '../services/geo'
 import { provinceOptions } from '../utils/provinces'
+import { isEmail, normalizeEmail } from '../utils/email'
 import Icon from '../components/Icon'
 
 // 定位点与校区中心的距离在此范围内才自动预选，避免跨城市误绑校区
@@ -44,6 +45,7 @@ function Register() {
     confirmPassword: '',
     nickname: '',
     studentId: '',
+    email: '',
     schoolId: '',
     inviteCode: ''
   })
@@ -156,6 +158,12 @@ function Register() {
       return
     }
 
+    // 邮箱选填，但填了就必须合法：它是找回密码的唯一途径
+    if (formData.email.trim() && !isEmail(formData.email)) {
+      setError('邮箱格式不正确，请检查后再注册')
+      return
+    }
+
     if (!formData.schoolId && !formData.inviteCode && !customSchool) {
       setError('请选择所属校区；找不到自己的学校时，可点「找不到我的学校」用当前位置定位')
       return
@@ -164,6 +172,9 @@ function Register() {
     setLoading(true)
     try {
       const { confirmPassword, ...data } = formData
+      // 邮箱留空时不提交，避免写入空字符串占用唯一索引
+      if (data.email) data.email = normalizeEmail(data.email)
+      else delete data.email
       // 自建学校：库里没有也能用坐标完成注册与地图定位
       if (customSchool && !formData.inviteCode && !formData.schoolId) {
         data.customSchool = customSchool
@@ -222,6 +233,20 @@ function Register() {
               onChange={handleChange}
               placeholder="请输入学号"
             />
+          </div>
+          <div className="input-group">
+            <label>邮箱（选填，用于找回密码）</label>
+            <input
+              type="email"
+              name="email"
+              value={formData.email}
+              onChange={handleChange}
+              placeholder="例如 stu001@example.com"
+              autoComplete="email"
+            />
+            <span className="upload-hint">
+              填写后忘记密码可通过邮箱验证码自助重置；也可以稍后在个人中心绑定。
+            </span>
           </div>
           <div className="input-group">
             <label>所属校区</label>

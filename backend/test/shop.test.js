@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const {
   normalizeShopItem,
   checkRedeemEligibility,
+  checkCampusLocation,
   generateRedemptionCode,
   formatRedemptionCode,
   normalizeRedemptionCode,
@@ -57,6 +58,35 @@ test('兑换资格：库存、限兑与积分三条分支', () => {
     checkRedeemEligibility({ item: { ...base, isActive: false }, points: 999, redeemedCount: 0 }).code,
     'NOT_FOUND'
   );
+});
+
+test('兑换定位：位于校区范围内放行，未定位或超出范围拦下', () => {
+  const school = { center: { lat: 28.6828, lng: 115.8589 } };
+  // 校区中心可直接兑换
+  assert.equal(checkCampusLocation({ school, coords: { lat: 28.6828, lng: 115.8589 } }), null);
+  // 校区未配置中心坐标时不拦截
+  assert.equal(checkCampusLocation({ school: { center: {} }, coords: {} }), null);
+  assert.equal(
+    checkCampusLocation({
+      school: { center: { lat: 39.908823, lng: 116.39747 } },
+      coords: { lat: 28.6828, lng: 115.8589 }
+    }),
+    null
+  );
+  // 未定位：空对象、null 都算未定位
+  assert.equal(checkCampusLocation({ school, coords: {} }).code, 'LOCATION_REQUIRED');
+  assert.equal(
+    checkCampusLocation({ school, coords: { lat: null, lng: null } }).code,
+    'LOCATION_REQUIRED'
+  );
+  // 约 2 公里外：默认半径内可兑换，半径调小时拦下
+  const nearby = { lat: 28.7008, lng: 115.8589 };
+  assert.equal(checkCampusLocation({ school, coords: nearby }), null);
+  assert.equal(checkCampusLocation({ school, coords: nearby, radius: 500 }).code, 'OUT_OF_CAMPUS');
+  // 异地城市：提示里带距离
+  const far = checkCampusLocation({ school, coords: { lat: 39.9088, lng: 116.3975 } });
+  assert.equal(far.code, 'OUT_OF_CAMPUS');
+  assert.match(far.message, /公里/);
 });
 
 test('兑换码：8 位且不含易混淆字符', () => {

@@ -108,7 +108,7 @@ function drawCard(canvas, card) {
 
   ctx.fillStyle = '#6d5f4c'
   ctx.font = `600 15px ${SANS}`
-  ctx.fillText('JIANGXI AGRICULTURAL UNIVERSITY · EAST CAMPUS', 450, 96)
+  if (card.kicker) ctx.fillText(card.kicker, 450, 96)
 
   ctx.fillStyle = '#2b241c'
   ctx.font = `700 62px ${SERIF}`
@@ -184,7 +184,7 @@ function drawCard(canvas, card) {
   ctx.textAlign = 'center'
   ctx.fillStyle = 'rgba(109, 95, 76, 0.8)'
   ctx.font = `500 17px ${SANS}`
-  ctx.fillText('江农第一站 · 校园探索手册', 450, 1204)
+  ctx.fillText(card.footerText, 450, 1204)
 
   // 右下角小印章
   ctx.save()
@@ -196,8 +196,8 @@ function drawCard(canvas, card) {
   ctx.fillStyle = 'rgba(163, 58, 44, 0.75)'
   ctx.font = `700 22px ${SERIF}`
   ctx.textAlign = 'center'
-  ctx.fillText('江农', 0, -8)
-  ctx.fillText('第一站', 0, 24)
+  ctx.fillText(card.sealTop, 0, -8)
+  ctx.fillText(card.sealBottom, 0, 24)
   ctx.restore()
 }
 
@@ -236,7 +236,7 @@ function JourneyCard({ open, onClose, data }) {
     if (!poster) return
     const link = document.createElement('a')
     link.href = poster
-    link.download = `江农第一站纪念卡-${card.nickname}.png`
+    link.download = `${card.filePrefix}-${card.nickname}.png`
     document.body.appendChild(link)
     link.click()
     link.remove()
@@ -251,7 +251,7 @@ function JourneyCard({ open, onClose, data }) {
       >
         <div className="journey-card-modal-head">
           <div>
-            <h3>江农第一站 · 探索纪念卡</h3>
+            <h3>{card.routeName} · 探索纪念卡</h3>
             <p>路线名、三枚印章与三条校园提示都在卡上。</p>
           </div>
           <button type="button" className="modal-close" onClick={onClose} aria-label="关闭">
@@ -260,7 +260,7 @@ function JourneyCard({ open, onClose, data }) {
         </div>
 
         {poster ? (
-          <img className="journey-card-preview" src={poster} alt="江农第一站探索纪念卡" />
+          <img className="journey-card-preview" src={poster} alt={`${card.routeName}探索纪念卡`} />
         ) : (
           <div className="journey-card-preview journey-card-loading">
             {error || '纪念卡生成中…'}

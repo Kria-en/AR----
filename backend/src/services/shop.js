@@ -1,11 +1,15 @@
 // 商城参数校验与兑换前置判断，纯函数便于单测。
 const crypto = require('crypto');
 const mongoose = require('mongoose');
+const { distanceMeters, hasCoords } = require('../utils/geo');
+const { DEFAULT_CENTER } = require('./campusConfig');
 
 const MAX_NAME = 60;
 const MAX_DESCRIPTION = 200;
 const MAX_TERMS = 200;
 const CATEGORIES = ['merch', 'coupon', 'food', 'service', 'virtual'];
+// 兑换允许的校区范围：定位点距校区中心在此半径内即视为「在当前校区」
+const CAMPUS_REDEEM_RADIUS = 3000;
 // Crockford Base32：去掉易混淆的 I/L/O/U
 const CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const CODE_LENGTH = 8;
@@ -110,10 +114,49 @@ function checkRedeemEligibility({ item, points, redeemedCount }) {
   return null;
 }
 
+function formatDistance(meters) {
+  const value = Number(meters) || 0;
+  if (value < 1000) return `${Math.round(value)} 米`;
+  return `${(value / 1000).toFixed(1)} 公里`;
+}
+
+// 空值统一视为未定位，避免 null 被转成 0 度后误判为「距离过远」
+function toCoord(value) {
+  if (value === null || value === undefined || value === '') return NaN;
+  return Number(value);
+}
+
+// 兑换定位校验：只要定位落在当前校区范围内就允许兑换，返回 null 表示通过
+function checkCampusLocation({ school, coords, radius = CAMPUS_REDEEM_RADIUS }) {
+  const center = school && school.center;
+  const origin = { lat: toCoord(center && center.lat), lng: toCoord(center && center.lng) };
+  // 校区未配置中心坐标（仍是系统默认值）时不拦截，避免校区资料缺失导致完全无法兑换
+  if (!hasCoords(origin)) return null;
+  if (origin.lat === DEFAULT_CENTER.lat && origin.lng === DEFAULT_CENTER.lng) return null;
+
+  const point = { lat: toCoord(coords && coords.lat), lng: toCoord(coords && coords.lng) };
+  if (!hasCoords(point)) {
+    return {
+      code: 'LOCATION_REQUIRED',
+      message: '请先允许浏览器定位，位于当前校区范围内才能兑换'
+    };
+  }
+  const distance = distanceMeters(point, origin);
+  if (distance !== null && distance > radius) {
+    return {
+      code: 'OUT_OF_CAMPUS',
+      message: `当前定位不在校区范围内（距校区中心约 ${formatDistance(distance)}），回到校区后再兑换`
+    };
+  }
+  return null;
+}
+
 module.exports = {
   CATEGORIES,
+  CAMPUS_REDEEM_RADIUS,
   normalizeShopItem,
   checkRedeemEligibility,
+  checkCampusLocation,
   generateRedemptionCode,
   formatRedemptionCode,
   normalizeRedemptionCode,

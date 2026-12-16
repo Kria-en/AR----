@@ -1,6 +1,6 @@
 const API_BASE = '/api'
 
-import { clearAuth, getSchoolId, getToken, saveSchoolId } from './authStorage'
+import { clearAuth, getSchoolId, getToken, saveSchoolId } from './authStorage.js'
 
 // 排行榜范围参数：scope=school|province|national，province 仅省榜使用
 function scopeQuery(params) {
@@ -12,7 +12,61 @@ function scopeQuery(params) {
   return text ? `?${text}` : ''
 }
 
+// ---------- GET 短缓存：页面来回切换时直接复用最近结果，不必每次都等接口 ----------
+const GET_CACHE_TTL = 20 * 1000
+// 实时性要求高的接口用更短缓存（排行榜还有 Socket 推送兜底）
+const SHORT_CACHE_TTL = 5 * 1000
+const CACHEABLE_PATH = [
+  /^\/treasures(\?|$)/,
+  /^\/treasures\/landmarks(\?|$)/,
+  /^\/tasks(\?|$)/,
+  /^\/chapters(\?|$)/,
+  /^\/activities\/active(\?|$)/,
+  /^\/schools(\?|$)/,
+  /^\/shop\/items(\?|$)/,
+  /^\/merchants(\?|$)/,
+  /^\/leaderboard(\?|$)/
+]
+const SHORT_CACHE_PATH = [/^\/leaderboard(\?|$)/]
+// 缓存条目上限：长时间不刷新页面时也不会无限增长
+const MAX_CACHE_ENTRIES = 60
+const getCache = new Map()
+
+function rememberCache(key, value) {
+  getCache.set(key, { at: Date.now(), value })
+  if (getCache.size <= MAX_CACHE_ENTRIES) return
+  const oldest = getCache.keys().next()
+  if (!oldest.done) getCache.delete(oldest.value)
+}
+
+function cacheTtlOf(endpoint) {
+  if (!CACHEABLE_PATH.some((re) => re.test(endpoint))) return 0
+  return SHORT_CACHE_PATH.some((re) => re.test(endpoint)) ? SHORT_CACHE_TTL : GET_CACHE_TTL
+}
+
+// 缓存按「登录态 + 校区 + 接口」隔离，切换账号或校区不会串数据
+function cacheKeyOf(endpoint) {
+  return `${getToken()}|${getSchoolId()}|${endpoint}`
+}
+
+function cloneData(data) {
+  if (data === null || typeof data !== 'object') return data
+  try {
+    return structuredClone(data)
+  } catch (err) {
+    return JSON.parse(JSON.stringify(data))
+  }
+}
+
 async function request(endpoint, options = {}) {
+  const method = String(options.method || 'GET').toUpperCase()
+  const ttl = method === 'GET' ? cacheTtlOf(endpoint) : 0
+  const cacheKey = ttl > 0 ? cacheKeyOf(endpoint) : ''
+  if (cacheKey) {
+    const hit = getCache.get(cacheKey)
+    if (hit && Date.now() - hit.at < ttl) return cloneData(hit.value)
+  }
+
   const token = getToken()
   const headers = {
     'Content-Type': 'application/json',
@@ -57,6 +111,11 @@ async function request(endpoint, options = {}) {
     error.data = data
     throw error
   }
+
+  // 写操作后清空缓存，保证下一次读取拿到最新数据
+  if (method !== 'GET') getCache.clear()
+  else if (cacheKey) rememberCache(cacheKey, data)
+
   return data
 }
 
@@ -103,13 +162,24 @@ export const api = {
     register: (data) =>
       request('/auth/register', { method: 'POST', body: JSON.stringify(data) }).then(rememberSchool),
     logout: () => request('/auth/logout', { method: 'POST' }),
-    refresh: () => request('/auth/refresh', { method: 'POST' })
+    refresh: () => request('/auth/refresh', { method: 'POST' }),
+    // 忘记密码：向绑定邮箱发验证码，再用验证码换新密码
+    forgotPassword: (account) =>
+      request('/auth/password/forgot', { method: 'POST', body: JSON.stringify({ account }) }),
+    resetPassword: (data) =>
+      request('/auth/password/reset', { method: 'POST', body: JSON.stringify(data) }),
+    // 个人中心绑定邮箱：先发验证码再提交校验
+    sendEmailCode: (email) =>
+      request('/auth/email/code', { method: 'POST', body: JSON.stringify({ email }) }),
+    bindEmail: (data) =>
+      request('/auth/email/bind', { method: 'POST', body: JSON.stringify(data) })
   },
   users: {
     me: () => request('/users/me'),
     achievements: () => request('/users/me/achievements'),
     streak: () => request('/users/me/streak'),
     weekly: () => request('/users/me/weekly'),
+    pointsLog: () => request('/users/me/points-log'),
     updateProfile: (data) => request('/users/profile', { method: 'PUT', body: JSON.stringify(data) }),
     updateSchool: (schoolId) =>
       request('/users/me/school', { method: 'PUT', body: JSON.stringify({ schoolId }) }),
@@ -239,8 +309,15 @@ export const api = {
   shop: {
     items: (category) =>
       request(`/shop/items${category ? `?category=${encodeURIComponent(category)}` : ''}`),
-    redeem: (itemId) =>
-      request('/shop/redeem', { method: 'POST', body: JSON.stringify({ itemId }) }),
+    redeem: (itemId, coords) =>
+      request('/shop/redeem', {
+        method: 'POST',
+        body: JSON.stringify({
+          itemId,
+          lat: coords && coords.lat,
+          lng: coords && coords.lng
+        })
+      }),
     myRedemptions: () => request('/shop/redemptions'),
     adminRedemptions: (params = {}) => {
       const query = new URLSearchParams()

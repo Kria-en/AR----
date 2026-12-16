@@ -15,9 +15,14 @@ const { normalizeTreasurePayload } = require('../services/treasurePayload');
 const { materializeImages } = require('../services/assetStore');
 const { getActiveActivity, getActiveRaceActivity } = require('../services/activity');
 const { rewardFor } = require('../services/activityReward');
+const { cached, invalidate, DEFAULT_TTL } = require('../services/responseCache');
 const { buildRaceSnapshot } = require('../services/race');
 const { emitLeaderboardUpdate, activityRoom, emitRaceProgress } = require('../utils/realtime');
 const router = express.Router();
+
+// 列表短缓存时长：写操作会主动失效，这里只是跨实例/漏失效时的兜底
+const LIST_CACHE_TTL = DEFAULT_TTL;
+const TREASURE_CACHE_PREFIX = 'treasures:';
 
 // 把参考图/封面图统一保存为 URL（dataURL 才会被转换，云端优先）
 async function normalizeImages(payload) {
@@ -38,11 +43,16 @@ async function normalizeImages(payload) {
 // 列表接口：未设置封面时复用第一张地标参考图；参考图本身不直接返回，控制接口体积
 router.get('/', async (req, res) => {
   try {
-    const treasures = await Treasure.find({
-      isActive: true,
-      isCompetition: { $ne: true },
-      ...schoolScope(req)
-    });
+    const load = () =>
+      Treasure.find({
+        isActive: true,
+        isCompetition: { $ne: true },
+        ...schoolScope(req)
+      });
+    // 普通用户与游客看到的内容一致，走 15 秒短缓存；管理员保持实时，便于编辑后立即核对
+    const treasures = isAdminUser(req.user)
+      ? await load()
+      : await cached(`treasures:${req.schoolId || 'default'}`, LIST_CACHE_TTL, load);
     const list = treasures.map((item) => {
       const obj = item.toObject();
       const refs = Array.isArray(obj.landmarkImages) ? obj.landmarkImages.filter(Boolean) : [];
@@ -282,6 +292,7 @@ router.post('/', auth, requireAdmin, requireSchool, async (req, res) => {
     payload.schoolId = req.schoolId;
     const treasure = new Treasure(payload);
     await treasure.save();
+    invalidate(TREASURE_CACHE_PREFIX);
     res.json(treasure);
   } catch (error) {
     if (error.code === 'IMAGE_TOO_LARGE') {
@@ -307,6 +318,7 @@ router.put('/:id', auth, requireAdmin, async (req, res) => {
       { new: true }
     );
     if (!treasure) return res.status(404).json({ error: '宝藏不存在', code: 'NOT_FOUND' });
+    invalidate(TREASURE_CACHE_PREFIX);
     res.json(treasure);
   } catch (error) {
     if (error.code === 'IMAGE_TOO_LARGE') {
@@ -330,6 +342,7 @@ router.delete('/:id', auth, requireAdmin, async (req, res) => {
       treasure = await Treasure.findOneAndDelete({ _id: req.params.id });
     }
     if (!treasure) return res.status(404).json({ error: '宝藏不存在', code: 'NOT_FOUND' });
+    invalidate(TREASURE_CACHE_PREFIX);
     res.json({ message: '删除成功' });
   } catch (error) {
     res.status(500).json({ error: '删除宝藏失败' });

@@ -81,6 +81,9 @@ function Login({ setUser }) {
         </form>
 
         <p className="auth-switch">
+          <Link to="/forgot-password">忘记密码？</Link>
+        </p>
+        <p className="auth-switch">
           还没有账号？<Link to={`/register${redirect !== '/' ? `?redirect=${encodeURIComponent(redirect)}` : ''}`}>立即注册</Link>
         </p>
         <p className="auth-switch">

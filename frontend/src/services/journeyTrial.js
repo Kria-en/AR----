@@ -1,6 +1,8 @@
 // 江农第一站 · 前端共享数据
 // 站点与任务内容对齐 backend/src/data/journeyJxauFirstStop.js；
 // 远程试玩只使用本文件与本机 localStorage，不调用正式进度接口。
+import { createTrialStore, emptyTrialProgress } from './trialStore.js'
+
 export const TRY_STORAGE_KEY = 'jn_first_stop_try_v1'
 export const TRY_CAMPUS_TIPS = [
   '读懂校史先看年份：分清「创办」和「更名」，题目问的是创办时的名字。',
@@ -291,83 +293,34 @@ export function samplesForStation(stationId) {
   )
 }
 
-export function emptyTrialProgress() {
-  return { version: 1, stamps: {}, current: 0, completedAt: null, updatedAt: null }
-}
+// 官方路线（江农第一站）的本机存档：沿用原 key 与站点顺序，老存档直接可续
+const officialStore = createTrialStore({
+  storageKey: TRY_STORAGE_KEY,
+  stationIds: ROUTE_STATIONS.map((station) => station.id)
+})
+
+export { emptyTrialProgress }
 
 export function normalizeTrialProgress(raw) {
-  const base = emptyTrialProgress()
-  if (!raw || typeof raw !== 'object') return base
-  const stamps = {}
-  for (const station of ROUTE_STATIONS) {
-    const value = raw.stamps && raw.stamps[station.id]
-    if (value && typeof value === 'object') {
-      stamps[station.id] = {
-        at: value.at || null,
-        score: typeof value.score === 'number' ? value.score : null,
-        simulated: Boolean(value.simulated)
-      }
-    }
-  }
-  const current = ROUTE_STATIONS.findIndex((station) => !stamps[station.id])
-  const completed = current === -1
-  return {
-    version: 1,
-    stamps,
-    current: completed ? ROUTE_STATIONS.length : current,
-    completedAt: completed ? raw.completedAt || new Date().toISOString() : null,
-    updatedAt: raw.updatedAt || null
-  }
+  return officialStore.normalize(raw)
 }
 
 export function readTrialProgress() {
-  try {
-    const raw = localStorage.getItem(TRY_STORAGE_KEY)
-    if (!raw) return emptyTrialProgress()
-    return normalizeTrialProgress(JSON.parse(raw))
-  } catch (err) {
-    return emptyTrialProgress()
-  }
+  return officialStore.read()
 }
 
 export function writeTrialProgress(progress) {
-  const next = normalizeTrialProgress({
-    ...progress,
-    updatedAt: new Date().toISOString()
-  })
-  let persisted = true
-  try {
-    localStorage.setItem(TRY_STORAGE_KEY, JSON.stringify(next))
-  } catch (err) {
-    // 隐私模式或配额不足：当前页面继续可用，但不能声称已保存
-    persisted = false
-  }
-  return { ...next, persisted }
+  return officialStore.write(progress)
 }
 
 export function stampTrialProgress(progress, stationId, detail = {}) {
-  const next = {
-    ...progress,
-    stamps: {
-      ...(progress.stamps || {}),
-      [stationId]: {
-        at: new Date().toISOString(),
-        score: typeof detail.score === 'number' ? detail.score : null,
-        simulated: Boolean(detail.simulated)
-      }
-    }
-  }
-  return writeTrialProgress(next)
+  return officialStore.stamp(progress, stationId, detail)
 }
 
 export function clearTrialProgress() {
-  try {
-    localStorage.removeItem(TRY_STORAGE_KEY)
-  } catch (err) {
-    // 忽略存储失败
-  }
-  return emptyTrialProgress()
+  return officialStore.clear()
 }
+
 
 // 3D 宝箱在无 WebGL 环境下降级为明确标记的模拟开箱
 export function canUseWebGL() {

@@ -11,7 +11,9 @@ import EmptyState from '../components/EmptyState'
 import SharePoster from '../components/SharePoster'
 import OnboardingGuide from '../components/OnboardingGuide'
 import { isDemoUser } from '../services/roles'
-import { readTrialProgress, ROUTE_STATIONS } from '../services/journeyTrial'
+import { ROUTE_STATIONS } from '../services/journeyTrial'
+import { buildTrialRoute, isJxauSchool } from '../services/trialRoute'
+import { createTrialStore, emptyTrialProgress } from '../services/trialStore'
 import { applyImageFallback, landmarkFallback } from '../utils/image'
 import '../styles/exploration.css'
 
@@ -44,7 +46,8 @@ function Home({ user, refreshUser }) {
   const [onboardingOpen, setOnboardingOpen] = useState(false)
   const [streakDays, setStreakDays] = useState(0)
   const [tasks, setTasks] = useState([])
-  const [trialProgress, setTrialProgress] = useState(() => readTrialProgress())
+  const [trialRoute, setTrialRoute] = useState(null)
+  const [trialProgress, setTrialProgress] = useState(() => emptyTrialProgress())
   const [journeyState, setJourneyState] = useState(null)
   const schoolKey = currentSchool ? currentSchool._id : ''
 
@@ -86,10 +89,44 @@ function Home({ user, refreshUser }) {
     }
   }, [user])
 
-  // 本机试玩存档：只显示真实进度，没有存档就不显示「继续」
+  // 本机试玩存档：按当前校区的试玩路线读取，切换校区后进度不会串台
   useEffect(() => {
-    setTrialProgress(readTrialProgress())
-  }, [user])
+    if (user && !isDemoUser(user)) return undefined
+    if (!currentSchool) {
+      setTrialRoute(null)
+      setTrialProgress(emptyTrialProgress())
+      return undefined
+    }
+    let active = true
+    const load = async () => {
+      let landmarks = []
+      if (!isJxauSchool(currentSchool)) {
+        try {
+          const list = await api.treasures.landmarks()
+          landmarks = Array.isArray(list) ? list : []
+        } catch (err) {
+          landmarks = []
+        }
+      }
+      if (!active) return
+      const built = buildTrialRoute({ school: currentSchool, landmarks })
+      setTrialRoute(built)
+      if (!built || built.kind === 'insufficient') {
+        setTrialProgress(emptyTrialProgress())
+        return
+      }
+      setTrialProgress(
+        createTrialStore({
+          storageKey: built.storageKey,
+          stationIds: built.stations.map((station) => station.id)
+        }).read()
+      )
+    }
+    load()
+    return () => {
+      active = false
+    }
+  }, [currentSchool, user])
 
   // 新手引导：仅首次访问弹出，完成或跳过后写入标记
   useEffect(() => {
@@ -276,11 +313,19 @@ function Home({ user, refreshUser }) {
   const isGuest = !user
   const isDemo = isDemoUser(user)
 
+  // 校区展示名：去掉「(前湖校区)」这类括号后缀，用于品牌名与访客文案，保证切换校区后标题跟随
+  const schoolLabel = (currentSchool?.name || '').replace(/[（(][^）)]*[）)]/g, '').trim() || '校园'
+
   // 本机试玩存档：仅在确实有进度时展示继续入口，不展示虚假进度
+  const trialUnavailable = Boolean(trialRoute && trialRoute.kind === 'insufficient')
+  const trialStations =
+    trialRoute && Array.isArray(trialRoute.stations) && trialRoute.stations.length > 0
+      ? trialRoute.stations
+      : ROUTE_STATIONS
   const trialStampCount = Object.keys(trialProgress.stamps || {}).length
   const trialFinished =
-    trialStampCount >= ROUTE_STATIONS.length && Boolean(trialProgress.completedAt)
-  const trialCurrent = ROUTE_STATIONS[trialProgress.current] || null
+    trialStampCount >= trialStations.length && Boolean(trialProgress.completedAt)
+  const trialCurrent = trialStations[trialProgress.current] || null
 
   const demoJourney = journeyState && journeyState.journey ? journeyState : null
   const demoProgress = demoJourney ? demoJourney.progress : null
@@ -288,15 +333,17 @@ function Home({ user, refreshUser }) {
     ? demoJourney.stations.find((station) => station.id === demoProgress.nextStationId)
     : null
 
-  // 手册封面：访客与 demo 账号用江农三站实景照片，登录用户用自己校区的宝藏照片
-  const heroPhotoList =
-    isGuest || isDemo
-      ? ROUTE_STATIONS.map((station) => ({ src: station.image, alt: station.name }))
+  // 手册封面：demo 账号用江农三站实景照片；访客与登录用户用当前校区宝藏照片
+  const schoolPhotos = treasures
+    .slice(0, 3)
+    .map((treasure) => ({ src: coverOf(treasure), alt: treasure.name }))
+  const heroPhotoList = isDemo
+    ? ROUTE_STATIONS.map((station) => ({ src: station.image, alt: station.name }))
+    : isGuest
+      ? schoolPhotos
       : todayPick
         ? [{ src: coverOf(todayPick), alt: todayPick.name }]
-        : treasures
-            .slice(0, 3)
-            .map((treasure) => ({ src: coverOf(treasure), alt: treasure.name }))
+        : schoolPhotos
   const heroPhotos =
     heroPhotoList.length > 0
       ? heroPhotoList
@@ -305,19 +352,19 @@ function Home({ user, refreshUser }) {
   const demoDone = demoProgress ? demoProgress.completedStations : 0
   const demoTotal = demoProgress ? demoProgress.totalStations : ROUTE_STATIONS.length
   const heroDone = isDemo ? demoDone : isGuest ? trialStampCount : unlockedCount
-  const heroTotal = isDemo ? demoTotal : isGuest ? ROUTE_STATIONS.length : treasures.length
+  const heroTotal = isDemo ? demoTotal : isGuest ? trialStations.length : treasures.length
   const heroPercent = heroTotal > 0 ? Math.min(100, (heroDone / heroTotal) * 100) : 0
 
   const heroKicker = isDemo
     ? '正式路线 · 江农第一站'
     : isGuest
-      ? '江西农业大学 · 免登录体验'
+      ? `${schoolLabel} · 免登录体验`
       : `${currentSchool?.name || '我的校园'} · 实景寻宝`
 
   const heroTitle = isDemo
     ? '江农第一站'
     : isGuest
-      ? '三站走读江农'
+      ? '三站试玩路线'
       : unlockedCount > 0
         ? '继续你的校园寻宝'
         : '从校园地标开始寻宝'
@@ -331,11 +378,15 @@ function Home({ user, refreshUser }) {
           : '继续完成剩余站点'
       : '校史 · 借阅 · 找教室，集齐三枚印章'
     : isGuest
-      ? trialFinished
-        ? '三枚印章已集齐，可保存校园探索纪念卡'
-        : trialStampCount > 0
-          ? `已完成 ${trialStampCount} / ${ROUTE_STATIONS.length} 站 · 下一站${trialCurrent ? ` ${trialCurrent.shortName}` : ''}`
-          : '先贤雕像 · 图书馆 · 综合楼，集齐校史印、书海印、知行印'
+      ? trialUnavailable
+        ? `${schoolLabel}暂未开放三站试玩，可先看看校园地图`
+        : trialFinished
+          ? '三枚印章已集齐，可保存校园探索纪念卡'
+          : trialStampCount > 0
+            ? `已完成 ${trialStampCount} / ${trialStations.length} 站 · 下一站${trialCurrent ? ` ${trialCurrent.shortName}` : ''}`
+            : trialRoute && trialRoute.kind === 'school'
+              ? `三站试玩 · 按${schoolLabel}的宝藏点生成，每站一枚印章`
+              : '三站试玩 · 每站一枚印章，示例内容为「江农第一站」'
       : treasures.length > 0
         ? `已解锁 ${unlockedCount} / ${treasures.length} 处校园宝藏`
         : '管理员发布宝藏后即可开始'
@@ -356,13 +407,15 @@ function Home({ user, refreshUser }) {
       ? trialFinished
         ? '查看通关纪念卡'
         : trialStampCount > 0
-          ? `继续探索 · 第 ${Math.min(trialProgress.current + 1, ROUTE_STATIONS.length)} 站`
-          : '开始探索'
+          ? `继续探索 · 第 ${Math.min(trialProgress.current + 1, trialStations.length)} 站`
+          : trialUnavailable
+            ? '看看校园地图'
+            : '开始探索'
       : unlockedCount > 0
         ? '继续探索'
         : '开始探索'
 
-  const heroTo = isDemo ? '/journey' : isGuest ? '/try' : '/map'
+  const heroTo = isDemo ? '/journey' : isGuest ? (trialUnavailable ? '/map' : '/try') : '/map'
 
   // 三站印章：访客读本机试玩存档，demo 账号读正式路线进度
   const stampEarned = (station) =>
@@ -671,7 +724,7 @@ function Home({ user, refreshUser }) {
             寻
           </span>
           <div className="ex-brand-text">
-            <p className="ex-brand-name">江农寻宝手册</p>
+            <p className="ex-brand-name">{schoolLabel}寻宝手册</p>
             {schools.length > 1 && currentSchool ? (
               <button
                 type="button"
@@ -729,9 +782,12 @@ function Home({ user, refreshUser }) {
           </h1>
           <p className="ex-hero-sub">{heroSub}</p>
 
-          {(isGuest || isDemo) && (
-            <div className="ex-stamps" aria-label="三站印章">
-              {ROUTE_STATIONS.map((station) => (
+          {(isDemo || (isGuest && !trialUnavailable)) && (
+            <div
+              className="ex-stamps"
+              aria-label={isDemo ? '三站印章' : `三站印章（${schoolLabel}试玩路线）`}
+            >
+              {(isDemo ? ROUTE_STATIONS : trialStations).map((station) => (
                 <span
                   key={station.id}
                   className={`ex-stamp${stampEarned(station) ? ' earned' : ''}`}
@@ -842,7 +898,7 @@ function Home({ user, refreshUser }) {
               })}
             </div>
             <p className="muted" style={{ fontSize: '12px', lineHeight: 1.6, marginTop: '12px' }}>
-              访客模式可以浏览其他校区的宝藏、活动与排行榜；非本校打卡只发徽章、不加积分，商城兑换需回到本校。
+              访客模式可以浏览其他校区的宝藏、活动与排行榜；非本校打卡只发徽章、不加积分，商城兑换需定位在当前校区范围内。
             </p>
             {isVisitor && (
               <button

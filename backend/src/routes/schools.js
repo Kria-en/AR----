@@ -19,7 +19,10 @@ const { geocodeAddress } = require('../services/geocode');
 const { guessProvinceFromAddress } = require('../utils/province');
 const { invalidateSchoolCache } = require('../middleware/school');
 const { createRateLimiter } = require('../utils/rateLimit');
+const { cached, DEFAULT_TTL } = require('../services/responseCache');
 const router = express.Router();
+
+const LIST_CACHE_TTL = DEFAULT_TTL;
 
 const PUBLIC_FIELDS =
   '_id name code address province center zoom amapKey amapSecurityCode inviteCode isTemplate isActive source createdAt';
@@ -117,6 +120,22 @@ router.get('/', optionalAuth, async (req, res) => {
   try {
     const superAdmin = isSuperAdmin(req.user);
     const schoolAdmin = isAdminUser(req.user) && !superAdmin;
+    const adminView = isAdminUser(req.user);
+
+    // 普通用户与游客看到的是同一份公开列表，直接走短缓存；管理员保持实时
+    if (!adminView) {
+      const publicList = await cached('schools:public', LIST_CACHE_TTL, async () => {
+        const rows = await School.find({ isActive: true })
+          .select(PUBLIC_FIELDS)
+          .sort({ createdAt: 1 })
+          .lean();
+        const fallback = await readMapFallback();
+        return rows.map((school) =>
+          serialize(school, fallback, { includeInvite: false, includeTemplate: false })
+        );
+      });
+      return res.json(publicList);
+    }
 
     let query = { isActive: true };
     if (schoolAdmin) {
@@ -128,7 +147,6 @@ router.get('/', optionalAuth, async (req, res) => {
 
     const schools = await School.find(query).select(PUBLIC_FIELDS).sort({ createdAt: 1 }).lean();
     const fallback = await readMapFallback();
-    const adminView = isAdminUser(req.user);
     const result = schools.map((school) =>
       serialize(school, fallback, { includeInvite: adminView, includeTemplate: adminView })
     );

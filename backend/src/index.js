@@ -21,6 +21,8 @@ const { buildRaceSnapshot } = require('./services/race');
 const chat = require('./services/chat');
 const { initRedis, initRealtime, closeRedis } = require('./services/redis');
 const { UPLOAD_BASE_DIR } = require('./services/assetStore');
+const { compression } = require('./utils/compress');
+const { invalidate } = require('./services/responseCache');
 const {
   createRequestLogger,
   securityHeaders,
@@ -72,6 +74,8 @@ if (config.trustProxy) app.set('trust proxy', 1);
 app.set('io', io);
 
 app.use(securityHeaders);
+// 响应压缩：JSON 与前端构建资源走 br/gzip，移动网络下明显减少传输时间
+app.use(compression());
 app.use(createRequestLogger({ logLevel: config.logLevel }));
 // 地标参考图以 base64 DataURL 提交，需放宽请求体限制
 app.use(express.json({ limit: config.jsonBodyLimit }));
@@ -116,6 +120,12 @@ app.use('/api/system', auditWrites('system'));
 
 app.use(cors({ origin: config.corsOrigin, credentials: false }));
 
+// 写操作完成后清空只读列表缓存：避免管理员改完内容后仍读到旧列表
+app.use('/api', (req, res, next) => {
+  if (req.method !== 'GET') res.on('finish', () => invalidate());
+  next();
+});
+
 app.use('/api/auth', authRoutes);
 app.use('/api/auth', wxAuthRoutes);
 app.use('/api/users', userRoutes);
@@ -147,6 +157,11 @@ const frontendDist = path.resolve(
   process.env.FRONTEND_DIST || path.join(__dirname, '../../frontend/dist')
 );
 if (fs.existsSync(path.join(frontendDist, 'index.html'))) {
+  // 带哈希的构建资源内容不变，可长期缓存，刷新时不再重新验证
+  const assetsDir = path.join(frontendDist, 'assets');
+  if (fs.existsSync(assetsDir)) {
+    app.use('/assets', express.static(assetsDir, { maxAge: '1y', immutable: true }));
+  }
   app.use(express.static(frontendDist, { index: false, maxAge: '1h' }));
   app.get('*', (req, res, next) => {
     const blocked = ['/api', '/uploads', '/socket.io'];

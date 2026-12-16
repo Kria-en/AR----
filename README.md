@@ -196,7 +196,7 @@ AI_TIMEOUT_MS=20000
 | `/api/chapters/manage` | GET | 管理员 | 含停用章节的完整列表 |
 | `/api/chapters`、`/api/chapters/:id` | POST / PUT / DELETE | 管理员 | 章节增删改（宝藏归属校验、前置章节） |
 | `/api/shop/items` | GET | 登录 | 本校上架商品（含个人已兑数量与剩余限兑） |
-| `/api/shop/redeem` | POST | 登录 | 原子扣分扣库存兑换，返回剩余积分与兑换记录 |
+| `/api/shop/redeem` | POST | 登录 | 原子扣分扣库存兑换（需传当前定位，位于所浏览校区范围内才可兑换） |
 | `/api/shop/redemptions` | GET | 登录 | 我的兑换记录 |
 | `/api/shop/items/admin` | GET | 管理员 | 含下架商品的完整列表 |
 | `/api/shop/items`、`/api/shop/items/:id` | POST / PUT / DELETE | 管理员 | 商品增删改 |
@@ -321,6 +321,7 @@ npm run migrate:images    # base64 地标图落盘到 backend/uploads/，接口�
 - 商品按校区隔离，支持库存、每人限兑、上下架、分类（文创周边/优惠券/美食饮品/校园服务/虚拟权益）、精选与自定义排序；
 - 商城首屏为积分钱包卡（可用积分 + 去寻宝/做任务赚积分入口），下方按分类筛选，精选商品带「热门」角标并优先展示；
 - 兑换使用 `findOneAndUpdate` 原子扣分、原子扣库存，任一步失败自动回滚；
+- 兑换不做账号归属校区限制，只要浏览器定位落在当前浏览校区范围内（3 公里）即可兑换，未定位或超出范围返回 `LOCATION_REQUIRED` / `OUT_OF_CAMPUS`；
 - 驳回兑换会返还积分与库存，状态机保证只返一次；
 - 后台「积分商城」可维护商品分类、精选、排序，并对待发放记录做发放/驳回；
 - 个人中心顶部提供钱包卡入口，首页快捷入口同步保留。
@@ -360,6 +361,14 @@ npm run migrate:images    # base64 地标图落盘到 backend/uploads/，接口�
 - Service Worker 仅在生产环境注册；导航请求网络优先、失败回退缓存的 `index.html`；
 - 静态资源缓存优先，`/api`、`/uploads` 与 `/socket.io` 始终走网络；
 - 前端路由级懒加载 + 手动分块，`three`、`tensorflow`、`qrcode` 等重依赖不进入首屏；首屏核心资源 gzip 约 130KB。
+
+### 加载性能
+
+- 后端内置 `utils/compress.js`（Node 原生 zlib，无新增依赖）对 JSON 与前端构建资源做 br / gzip 压缩，SSE 等流式响应自动跳过；实测任务列表 115KB → 11.8KB；
+- 带哈希的 `/assets` 资源按 `immutable` 长期缓存，`index.html` 仍为 `no-store`，部署后不会拿到旧页面；
+- 服务端 `services/responseCache.js` 对宝藏 / 任务 / 校区等公开只读列表做 15 秒进程内短缓存，管理员请求始终实时，任意写操作完成后立即失效；
+- 前端 `services/api.js` 对同类 GET 列表做 20 秒内存缓存（排行榜 5 秒），页面来回切换直接复用最近结果，写操作成功后自动清空；
+- 个人数据、通知、聊天、后台等接口不参与缓存，避免看到过期内容。
 
 ### 判题分流
 

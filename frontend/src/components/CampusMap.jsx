@@ -62,7 +62,9 @@ function CampusMap({
         })
         try {
           map.addControl(new AMap.Scale())
-          map.addControl(new AMap.ToolBar({ position: 'RB' }))
+          // 缩放控件抬高到「附近宝藏」抽屉(handle 56px + 间距 16px)上方，避免被遮挡；
+          // 放左侧是为了避开右侧悬浮的消息/通知按钮（固定 right:16px、bottom:nav-h+16/72px）
+          map.addControl(new AMap.ToolBar({ position: { bottom: '72px', left: '10px' } }))
         } catch (err) {
           // 控件加载失败不影响地图主体
         }

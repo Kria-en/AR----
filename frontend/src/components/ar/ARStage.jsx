@@ -193,6 +193,7 @@ function ARStage({
           </div>
           <div className="ar-actions">
             <button className="btn btn-secondary" onClick={onStop}>
+              <Icon name="stop" size={16} />
               停止
             </button>
             <button className="btn btn-primary" onClick={onSwitchMode}>

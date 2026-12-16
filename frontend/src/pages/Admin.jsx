@@ -1,5 +1,7 @@
 import { Fragment, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from '../services/api'
+import Icon from '../components/Icon'
 import AdminAIPanel from '../components/AdminAIPanel'
 import SchoolPanel from '../components/admin/SchoolPanel'
 import StatsPanel from '../components/admin/StatsPanel'
@@ -67,6 +69,18 @@ function Admin({ user }) {
       <div className="page-head">
         <h1 className="page-title">后台管理</h1>
         <p className="page-sub">管理校区、宝藏、任务与运营数据</p>
+      </div>
+
+      {/* 快捷入口：核销常在学生出示二维码时使用，单独页面省去进后台翻页 */}
+      <div className="admin-quick-links">
+        <Link to="/verify" className="admin-quick-link">
+          <Icon name="scan" size={18} />
+          <span className="grow">
+            <strong>扫码核销</strong>
+            <span className="muted">扫码或输码直接核销，一步到位</span>
+          </span>
+          <Icon name="chevron" size={16} />
+        </Link>
       </div>
 
       {schools.length > 0 && (

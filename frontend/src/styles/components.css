@@ -927,23 +927,30 @@ textarea::placeholder {
   border-radius: 50%;
   animation: spin 0.9s linear infinite;
 }
+/* 错误 / 成功提示：页面是浅色暖纸底，用深色文字加左侧色条才看得清 */
 .error {
-  color: #f0d3cd;
-  padding: 11px 13px;
-  background: rgba(201, 116, 106, 0.1);
-  border: 1px solid rgba(201, 116, 106, 0.28);
+  color: #8c2a20;
+  padding: 12px 14px;
+  background: rgba(173, 64, 52, 0.15);
+  border: 1px solid rgba(173, 64, 52, 0.46);
+  border-left: 3px solid var(--danger);
   border-radius: 10px;
   margin-bottom: 16px;
-  font-size: 13px;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.55;
 }
 .success {
-  color: #dbe7d5;
-  padding: 11px 13px;
-  background: rgba(143, 174, 134, 0.1);
-  border: 1px solid rgba(143, 174, 134, 0.28);
+  color: #265c3b;
+  padding: 12px 14px;
+  background: rgba(61, 122, 74, 0.16);
+  border: 1px solid rgba(61, 122, 74, 0.46);
+  border-left: 3px solid var(--success);
   border-radius: 10px;
   margin-bottom: 16px;
-  font-size: 13px;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.55;
 }
 
 /* ---------- 列表 / 排行 ---------- */

@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../services/api'
 import { clearAuth, saveUser } from '../services/authStorage'
 import { compressImage } from '../utils/image'
+import { normalizeEmail } from '../utils/email'
 import { isAdminUser } from '../services/roles'
 import { useSchool } from '../context/SchoolContext'
 import Icon from '../components/Icon'
@@ -26,6 +27,9 @@ function Profile({ user, setUser }) {
   const [shareOpen, setShareOpen] = useState(false)
   const [avatarBusy, setAvatarBusy] = useState(false)
   const [weekly, setWeekly] = useState(null)
+  // 积分明细：收入与支出逐条展示，接口失败时保持 null 显示加载态
+  const [pointsLog, setPointsLog] = useState(null)
+  const [pointsOpen, setPointsOpen] = useState(false)
   // 无障碍字号：1 为标准，1.1 为放大；读取失败按标准处理
   const [fontScale, setFontScale] = useState(() => {
     try {
@@ -42,9 +46,24 @@ function Profile({ user, setUser }) {
     nickname: user.nickname,
     studentId: user.studentId || ''
   })
+  // 邮箱绑定：改邮箱必须走「发验证码 → 校验」两步，避免绑定到别人的邮箱
+  const [emailInput, setEmailInput] = useState(user.email || '')
+  const [emailCode, setEmailCode] = useState('')
+  const [emailCountdown, setEmailCountdown] = useState(0)
+  const [emailBusy, setEmailBusy] = useState(false)
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
 
   const isAdmin = isAdminUser(user)
+
+  // 从商城「积分明细」跳转过来时自动打开明细弹窗，打开后清掉参数避免反复弹出
+  useEffect(() => {
+    if (searchParams.get('points') !== '1') return
+    setPointsOpen(true)
+    const next = new URLSearchParams(searchParams)
+    next.delete('points')
+    setSearchParams(next, { replace: true })
+  }, [searchParams, setSearchParams])
 
   // 拉取全部成就及进度；接口异常时回退到已解锁成就
   useEffect(() => {
@@ -83,6 +102,17 @@ function Profile({ user, setUser }) {
       .catch(() => {
         if (active) setWeekly(null)
       })
+    api.users
+      .pointsLog()
+      .then((data) => {
+        if (active) setPointsLog(data && Array.isArray(data.entries) ? data : null)
+      })
+      .catch(() => {
+        // 失败时给出可重试的提示，避免一直停留在加载态
+        if (active) {
+          setPointsLog({ balance: user.points || 0, earned: 0, spent: 0, entries: [], failed: true })
+        }
+      })
     return () => {
       active = false
     }
@@ -107,19 +137,61 @@ function Profile({ user, setUser }) {
   // 打开编辑弹窗前同步最新资料
   const openEdit = () => {
     setFormData({ nickname: user.nickname, studentId: user.studentId || '' })
+    setEmailInput(user.email || '')
+    setEmailCode('')
     setEditing(true)
   }
 
-  const handleSave = async () => {
+  // 验证码重发倒计时
+  useEffect(() => {
+    if (emailCountdown <= 0) return undefined
+    const timer = setTimeout(() => setEmailCountdown((value) => value - 1), 1000)
+    return () => clearTimeout(timer)
+  }, [emailCountdown])
+
+  const pendingEmail = normalizeEmail(emailInput)
+  // 留空表示不改动邮箱；填了且与当前不一致才需要验证码
+  const emailChanged = Boolean(emailInput.trim()) && pendingEmail !== (user.email || '').toLowerCase()
+
+  const sendEmailCode = async () => {
+    if (!pendingEmail) {
+      show('请填写正确的邮箱地址', 'error')
+      return
+    }
+    setEmailBusy(true)
     try {
+      await api.auth.sendEmailCode(pendingEmail)
+      setEmailCountdown(60)
+      show('验证码已发送，请查收邮箱', 'success')
+    } catch (err) {
+      show(err.message || '验证码发送失败', 'error')
+    } finally {
+      setEmailBusy(false)
+    }
+  }
+
+  const handleSave = async () => {
+    // 邮箱有变更时先完成验证码校验，再保存其他资料
+    if (emailInput.trim() && !pendingEmail) {
+      show('邮箱格式不正确，请检查后重试', 'error')
+      return
+    }
+    if (emailChanged && emailCode.trim().length !== 6) {
+      show('请输入邮箱收到的 6 位验证码', 'error')
+      return
+    }
+    try {
+      if (emailChanged) {
+        await api.auth.bindEmail({ email: pendingEmail, code: emailCode.trim() })
+      }
       await api.users.updateProfile(formData)
-      const updatedUser = { ...user, ...formData }
+      const updatedUser = { ...user, ...formData, email: pendingEmail || user.email || '' }
       saveUser(updatedUser)
       setUser(updatedUser)
       setEditing(false)
-      show('个人信息更新成功', 'success')
+      show(emailChanged ? '邮箱已绑定，可用于找回密码' : '个人信息更新成功', 'success')
     } catch (err) {
-      show('更新失败', 'error')
+      show(err.message || '更新失败', 'error')
     }
   }
 
@@ -265,6 +337,7 @@ function Profile({ user, setUser }) {
             <div className="profile-hero-name">{user.nickname}</div>
             <div className="profile-hero-id">ID：{user.username}</div>
             {user.studentId && <div className="profile-hero-id">学号：{user.studentId}</div>}
+            {user.email && <div className="profile-hero-id">邮箱：{user.email}</div>}
           </div>
           <Icon name="chevron" size={18} className="profile-hero-arrow" />
         </div>
@@ -365,6 +438,44 @@ function Profile({ user, setUser }) {
                 onChange={(e) => setFormData({ ...formData, studentId: e.target.value })}
               />
             </div>
+            <div className="input-group">
+              <label>邮箱{user.email ? '（已绑定，可换绑）' : '（绑定后可找回密码）'}</label>
+              <div className="row" style={{ gap: '8px' }}>
+                <input
+                  type="email"
+                  className="grow"
+                  value={emailInput}
+                  onChange={(e) => {
+                    setEmailInput(e.target.value)
+                    setEmailCode('')
+                  }}
+                  placeholder="例如 stu001@example.com"
+                  autoComplete="email"
+                />
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={sendEmailCode}
+                  disabled={emailBusy || emailCountdown > 0 || !pendingEmail || !emailChanged}
+                >
+                  {emailCountdown > 0 ? `${emailCountdown} 秒后重发` : emailBusy ? '发送中…' : '发送验证码'}
+                </button>
+              </div>
+              {emailChanged && (
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={emailCode}
+                  onChange={(e) => setEmailCode(e.target.value)}
+                  placeholder="请输入邮箱收到的 6 位验证码"
+                  style={{ marginTop: '8px' }}
+                />
+              )}
+              <span className="upload-hint">
+                忘记密码时可凭此邮箱接收验证码重置密码；换绑需先验证新邮箱。
+              </span>
+            </div>
             <div className="grid-2">
               <button className="btn btn-secondary" onClick={() => setEditing(false)}>
                 取消
@@ -403,6 +514,14 @@ function Profile({ user, setUser }) {
           </span>
           <span>分享海报</span>
         </button>
+        {isAdmin && (
+          <Link to="/verify" className="profile-quick">
+            <span className="profile-quick-icon">
+              <Icon name="scan" size={19} />
+            </span>
+            <span>核销台</span>
+          </Link>
+        )}
       </div>
 
       {!isAdmin && schools.length > 1 && (
@@ -421,7 +540,7 @@ function Profile({ user, setUser }) {
               ))}
             </select>
             <div className="upload-hint" style={{ marginTop: '6px' }}>
-              访客模式可以浏览其他校区的宝藏、活动与排行榜；非本校打卡只发徽章、不加积分，商城兑换需回到本校。
+              访客模式可以浏览其他校区的宝藏、活动与排行榜；非本校打卡只发徽章、不加积分，商城兑换需定位在当前校区范围内。
             </div>
             {isVisitor && (
               <button
@@ -437,17 +556,26 @@ function Profile({ user, setUser }) {
         </div>
       )}
 
-      <Link to="/shop" className="profile-wallet mb-16">
+      <div className="profile-wallet mb-16">
         <span>
           <span className="muted" style={{ fontSize: '12px' }}>
             我的积分
           </span>
           <strong className="profile-wallet-points">{user.points || 0}</strong>
         </span>
-        <span className="btn btn-secondary btn-sm">
-          <Icon name="gift" size={15} /> 积分商城 <Icon name="chevron" size={13} />
+        <span className="row" style={{ gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setPointsOpen(true)}
+          >
+            <Icon name="list" size={15} /> 积分明细
+          </button>
+          <Link to="/shop" className="btn btn-secondary btn-sm">
+            <Icon name="gift" size={15} /> 积分商城 <Icon name="chevron" size={13} />
+          </Link>
         </span>
-      </Link>
+      </div>
 
       <div className="card">
         <h3 className="card-title">
@@ -627,6 +755,74 @@ function Profile({ user, setUser }) {
           achievement: achievements.find((item) => item.unlocked)?.name || ''
         }}
       />
+
+      {pointsOpen && (
+        <div className="modal-backdrop" onClick={() => setPointsOpen(false)}>
+          <div className="modal" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-head">
+              <h3 style={{ fontSize: '17px' }}>积分明细</h3>
+              <button
+                className="modal-close"
+                onClick={() => setPointsOpen(false)}
+                aria-label="关闭"
+              >
+                <Icon name="close" size={18} />
+              </button>
+            </div>
+            <div className="shop-stats" style={{ marginBottom: '12px' }}>
+              <div className="shop-stat">
+                <span>当前积分</span>
+                <strong>{pointsLog ? pointsLog.balance : user.points || 0}</strong>
+              </div>
+              <div className="shop-stat">
+                <span>累计获得</span>
+                <strong>{pointsLog ? pointsLog.earned : 0}</strong>
+              </div>
+              <div className="shop-stat">
+                <span>累计消耗</span>
+                <strong>{pointsLog ? pointsLog.spent : 0}</strong>
+              </div>
+            </div>
+            {!pointsLog ? (
+              <p className="muted" style={{ fontSize: '13px' }}>
+                正在加载积分明细…
+              </p>
+            ) : pointsLog.failed ? (
+              <p className="muted" style={{ fontSize: '13px' }}>
+                积分明细加载失败，请稍后重新打开个人中心。
+              </p>
+            ) : pointsLog.entries.length === 0 ? (
+              <EmptyState
+                icon="gift"
+                title="暂无积分记录"
+                text="解锁宝藏、完成任务、活动签到都会记录在这里"
+              />
+            ) : (
+              <div className="points-log-list">
+                {pointsLog.entries.map((entry) => (
+                  <div key={entry.id} className="points-log-row">
+                    <div className="grow">
+                      <div className="rank-name">
+                        {entry.detail ? `${entry.title} · ${entry.detail}` : entry.title}
+                      </div>
+                      <div className="rank-sub">
+                        {new Date(entry.createdAt).toLocaleString('zh-CN', { hour12: false })}
+                      </div>
+                    </div>
+                    <strong
+                      className="points-log-value"
+                      style={{ color: entry.points >= 0 ? 'var(--success)' : 'var(--danger)' }}
+                    >
+                      {entry.points >= 0 ? '+' : ''}
+                      {entry.points}
+                    </strong>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

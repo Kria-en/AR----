@@ -5,18 +5,67 @@ const Redemption = require('../models/Redemption');
 const Merchant = require('../models/Merchant');
 const EventLog = require('../models/EventLog');
 const User = require('../models/User');
+const Notification = require('../models/Notification');
 const { auth, optionalAuth, requireAdmin } = require('../middleware/auth');
 const { requireSchool, schoolScope } = require('../middleware/school');
+const { userRoom } = require('../utils/realtime');
 const {
   normalizeShopItem,
   checkRedeemEligibility,
+  checkCampusLocation,
   CATEGORIES,
   generateRedemptionCode,
   normalizeRedemptionCode,
   isCodeExpired
 } = require('../services/shop');
 const { evaluateAchievements } = require('../utils/achievements');
+const { materializeImages } = require('../services/assetStore');
 const router = express.Router();
+
+// 商品图：前端上传的 DataURL 落盘为可访问 URL，已是 URL 的保持原样
+async function resolveItemImage(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  if (!raw.startsWith('data:image/')) return raw.slice(0, 500);
+  const [url] = await materializeImages([raw]);
+  return url || '';
+}
+
+function redemptionUserId(redemption) {
+  const value = redemption && redemption.userId;
+  if (!value) return null;
+  return typeof value === 'object' && value._id ? value._id : value;
+}
+
+// 兑换状态变化时提醒用户：站内通知 + 实时推送给本人（只刷自己的铃铛）
+function notifyRedemptionStatus(req, redemption, status) {
+  const userId = redemptionUserId(redemption);
+  if (!userId) return;
+  const approved = status === 'fulfilled';
+  const itemName = redemption.itemName || '兑换商品';
+  const timeText = new Date().toLocaleString('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    hour12: false
+  });
+  const title = approved ? `兑换已核销：${itemName}` : `兑换已驳回：${itemName}`;
+  const content = approved
+    ? `${redemption.merchantName ? `核销门店：${redemption.merchantName}。` : ''}核销时间：${timeText}。兑换码已失效，可在商城「我的兑换」里查看。`
+    : `本次兑换消耗的 ${redemption.cost || 0} 积分与库存已返还，可在商城「我的兑换」里查看。`;
+  Notification.create({
+    schoolId: redemption.schoolId,
+    title: String(title).slice(0, 60),
+    content: String(content).slice(0, 500),
+    type: 'system',
+    link: '/shop',
+    toId: userId,
+    createdBy: req.user ? req.user._id : null
+  })
+    .then((item) => {
+      const io = req.app.get('io');
+      if (io) io.to(userRoom(userId)).emit('notification:new', { title: item.title });
+    })
+    .catch(() => {});
+}
 
 // 生成兑换码并写入记录；唯一索引冲突时自动重试
 async function createRedemptionWithCode(doc) {
@@ -118,12 +167,13 @@ router.get('/redemptions', auth, async (req, res) => {
 
 router.post('/redeem', auth, requireSchool, async (req, res) => {
   try {
-    // 访客模式不允许跨校消费积分，避免「A 校赚分、B 校花分」
-    if (req.isVisitor) {
-      return res.status(403).json({
-        error: '当前为访客模式，请回到本校后再兑换',
-        code: 'VISITOR_FORBIDDEN'
-      });
+    // 兑换不限账号归属校区，只要当前定位落在浏览校区范围内即可
+    const campusProblem = checkCampusLocation({
+      school: req.school,
+      coords: { lat: req.body && req.body.lat, lng: req.body && req.body.lng }
+    });
+    if (campusProblem) {
+      return res.status(403).json({ error: campusProblem.message, code: campusProblem.code });
     }
     const itemId = req.body && req.body.itemId;
     if (!mongoose.isValidObjectId(itemId)) {
@@ -244,7 +294,11 @@ router.post('/items', auth, requireAdmin, requireSchool, async (req, res) => {
         return res.status(400).json({ error: '商户不存在', code: 'INVALID_MERCHANT' });
       }
     }
-    const item = await ShopItem.create({ ...result.value, schoolId: req.schoolId });
+    const item = await ShopItem.create({
+      ...result.value,
+      image: await resolveItemImage(result.value.image),
+      schoolId: req.schoolId
+    });
     res.json(item);
   } catch (error) {
     res.status(500).json({ error: '创建商品失败' });
@@ -268,7 +322,7 @@ router.put('/items/:id', auth, requireAdmin, async (req, res) => {
     }
     const item = await ShopItem.findOneAndUpdate(
       { _id: req.params.id, ...schoolScope(req) },
-      result.value,
+      { ...result.value, image: await resolveItemImage(result.value.image) },
       { new: true }
     );
     if (!item) return res.status(404).json({ error: '商品不存在', code: 'NOT_FOUND' });
@@ -358,6 +412,7 @@ router.post('/redemptions/verify', auth, requireAdmin, requireSchool, async (req
     if (!updated) {
       return res.status(409).json({ error: '该兑换码已核销', code: 'NOT_PENDING' });
     }
+    notifyRedemptionStatus(req, updated, 'fulfilled');
     res.json({ message: '核销成功', redemption: updated });
   } catch (error) {
     res.status(500).json({ error: '核销失败' });
@@ -508,6 +563,7 @@ router.post('/redemptions/:id/fulfill', auth, requireAdmin, async (req, res) => 
     if (!redemption) {
       return res.status(404).json({ error: '记录不存在或已处理', code: 'NOT_PENDING' });
     }
+    notifyRedemptionStatus(req, redemption, 'fulfilled');
     res.json(redemption);
   } catch (error) {
     res.status(500).json({ error: '核销失败' });
@@ -527,6 +583,7 @@ router.post('/redemptions/:id/reject', auth, requireAdmin, async (req, res) => {
     }
     await User.updateOne({ _id: redemption.userId }, { $inc: { points: redemption.cost } });
     await ShopItem.updateOne({ _id: redemption.itemId }, { $inc: { stock: 1 } });
+    notifyRedemptionStatus(req, redemption, 'rejected');
     res.json(redemption);
   } catch (error) {
     res.status(500).json({ error: '驳回失败' });

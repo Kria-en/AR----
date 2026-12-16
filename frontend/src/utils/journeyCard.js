@@ -2,6 +2,11 @@
 export const JOURNEY_CARD_WIDTH = 900
 export const JOURNEY_CARD_HEIGHT = 1280
 
+// 官方示例卡的默认文案；其他校区的试玩卡会传入自己的文案覆盖
+const DEFAULT_KICKER = 'JIANGXI AGRICULTURAL UNIVERSITY · EAST CAMPUS'
+const DEFAULT_SEAL_TOP = '江农'
+const DEFAULT_SEAL_BOTTOM = '第一站'
+
 const clampText = (value, max) => {
   const text = String(value === undefined || value === null ? '' : value).trim()
   return text.length > max ? `${text.slice(0, max - 1)}…` : text
@@ -36,7 +41,22 @@ export function normalizeJourneyCard(input = {}) {
     schoolName: clampText(input.schoolName || '江西农业大学 · 东区', 20),
     dateText: clampText(input.dateText || formatDate(input.completedAt), 24),
     stamps,
-    tips
+    tips,
+    // 卡面文案：官方示例卡保持原样，其他校区按路线传入自己的文案
+    kicker:
+      input.kicker === undefined
+        ? DEFAULT_KICKER
+        : clampText(input.kicker || '', 64),
+    footerText: clampText(
+      input.footerText || `${clampText(input.routeName || '江农第一站', 20)} · 校园探索手册`,
+      40
+    ),
+    sealTop: clampText(input.sealTop || DEFAULT_SEAL_TOP, 4),
+    sealBottom: clampText(input.sealBottom || DEFAULT_SEAL_BOTTOM, 6),
+    filePrefix: clampText(
+      input.filePrefix || `${clampText(input.routeName || '江农第一站', 20)}纪念卡`,
+      30
+    )
   }
 }
 

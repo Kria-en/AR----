@@ -1,20 +1,15 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import Icon from '../components/Icon'
 import StationGuide from '../components/StationGuide'
 import JourneyCard from '../components/JourneyCard'
 import { sfx, vibrate } from '../services/audio'
 import { LandmarkMatcher, INPUT_SIZE } from '../services/landmarkRecognizer'
-import {
-  ROUTE_STATIONS,
-  TRY_CAMPUS_TIPS,
-  samplesForStation,
-  stationLandmark,
-  readTrialProgress,
-  stampTrialProgress,
-  clearTrialProgress,
-  canUseWebGL
-} from '../services/journeyTrial'
+import { stationLandmark, canUseWebGL } from '../services/journeyTrial'
+import { emptyTrialProgress, createTrialStore } from '../services/trialStore'
+import { buildTrialRoute, isJxauSchool } from '../services/trialRoute'
+import { useSchool } from '../context/SchoolContext'
+import { api } from '../services/api'
 
 const ARModelViewer = lazy(() => import('../components/ARModelViewer'))
 
@@ -106,6 +101,10 @@ function StationMaterial({ content }) {
           </ol>
         )}
 
+        {content.type === 'brief' && (
+          <p className="try-material-text">{content.text}</p>
+        )}
+
         {content.type === 'catalog' && (
           <>
             <dl className="try-material-fields">
@@ -146,11 +145,11 @@ function StationMaterial({ content }) {
 
 // 公开试玩：无需登录、相机或定位；识别、开箱、答题全部在本机完成
 function TryTrial() {
-  const [initialProgress] = useState(() => readTrialProgress())
-  const [progress, setProgress] = useState(initialProgress)
-  const [phase, setPhase] = useState(
-    initialProgress.current >= ROUTE_STATIONS.length ? 'complete' : 'pick'
-  )
+  const navigate = useNavigate()
+  const { currentSchool, loading: schoolLoading } = useSchool()
+  const [route, setRoute] = useState(null)
+  const [progress, setProgress] = useState(() => emptyTrialProgress())
+  const [phase, setPhase] = useState('loading')
   const [stepIndex, setStepIndex] = useState(0)
   const [selectedId, setSelectedId] = useState('')
   const [result, setResult] = useState(null)
@@ -166,11 +165,62 @@ function TryTrial() {
   const [cardOpen, setCardOpen] = useState(false)
   const [overviewOpen, setOverviewOpen] = useState(false)
   const [storageWarning, setStorageWarning] = useState('')
-  const [showResume, setShowResume] = useState(
-    Object.keys(initialProgress.stamps || {}).length > 0 &&
-      initialProgress.current < ROUTE_STATIONS.length
-  )
+  const [showResume, setShowResume] = useState(false)
   const [webglOk] = useState(() => canUseWebGL())
+
+  const stations = route && Array.isArray(route.stations) ? route.stations : []
+  const store = useMemo(
+    () =>
+      route && route.kind !== 'insufficient'
+        ? createTrialStore({
+            storageKey: route.storageKey,
+            stationIds: route.stations.map((station) => station.id)
+          })
+        : null,
+    [route]
+  )
+
+  // 按当前校区生成试玩路线：江农沿用官方三站，其他校区用本校宝藏点生成
+  useEffect(() => {
+    if (schoolLoading) return undefined
+    let active = true
+    setPhase('loading')
+
+    const load = async () => {
+      let landmarks = []
+      if (currentSchool && !isJxauSchool(currentSchool)) {
+        try {
+          const list = await api.treasures.landmarks()
+          landmarks = Array.isArray(list) ? list : []
+        } catch (err) {
+          landmarks = []
+        }
+      }
+      if (!active) return
+      const built = buildTrialRoute({ school: currentSchool, landmarks })
+      if (!built || built.kind === 'insufficient') {
+        setRoute(built)
+        setPhase('unavailable')
+        return
+      }
+      const initial = createTrialStore({
+        storageKey: built.storageKey,
+        stationIds: built.stations.map((station) => station.id)
+      }).read()
+      setRoute(built)
+      setProgress(initial)
+      setShowResume(
+        Object.keys(initial.stamps || {}).length > 0 &&
+          initial.current < built.stations.length
+      )
+      setPhase(initial.current >= built.stations.length ? 'complete' : 'pick')
+    }
+
+    load()
+    return () => {
+      active = false
+    }
+  }, [schoolLoading, currentSchool])
 
   const matcherRef = useRef(null)
   const preparingRef = useRef(null)
@@ -184,9 +234,20 @@ function TryTrial() {
   const submittingRef = useRef(false)
   const navigatingRef = useRef(false)
 
-  const current = ROUTE_STATIONS[progress.current] || null
+  // 切换校区（试玩路线变化）后，旧的参考向量库立即作废
+  useEffect(() => {
+    if (!matcherRef.current) return
+    try {
+      matcherRef.current.dispose()
+    } catch (err) {
+      // 忽略释放失败
+    }
+    matcherRef.current = null
+  }, [route && route.storageKey])
+
+  const current = stations[progress.current] || null
   const step = current ? current.steps[stepIndex] || current.steps[0] : null
-  const samples = current ? samplesForStation(current.id) : []
+  const samples = current && route ? route.samplesFor(current.id) : []
   const selectedSample = samples.find((sample) => sample.id === selectedId) || null
 
   const clearTimer = useCallback(() => {
@@ -227,7 +288,7 @@ function TryTrial() {
     if (matcherRef.current) return matcherRef.current
     if (preparingRef.current) return preparingRef.current
     setPrepareInfo({ phase: 'model', message: '正在准备本地识别模型…' })
-    const matcher = new LandmarkMatcher(ROUTE_STATIONS.map(stationLandmark))
+    const matcher = new LandmarkMatcher(stations.map(stationLandmark))
     const task = (async () => {
       try {
         const ready = await matcher.prepare((info) => setPrepareInfo(info))
@@ -247,7 +308,7 @@ function TryTrial() {
     })()
     preparingRef.current = task
     return task
-  }, [])
+  }, [stations])
 
   const resetRound = () => {
     cancelRound()
@@ -370,7 +431,7 @@ function TryTrial() {
   }
 
   const submitAnswer = () => {
-    if (!current || !step || answerIndex === null) return
+    if (!current || !step || answerIndex === null || !store) return
     if (submittingRef.current) return
     if (answerIndex !== step.answer) {
       setAnswerError(`答案不对。${step.wrongFeedback || '再看看下面的线索后重试。'}`)
@@ -385,7 +446,7 @@ function TryTrial() {
         sfx.hit()
         vibrate([20, 30, 40])
       } else {
-        const nextProgress = stampTrialProgress(progress, current.id, {
+        const nextProgress = store.stamp(progress, current.id, {
           score: result ? result.score : null,
           simulated: Boolean(result && result.simulated)
         })
@@ -414,14 +475,14 @@ function TryTrial() {
     if (navigatingRef.current) return
     navigatingRef.current = true
     resetRound()
-    setPhase(progress.current >= ROUTE_STATIONS.length ? 'complete' : 'pick')
+    setPhase(progress.current >= stations.length ? 'complete' : 'pick')
     navigatingRef.current = false
   }
 
   const restart = () => {
     if (navigatingRef.current) return
     navigatingRef.current = true
-    const empty = clearTrialProgress()
+    const empty = store ? store.clear() : emptyTrialProgress()
     setProgress(empty)
     setLastStamp(null)
     setConfirmRestart(false)
@@ -454,6 +515,12 @@ function TryTrial() {
     setOverviewOpen(false)
   }
 
+  // 试玩页隐藏了底部导航，必须有明确的返回入口：有站内历史回上一页，直接进来则回首页
+  const goBack = () => {
+    if (window.history.state && window.history.state.idx > 0) navigate(-1)
+    else navigate('/')
+  }
+
   const renderResume = () => {
     if (!showResume) return null
     return (
@@ -468,7 +535,7 @@ function TryTrial() {
 
   const renderRail = () => (
     <div className="try-rail" aria-label="三站试玩进度">
-      {ROUTE_STATIONS.map((station) => {
+      {stations.map((station) => {
         const done = Boolean(progress.stamps[station.id])
         const active = current && station.id === current.id
         return (
@@ -674,6 +741,33 @@ function TryTrial() {
     )
   }
 
+  // 本校宝藏点不足 3 处时给出明确说明，避免误以为还是江农示例
+  const renderUnavailable = () => {
+    const label =
+      (route && route.schoolLabel) || (currentSchool && currentSchool.name) || '本校区'
+    const count = route && typeof route.count === 'number' ? route.count : 0
+    return (
+      <section className="try-panel try-center">
+        <div className="try-result-icon try-result-icon-bad">
+          <Icon name="lock" size={24} />
+        </div>
+        <h3>{label}暂未开放三站试玩</h3>
+        <p className="muted">
+          试玩按当前校区的宝藏点生成，需要至少 3 处带地标参考图的宝藏点（当前可用 {count} 处）。
+          可以先在地图上浏览本校区，或切换到已开放的校区再体验。
+        </p>
+        <div className="try-actions try-center-actions">
+          <Link to="/" className="btn btn-primary">
+            返回首页
+          </Link>
+          <Link to="/map" className="btn btn-secondary">
+            看看校园地图
+          </Link>
+        </div>
+      </section>
+    )
+  }
+
   const renderError = () => {
     const errorInfo = recognizeError || { code: 'model', message: '' }
     const titles = {
@@ -861,8 +955,8 @@ function TryTrial() {
   const renderStamped = () => {
     if (!lastStamp) return null
     const station = lastStamp.station
-    const isLast = progress.current >= ROUTE_STATIONS.length
-    const nextStation = ROUTE_STATIONS[progress.current] || null
+    const isLast = progress.current >= stations.length
+    const nextStation = stations[progress.current] || null
     return (
       <section className="try-panel try-center">
         <StampSeal station={station} />
@@ -898,10 +992,12 @@ function TryTrial() {
   const renderComplete = () => (
     <section className="try-panel try-center">
       <span className="try-complete-mark">三站通关</span>
-      <h2>你已经走完江农第一站</h2>
-      <p className="muted">先贤雕像、东区图书馆、东区综合楼，三枚印章都已盖好。</p>
+      <h2>你已经走完{route ? route.routeName : '这条试玩路线'}</h2>
+      <p className="muted">
+        {stations.map((station) => station.shortName).join('、')}，三枚印章都已盖好。
+      </p>
       <div className="try-stamp-row">
-        {ROUTE_STATIONS.map((station) => (
+        {stations.map((station) => (
           <div key={station.id} className="try-stamp-item">
             <StampSeal station={station} size="sm" />
             <span>{station.shortName}</span>
@@ -942,6 +1038,9 @@ function TryTrial() {
           <button type="button" className="btn btn-secondary" onClick={openOverview}>
             试玩路线概览
           </button>
+          <Link to="/" className="btn btn-secondary">
+            返回首页
+          </Link>
         </div>
       )}
 
@@ -949,15 +1048,20 @@ function TryTrial() {
         open={cardOpen}
         onClose={() => setCardOpen(false)}
         data={{
-          routeName: '江农第一站',
+          routeName: route ? route.routeName : '三站试玩',
           subtitle: '新生校园探索手册 · 远程试玩',
           nickname: '远程试玩体验官',
-          schoolName: '江西农业大学 · 东区',
-          stamps: ROUTE_STATIONS.map((station) => ({
+          schoolName: route ? route.schoolName : '',
+          stamps: stations.map((station) => ({
             glyph: station.stamp.glyph,
             label: station.stamp.label
           })),
-          tips: TRY_CAMPUS_TIPS,
+          tips: route ? route.tips : [],
+          kicker: route && route.cardMeta ? route.cardMeta.kicker : '',
+          footerText: route && route.cardMeta ? route.cardMeta.footerText : '',
+          sealTop: route && route.cardMeta ? route.cardMeta.sealTop : '',
+          sealBottom: route && route.cardMeta ? route.cardMeta.sealBottom : '',
+          filePrefix: route && route.cardMeta ? route.cardMeta.filePrefix : '',
           // 使用首次通关时间，隔天重新打开不会变成当天
           completedAt: progress.completedAt || undefined
         }}
@@ -978,10 +1082,11 @@ function TryTrial() {
             </button>
           </div>
           <p className="muted try-overview-note">
-            这是免登录的试玩路线「江农第一站」，进度只保存在当前浏览器。
+            这是免登录的试玩路线「{route ? route.routeName : '三站试玩'}
+            」，进度只保存在当前浏览器。
           </p>
           <ol className="try-overview-list">
-            {ROUTE_STATIONS.map((station) => {
+            {stations.map((station) => {
               const done = Boolean(progress.stamps[station.id])
               const active = current && station.id === current.id && !done
               const state = done ? '已完成' : active ? '当前' : '待解锁'
@@ -1047,7 +1152,15 @@ function TryTrial() {
       <div className="try-shell">
         <header className="try-hero">
           <div className="try-hero-top">
-            <span className="try-eyebrow">江农第一站 · 远程试玩</span>
+            <div className="try-hero-left">
+              <button type="button" className="try-hero-back" onClick={goBack} aria-label="返回">
+                <Icon name="chevron" size={14} />
+                <span>返回</span>
+              </button>
+              <span className="try-eyebrow">
+                {route ? `${route.routeName} · 远程试玩` : '三站试玩 · 远程体验'}
+              </span>
+            </div>
             <button type="button" className="try-hero-link" onClick={openOverview}>
               试玩路线概览 <Icon name="chevron" size={13} />
             </button>
@@ -1076,6 +1189,15 @@ function TryTrial() {
         {renderResume()}
         {storageWarning && <p className="try-small-note try-warn">{storageWarning}</p>}
 
+        {phase === 'loading' && (
+          <section className="try-panel try-center">
+            <div className="spinner" />
+            <p className="muted" style={{ marginTop: '12px' }}>
+              正在读取{currentSchool ? currentSchool.name : '当前校区'}的试玩路线…
+            </p>
+          </section>
+        )}
+        {phase === 'unavailable' && renderUnavailable()}
         {phase === 'pick' && renderPick()}
         {phase === 'preparing' && renderPreparing()}
         {phase === 'negative' && renderNegative()}

@@ -105,6 +105,10 @@ body:has(.exploration) .nav-chat {
   font-size: 15px;
   font-weight: 700;
   letter-spacing: 0.03em;
+  /* 品牌名跟随校区，校区全名较长时单行省略，不撑破顶栏 */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .ex-school {
   position: relative;
@@ -204,12 +208,12 @@ body:has(.exploration) .nav-chat {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 2px;
-  height: 128px;
+  height: 176px;
   background: #1c2a22;
 }
 .ex-hero-media-1 {
   grid-template-columns: 1fr;
-  height: 150px;
+  height: 196px;
 }
 .ex-hero-media-2 {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -222,11 +226,28 @@ body:has(.exploration) .nav-chat {
 }
 .ex-hero-sheet {
   position: relative;
-  margin-top: -12px;
-  padding: 14px 15px 16px;
+  margin-top: -28px;
+  padding: 22px 15px 16px;
   border-radius: 14px 14px 0 0;
-  border-top: 1px dashed var(--ex-line-strong);
+  border-top: 1px dashed rgba(33, 78, 60, 0.22);
+  /* 毛玻璃只压在照片下沿一条窄带，保证封面照片本身清晰可见 */
   background: var(--ex-paper);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 252, 245, 0.28) 0%,
+    rgba(255, 252, 245, 0.6) 16%,
+    rgba(255, 252, 245, 0.88) 38%,
+    rgba(255, 252, 245, 0.98) 60%,
+    #fffcf5 100%
+  );
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  backdrop-filter: blur(12px) saturate(150%);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  /* 不支持毛玻璃的浏览器回退为纯纸面，避免文字压在照片上看不清 */
+  .ex-hero-sheet {
+    background: var(--ex-paper);
+  }
 }
 .ex-kicker {
   display: inline-block;
@@ -615,8 +636,16 @@ body:has(.exploration) .nav-chat {
 .exploration-map {
   display: flex;
   flex-direction: column;
-  height: calc(100vh - var(--nav-h) - var(--safe-bottom));
-  height: calc(100dvh - var(--nav-h) - var(--safe-bottom));
+  /* 用 fixed + top/bottom 替代 vh/dvh 高度计算：
+     移动端 100vh 包含地址栏区域，会使地图延伸到导航栏后面，
+     导致「附近宝藏」抽屉被底部导航遮挡。fixed 定位直接相对可视视口，不受 vh 兼容性问题影响。 */
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--nav-h) + var(--safe-bottom));
+  max-width: 480px;
+  margin: 0 auto;
   padding: 0;
   overflow: hidden;
   background: var(--ex-bg);

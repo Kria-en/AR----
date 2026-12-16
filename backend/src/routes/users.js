@@ -116,6 +116,86 @@ router.get('/me/weekly', auth, async (req, res) => {
   }
 });
 
+const POINTS_LOG_TITLES = {
+  unlock: '解锁宝藏',
+  answer: '完成答题任务',
+  checkin: '活动签到',
+  invite: '邀请好友奖励'
+};
+
+// 积分明细：收入来自解锁 / 答题 / 签到 / 邀请，支出为商城兑换；读取失败不影响个人中心
+router.get('/me/points-log', auth, async (req, res) => {
+  try {
+    const [logs, redemptions, earnedRows, spentRows] = await Promise.all([
+      EventLog.find({
+        userId: req.user._id,
+        type: { $in: ['unlock', 'answer', 'checkin', 'invite'] },
+        points: { $ne: 0 }
+      })
+        .sort({ createdAt: -1 })
+        .limit(60)
+        .select('type points treasureId createdAt')
+        .lean(),
+      Redemption.find({ userId: req.user._id, status: { $ne: 'rejected' } })
+        .sort({ createdAt: -1 })
+        .limit(40)
+        .select('itemName cost createdAt')
+        .lean(),
+      EventLog.aggregate([
+        { $match: { userId: new mongoose.Types.ObjectId(req.user._id), points: { $gt: 0 } } },
+        { $group: { _id: null, total: { $sum: '$points' } } }
+      ]),
+      Redemption.aggregate([
+        {
+          $match: {
+            userId: new mongoose.Types.ObjectId(req.user._id),
+            status: { $ne: 'rejected' }
+          }
+        },
+        { $group: { _id: null, total: { $sum: '$cost' } } }
+      ])
+    ]);
+
+    // 宝藏名称用于「解锁宝藏 · 图书馆」这类可读文案，缺失时只显示类型
+    const treasureIds = logs.map((log) => log.treasureId).filter(Boolean);
+    const treasures = treasureIds.length
+      ? await Treasure.find({ _id: { $in: treasureIds } }).select('name').lean()
+      : [];
+    const treasureNames = new Map(treasures.map((item) => [String(item._id), item.name]));
+
+    const entries = [
+      ...logs.map((log) => ({
+        id: `log-${log._id}`,
+        type: log.type,
+        title: POINTS_LOG_TITLES[log.type] || '积分变动',
+        // 解锁记录附带宝藏名称，方便用户回忆是哪一次寻宝
+        detail: log.type === 'unlock' ? treasureNames.get(String(log.treasureId)) || '' : '',
+        points: Number(log.points) || 0,
+        createdAt: log.createdAt
+      })),
+      ...redemptions.map((row) => ({
+        id: `redeem-${row._id}`,
+        type: 'redeem',
+        title: '积分商城兑换',
+        detail: row.itemName || '',
+        points: -(Number(row.cost) || 0),
+        createdAt: row.createdAt
+      }))
+    ]
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .slice(0, 60);
+
+    res.json({
+      balance: Number(req.user.points) || 0,
+      earned: earnedRows.length ? earnedRows[0].total : 0,
+      spent: spentRows.length ? spentRows[0].total : 0,
+      entries
+    });
+  } catch (error) {
+    res.status(500).json({ error: '获取积分明细失败' });
+  }
+});
+
 // 切换所属校区（积分与成就全局保留，排行榜按校区统计）
 router.put('/me/school', auth, async (req, res) => {
   try {

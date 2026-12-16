@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from
 import { lazy, Suspense, useState, useEffect } from 'react'
 import Login from './pages/Login'
 import Register from './pages/Register'
+import ForgotPassword from './pages/ForgotPassword'
 import Apply from './pages/Apply'
 import Notifications from './pages/Notifications'
 import NavBar from './components/NavBar'
@@ -32,6 +33,7 @@ const ARPreview = lazy(() => import('./pages/ARPreview'))
 const Journey = lazy(() => import('./pages/Journey'))
 const TryTrial = lazy(() => import('./pages/TryTrial'))
 const GuestProfile = lazy(() => import('./pages/GuestProfile'))
+const Verify = lazy(() => import('./pages/Verify'))
 
 // 江农第一站作为演示示例：仅 demo 账号可进入，其他账号回到首页
 function DemoOnly({ user, children }) {
@@ -56,7 +58,7 @@ function PageFallback() {
 }
 
 // 二级页面统一显示左上角返回按钮（底部导航的一级页面除外）
-const BACK_ROUTE = /^\/(shop|tasks|chapters|journey|friends|notifications|admin|activities|merchants)(\/|$)/
+const BACK_ROUTE = /^\/(shop|tasks|chapters|journey|friends|notifications|admin|activities|merchants|verify)(\/|$)/
 
 function Shell({ user, children }) {
   const location = useLocation()
@@ -148,6 +150,10 @@ function App() {
               <Routes>
               <Route path="/login" element={user ? <Navigate to="/" /> : <Login setUser={setUser} />} />
               <Route path="/register" element={user ? <Navigate to="/" /> : <Register />} />
+              <Route
+                path="/forgot-password"
+                element={user ? <Navigate to="/" /> : <ForgotPassword />}
+              />
               <Route path="/apply" element={<Apply />} />
               {/* 游客可直接浏览的公开页面 */}
               <Route path="/" element={<Home user={user} refreshUser={refreshUser} />} />
@@ -197,6 +203,15 @@ function App() {
                 element={
                   <RequireAuth user={user}>
                     {isAdminUser(user) ? <Admin user={user} /> : <Navigate to="/" replace />}
+                  </RequireAuth>
+                }
+              />
+              {/* 核销台：管理员专属快捷入口，扫码/输码直接核销 */}
+              <Route
+                path="/verify"
+                element={
+                  <RequireAuth user={user}>
+                    {isAdminUser(user) ? <Verify /> : <Navigate to="/" replace />}
                   </RequireAuth>
                 }
               />

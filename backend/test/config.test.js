@@ -116,3 +116,39 @@ test('ASSET_STORAGE 缺少字段被拒绝', () => {
   assert.equal(result.ok, false);
   assert.ok(result.errors.some((msg) => msg.includes('ASSET_STORAGE')));
 });
+
+test('邮件服务配置未填时不影响启动（可选能力）', () => {
+  const result = validateConfig(BASE);
+  assert.equal(result.ok, true);
+});
+
+test('MAIL_CONFIG 完整时通过', () => {
+  const result = validateConfig({
+    ...BASE,
+    MAIL_CONFIG: JSON.stringify({
+      host: 'smtp.example.com',
+      user: 'noreply@example.com',
+      pass: 'authorization-code'
+    })
+  });
+  assert.equal(result.ok, true);
+});
+
+test('MAIL_CONFIG 非法 JSON 或缺字段被拒绝', () => {
+  const badJson = validateConfig({ ...BASE, MAIL_CONFIG: 'not-json' });
+  assert.equal(badJson.ok, false);
+  assert.ok(badJson.errors.some((msg) => msg.includes('MAIL_CONFIG')));
+
+  const missing = validateConfig({
+    ...BASE,
+    MAIL_CONFIG: JSON.stringify({ host: 'smtp.example.com' })
+  });
+  assert.equal(missing.ok, false);
+  assert.ok(missing.errors.some((msg) => msg.includes('MAIL_CONFIG')));
+});
+
+test('SMTP_* 变量不完整会报错', () => {
+  const result = validateConfig({ ...BASE, SMTP_HOST: 'smtp.example.com' });
+  assert.equal(result.ok, false);
+  assert.ok(result.errors.some((msg) => msg.includes('邮件服务配置不完整')));
+});

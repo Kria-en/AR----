@@ -180,6 +180,14 @@ const PATHS = {
       <path d="M12 17.5V21M9 21h6" />
     </>
   ),
+  volume: (
+    <>
+      <path d="M11 5 6.5 9H3.5v6h3L11 19V5Z" />
+      <path d="M15 9.5a3.5 3.5 0 0 1 0 5" />
+      <path d="M17.5 7a7 7 0 0 1 0 10" />
+    </>
+  ),
+  stop: <rect x="7" y="7" width="10" height="10" rx="2" />,
   bell: (
     <>
       <path d="M18 16v-5a6 6 0 1 0-12 0v5l-1.6 2.2h15.2L18 16Z" />

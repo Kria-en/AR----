@@ -11,9 +11,12 @@ const { judgeAnswer } = require('../services/aiContent');
 const { getActiveActivity } = require('../services/activity');
 const { rewardFor } = require('../services/activityReward');
 const { emitLeaderboardUpdate } = require('../utils/realtime');
+const { cached, invalidate, DEFAULT_TTL } = require('../services/responseCache');
 const router = express.Router();
 
 const isAdmin = (req) => isAdminUser(req.user);
+const LIST_CACHE_TTL = DEFAULT_TTL;
+const TASK_CACHE_PREFIX = 'tasks:';
 
 // 判题分流：选择题走确定性匹配；填空/发现题走 LLM 语义判题（失败自动回退规则）
 async function evaluateAnswer(task, answer) {
@@ -42,10 +45,17 @@ function logAnswer({ task, user, correct, points, activityId }) {
 
 router.get('/', optionalAuth, async (req, res) => {
   try {
-    const query = Task.find({ isActive: true, ...schoolScope(req) }).populate('treasure');
-    // 普通用户不返回答案，避免直接查看正确答案
-    if (!isAdmin(req)) query.select('-answer');
-    res.json(await query);
+    const load = () => {
+      const query = Task.find({ isActive: true, ...schoolScope(req) }).populate('treasure');
+      // 普通用户不返回答案，避免直接查看正确答案
+      if (!isAdmin(req)) query.select('-answer');
+      return query;
+    };
+    // 普通用户的任务内容与个人进度无关，走短缓存；管理员保持实时
+    const rows = isAdmin(req)
+      ? await load()
+      : await cached(`tasks:${req.schoolId || 'default'}`, LIST_CACHE_TTL, load);
+    res.json(rows);
   } catch (error) {
     res.status(500).json({ error: '获取任务失败' });
   }
@@ -53,13 +63,23 @@ router.get('/', optionalAuth, async (req, res) => {
 
 router.get('/treasure/:treasureId', optionalAuth, async (req, res) => {
   try {
-    const query = Task.find({
-      treasure: req.params.treasureId,
-      isActive: true,
-      ...schoolScope(req)
-    });
-    if (!isAdmin(req)) query.select('-answer');
-    res.json(await query);
+    const load = () => {
+      const query = Task.find({
+        treasure: req.params.treasureId,
+        isActive: true,
+        ...schoolScope(req)
+      });
+      if (!isAdmin(req)) query.select('-answer');
+      return query;
+    };
+    const rows = isAdmin(req)
+      ? await load()
+      : await cached(
+          `tasks:${req.schoolId || 'default'}:${req.params.treasureId}`,
+          LIST_CACHE_TTL,
+          load
+        );
+    res.json(rows);
   } catch (error) {
     res.status(500).json({ error: '获取任务失败' });
   }
@@ -162,6 +182,7 @@ router.post('/', auth, requireAdmin, requireSchool, async (req, res) => {
 
     const task = new Task({ ...body, schoolId: treasure.schoolId || req.schoolId });
     await task.save();
+    invalidate(TASK_CACHE_PREFIX);
     res.json(task);
   } catch (error) {
     res.status(500).json({ error: '创建任务失败' });
@@ -190,6 +211,7 @@ router.put('/:id', auth, requireAdmin, async (req, res) => {
 
     Object.assign(task, body);
     await task.save();
+    invalidate(TASK_CACHE_PREFIX);
     res.json(task);
   } catch (error) {
     res.status(500).json({ error: '更新任务失败' });
@@ -203,6 +225,7 @@ router.delete('/:id', auth, requireAdmin, async (req, res) => {
       ...schoolScope(req)
     });
     if (!task) return res.status(404).json({ error: '任务不存在', code: 'NOT_FOUND' });
+    invalidate(TASK_CACHE_PREFIX);
     res.json({ message: '删除成功' });
   } catch (error) {
     res.status(500).json({ error: '删除任务失败' });

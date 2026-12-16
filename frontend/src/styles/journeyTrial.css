@@ -64,6 +64,35 @@
   text-decoration: none;
 }
 
+/* 试玩页隐藏了底部导航，顶部固定提供返回入口 */
+.try-hero-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.try-hero-back {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding: 0 11px 0 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(143, 106, 36, 0.42);
+  background: rgba(255, 253, 245, 0.72);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.try-hero-back .icon {
+  transform: rotate(180deg);
+}
+.try-hero-back:active {
+  transform: scale(0.96);
+}
+
 .try-hero h1 {
   position: relative;
   margin: 0 0 8px;
@@ -1347,6 +1376,16 @@
   border-radius: 10px;
   background: rgba(201, 168, 106, 0.05);
   overflow: hidden;
+}
+
+/* 其他校区试玩：地标资料卡只展示本校宝藏点资料 */
+.try-material-text {
+  margin: 0;
+  padding: 12px 13px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-wrap;
 }
 
 .try-material > summary,

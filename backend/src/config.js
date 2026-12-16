@@ -77,6 +77,32 @@ function validateConfig(env = {}) {
     }
   }
 
+  // 邮件服务为可选项（用于找回密码验证码）；配置了就必须完整，避免发送时才报错
+  const mailRaw = String(env.MAIL_CONFIG || '').trim();
+  if (mailRaw) {
+    let parsed = null;
+    try {
+      parsed = JSON.parse(mailRaw);
+    } catch (err) {
+      parsed = null;
+    }
+    if (!parsed || typeof parsed !== 'object') {
+      errors.push('MAIL_CONFIG 必须是合法的 JSON 对象');
+    } else {
+      const missing = ['host', 'user', 'pass'].filter((key) => !String(parsed[key] || '').trim());
+      if (missing.length > 0) {
+        errors.push(`MAIL_CONFIG 缺少字段：${missing.join('、')}`);
+      }
+    }
+  } else {
+    const smtpKeys = ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS'];
+    const smtpProvided = smtpKeys.filter((key) => String(env[key] || '').trim());
+    if (smtpProvided.length > 0 && smtpProvided.length < smtpKeys.length) {
+      const missing = smtpKeys.filter((key) => !String(env[key] || '').trim());
+      errors.push(`邮件服务配置不完整，缺少：${missing.join('、')}`);
+    }
+  }
+
   const logLevel = LOG_LEVELS.includes(env.LOG_LEVEL) ? env.LOG_LEVEL : 'info';
 
   return {

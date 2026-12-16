@@ -280,6 +280,29 @@
   background: #070a08;
   overflow: hidden;
 }
+/* 取景框是深色相机画面：作用域内把文字与描边切成浅色，避免「停止」等按钮深字压深底看不清 */
+.ar-stage {
+  --text: #f4f1e8;
+  --text-primary: #f4f1e8;
+  --text-secondary: rgba(244, 241, 232, 0.86);
+  --muted: rgba(244, 241, 232, 0.72);
+  --border: rgba(255, 255, 255, 0.26);
+  --border-strong: rgba(255, 255, 255, 0.48);
+  --surface: rgba(255, 255, 255, 0.14);
+  --surface-strong: rgba(255, 255, 255, 0.22);
+}
+/* 底部操作条：停止键给半透明玻璃底 + 高对比描边，和右侧主按钮形成清晰的主次 */
+.ar-actions .btn-secondary {
+  background: rgba(18, 24, 19, 0.52);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  color: #f7f4ec;
+  font-weight: 700;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+.ar-actions .btn-secondary:active {
+  background: rgba(18, 24, 19, 0.72);
+}
 .ar-video {
   position: absolute;
   inset: 0;
@@ -686,6 +709,13 @@
   animation: popIn 0.3s var(--ease);
   transform-style: preserve-3d;
   transition: transform 0.15s ease-out;
+}
+/* AR 相机面板是深色底，提示条反过来用浅色文字才能看清 */
+.ar-stage .error {
+  color: #ffd8cf;
+  background: rgba(173, 64, 52, 0.34);
+  border-color: rgba(255, 139, 122, 0.55);
+  border-left-color: #ff8b7a;
 }
 .ar-info-title {
   display: flex;
@@ -1245,6 +1275,35 @@
 }
 .admin-school-switch select {
   min-width: 160px;
+}
+/* 后台顶部快捷入口卡片：核销等高频操作一步直达 */
+.admin-quick-links {
+  margin-bottom: 12px;
+}
+.admin-quick-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid rgba(90, 180, 120, 0.35);
+  border-radius: var(--radius);
+  background: rgba(90, 180, 120, 0.1);
+  color: var(--text);
+  text-decoration: none;
+}
+.admin-quick-link > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.admin-quick-link strong {
+  font-size: 14px;
+}
+.admin-quick-link .muted {
+  font-size: 12px;
+}
+.admin-quick-link:active {
+  transform: scale(0.99);
 }
 .activity-banner {
   display: flex;
@@ -2358,6 +2417,33 @@
   color: var(--primary);
   letter-spacing: 1px;
 }
+
+/* 兑换状态变化提示：核销/驳回后进入商城立刻可见 */
+.shop-status-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  border-color: var(--border-strong);
+}
+.shop-status-notice .grow {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+  min-width: 0;
+}
+.shop-status-notice .muted {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.shop-redeem-done {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
 .redeem-qr {
   display: flex;
   flex-direction: column;
@@ -2408,6 +2494,21 @@
 .shop-stat strong {
   font-size: 19px;
   color: var(--primary);
+}
+/* 商品图上传预览 */
+.shop-image-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.shop-image-preview img {
+  width: 84px;
+  height: 84px;
+  flex: none;
+  object-fit: cover;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
 }
 .verify-result {
   margin-top: 10px;
@@ -2461,6 +2562,18 @@
   gap: 6px;
   flex-wrap: wrap;
   margin-top: 8px;
+}
+/* 站内到店导航：地图铺满卡片顶部，路线状态条贴在下方 */
+.merchant-nav {
+  padding: 0;
+  overflow: hidden;
+  margin-top: 12px;
+}
+.merchant-nav .campus-map {
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+.merchant-nav .route-bar {
+  margin: 10px;
 }
 .reward-sponsor {
   display: flex;
@@ -3484,6 +3597,27 @@
   font-weight: 800;
   line-height: 1.2;
   color: var(--warning);
+}
+/* 积分明细弹窗：逐条积分变动 */
+.points-log-list {
+  max-height: 52vh;
+  overflow-y: auto;
+  margin: 0 -4px;
+}
+.points-log-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 4px;
+  border-bottom: 1px solid var(--border);
+}
+.points-log-row:last-child {
+  border-bottom: none;
+}
+.points-log-value {
+  flex: none;
+  font-size: 15px;
+  font-weight: 800;
 }
 .profile-entry-card {
   display: flex;
