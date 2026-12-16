@@ -47,17 +47,28 @@ const forgotLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 6, name
 const resetLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 10, name: 'password-reset' });
 const emailCodeLimiter = createRateLimiter({ windowMs: 10 * 60 * 1000, max: 5, name: 'email-code' });
 
+// 客户端 IP：部署在 CDN / 网关后面时 req.ip 可能每跳都不同，
+// 优先取 x-real-ip，其次 x-forwarded-for 最靠近服务端的一段，保证限流 key 稳定
 function clientKey(req) {
+  const realIp = req.headers['x-real-ip'];
+  if (realIp) return String(realIp).trim();
+  const forwarded = req.headers['x-forwarded-for'];
+  if (forwarded) {
+    const hops = String(forwarded)
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean);
+    if (hops.length > 0) return hops[hops.length - 1];
+  }
   return req.ip || (req.connection && req.connection.remoteAddress) || 'unknown';
 }
 
-// 双维度限流：先按 IP 放行（现场同一出口可多人使用），再按「IP + 账号」限制单账号频率
+// 双维度限流：IP 维度放宽（现场多人共用同一出口），账号维度按用户名收紧，防撞库
 async function passAuthLimit(ipLimiter, accountLimiter, req, account) {
-  const ip = clientKey(req);
-  if (!(await ipLimiter(ip))) return false;
-  const name = String(account || '').trim();
+  if (!(await ipLimiter(clientKey(req)))) return false;
+  const name = String(account || '').trim().toLowerCase();
   if (!name) return true;
-  return accountLimiter(`${ip}|${name}`);
+  return accountLimiter(name);
 }
 
 function busyResponse(res, error) {
