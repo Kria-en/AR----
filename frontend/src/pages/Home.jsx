@@ -4,6 +4,7 @@ import { api } from '../services/api'
 import { useSchool } from '../context/SchoolContext'
 import { useToast } from '../components/Toast'
 import AIGuide from '../components/AIGuide'
+import BrandMark from '../components/BrandMark'
 import Icon from '../components/Icon'
 import ProgressRing from '../components/ProgressRing'
 import Skeleton from '../components/Skeleton'
@@ -259,7 +260,7 @@ function Home({ user, refreshUser }) {
   const isUnlocked = (id) =>
     Boolean(user?.unlockedTreasures?.some((tid) => tid === id || tid === String(id)))
 
-  // 访客模式：当前浏览校区不是账号归属校区，打卡只发徽章不加积分
+  // 访客模式：当前浏览校区不是账号归属校区，访客只有实地解锁宝藏可得分
   const isVisitor = Boolean(
     user?.schoolId && currentSchool && String(currentSchool._id) !== String(user.schoolId)
   )
@@ -721,7 +722,7 @@ function Home({ user, refreshUser }) {
       <header className="ex-top">
         <div className="ex-brand">
           <span className="ex-brand-mark" aria-hidden="true">
-            寻
+            <BrandMark size={30} />
           </span>
           <div className="ex-brand-text">
             <p className="ex-brand-name">{schoolLabel}寻宝手册</p>
@@ -898,7 +899,7 @@ function Home({ user, refreshUser }) {
               })}
             </div>
             <p className="muted" style={{ fontSize: '12px', lineHeight: 1.6, marginTop: '12px' }}>
-              访客模式可以浏览其他校区的宝藏、活动与排行榜；非本校打卡只发徽章、不加积分，商城兑换需定位在当前校区范围内。
+              访客模式可以浏览其他校区的宝藏、活动与排行榜；到点位实地解锁宝藏可获得积分，答题与签到不计分，商城兑换需定位在当前校区范围内。
             </p>
             {isVisitor && (
               <button

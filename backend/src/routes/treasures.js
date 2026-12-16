@@ -16,6 +16,7 @@ const { materializeImages } = require('../services/assetStore');
 const { getActiveActivity, getActiveRaceActivity } = require('../services/activity');
 const { rewardFor } = require('../services/activityReward');
 const { cached, invalidate, DEFAULT_TTL } = require('../services/responseCache');
+const { visitorTreasureReward } = require('../services/rewardPolicy');
 const { buildRaceSnapshot } = require('../services/race');
 const { emitLeaderboardUpdate, activityRoom, emitRaceProgress } = require('../utils/realtime');
 const router = express.Router();
@@ -196,8 +197,8 @@ router.post('/:id/unlock', auth, async (req, res) => {
       treasureId: treasure._id,
       basePoints: treasure.rewardPoints
     });
-    // 访客模式（跨校浏览）只解锁徽章，不发放积分
-    const awardedPoints = req.isVisitor ? 0 : reward.points;
+    // 访客（跨校浏览）只能通过实地解锁得分：宝藏必须开启定位校验并已配置坐标
+    const awardedPoints = visitorTreasureReward(req, treasure, reward.points);
 
     // 原子占用解锁：只有尚未解锁时才写入，避免并发双击重复加分
     const updatedUser = await User.findOneAndUpdate(

@@ -1,10 +1,13 @@
 const express = require('express');
 const jwt = require('jsonwebtoken');
+const mongoose = require('mongoose');
 const User = require('../models/User');
 const School = require('../models/School');
+const University = require('../models/University');
 const { getDefaultSchool, invalidateSchoolCache } = require('../middleware/school');
 const { normalizeInviteCode } = require('../services/invite');
 const { createUserSchool } = require('../services/userSchool');
+const { ensureSchoolForUniversity, linkUniversityForUserSchool } = require('../services/university');
 const { auth } = require('../middleware/auth');
 const { createRateLimiter } = require('../utils/rateLimit');
 const { sendMail, isMailConfigured } = require('../services/mailer');
@@ -32,9 +35,11 @@ function signToken(user) {
   });
 }
 
-// 登录/注册限流：单进程内存实现，单实例部署足够；多实例需换 Redis
-const loginLimiter = createRateLimiter({ windowMs: 60000, max: 10, name: 'login' });
-const registerLimiter = createRateLimiter({ windowMs: 60000, max: 5, name: 'register' });
+// 登录/注册限流：账号维度收紧防撞库，IP 维度放宽以适配现场多人共用同一出口
+const loginAccountLimiter = createRateLimiter({ windowMs: 60000, max: 5, name: 'login-account' });
+const loginIpLimiter = createRateLimiter({ windowMs: 60000, max: 60, name: 'login-ip' });
+const registerAccountLimiter = createRateLimiter({ windowMs: 60000, max: 5, name: 'register-account' });
+const registerIpLimiter = createRateLimiter({ windowMs: 60000, max: 60, name: 'register-ip' });
 // 自建校区限流：同一 IP 每小时最多创建 5 次，防止被刷校区
 const userSchoolLimiter = createRateLimiter({ windowMs: 60 * 60 * 1000, max: 5, name: 'user-school' });
 // 验证码类接口限流：发信成本高，按 IP + 账号双重约束
@@ -46,16 +51,35 @@ function clientKey(req) {
   return req.ip || (req.connection && req.connection.remoteAddress) || 'unknown';
 }
 
+// 双维度限流：先按 IP 放行（现场同一出口可多人使用），再按「IP + 账号」限制单账号频率
+async function passAuthLimit(ipLimiter, accountLimiter, req, account) {
+  const ip = clientKey(req);
+  if (!(await ipLimiter(ip))) return false;
+  const name = String(account || '').trim();
+  if (!name) return true;
+  return accountLimiter(`${ip}|${name}`);
+}
+
+function busyResponse(res, error) {
+  if (error && error.code === 'BUSY_RETRY_LATER') {
+    res.status(503).json({ error: '当前体验人数较多，请稍候重试', code: 'BUSY_RETRY_LATER' });
+    return true;
+  }
+  return false;
+}
+
 function rateLimited(res) {
   return res.status(429).json({ error: '操作过于频繁，请稍后再试', code: 'RATE_LIMITED' });
 }
 
 router.post('/register', async (req, res) => {
   try {
-    if (!(await registerLimiter(clientKey(req)))) return rateLimited(res);
-
     const body = req.body || {};
     const username = String(body.username || '').trim();
+    if (!(await passAuthLimit(registerIpLimiter, registerAccountLimiter, req, username))) {
+      return rateLimited(res);
+    }
+
     const password = String(body.password || '');
     const nickname = String(body.nickname || '').trim();
     const studentId = body.studentId ? String(body.studentId).trim() : undefined;
@@ -101,6 +125,21 @@ router.post('/register', async (req, res) => {
         return res.status(400).json({ error: '校区不存在或已停用', code: 'INVALID_SCHOOL' });
       }
       schoolId = school._id;
+    } else if (body.universityId) {
+      // 名录选校：首个选中该学校的用户注册时才创建正式校区，后续注册直接复用
+      if (!mongoose.isValidObjectId(body.universityId)) {
+        return res.status(400).json({ error: '学校信息不合法，请重新选择', code: 'INVALID_UNIVERSITY' });
+      }
+      const university = await University.findOne({
+        _id: body.universityId,
+        isActive: true
+      }).lean();
+      if (!university) {
+        return res.status(400).json({ error: '该学校不在名录中，请重新选择', code: 'INVALID_UNIVERSITY' });
+      }
+      const { school } = await ensureSchoolForUniversity(university);
+      schoolId = school._id;
+      invalidateSchoolCache();
     } else if (body.customSchool && String(body.customSchool.name || '').trim()) {
       // 库里没有我的学校：用当前位置自建一所轻量校区，只用于定位与归属
       if (!(await userSchoolLimiter(clientKey(req)))) return rateLimited(res);
@@ -108,6 +147,17 @@ router.post('/register', async (req, res) => {
         const { school } = await createUserSchool(body.customSchool);
         schoolId = school._id;
         invalidateSchoolCache();
+        // 回写高校名录，方便同校同学以后直接搜到（失败不影响注册）
+        try {
+          await linkUniversityForUserSchool({
+            name: school.name,
+            center: school.center,
+            province: school.province || '',
+            schoolId: school._id
+          });
+        } catch (linkError) {
+          console.error('自建校区回写名录失败:', linkError.message);
+        }
       } catch (error) {
         return res.status(400).json({
           error: error.message || '创建我的校区失败',
@@ -135,6 +185,7 @@ router.post('/register', async (req, res) => {
       }
     });
   } catch (error) {
+    if (busyResponse(res, error)) return undefined;
     if (error && error.code === 11000) {
       return res.status(400).json({ error: '该邮箱已被其他账号使用', code: 'EMAIL_EXISTS' });
     }
@@ -145,9 +196,11 @@ router.post('/register', async (req, res) => {
 
 router.post('/login', async (req, res) => {
   try {
-    if (!(await loginLimiter(clientKey(req)))) return rateLimited(res);
-
     const { username, password } = req.body || {};
+    if (!(await passAuthLimit(loginIpLimiter, loginAccountLimiter, req, username))) {
+      return rateLimited(res);
+    }
+
     const user = await User.findOne({ username });
     if (!user || !(await user.comparePassword(password))) {
       return res.status(401).json({ error: '用户名或密码错误', code: 'INVALID_CREDENTIALS' });
@@ -171,6 +224,7 @@ router.post('/login', async (req, res) => {
       }
     });
   } catch (error) {
+    if (busyResponse(res, error)) return undefined;
     console.error('登录失败:', error);
     res.status(500).json({ error: '登录失败', code: 'INTERNAL_ERROR' });
   }

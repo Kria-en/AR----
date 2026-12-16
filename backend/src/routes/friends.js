@@ -10,6 +10,7 @@ const { requireSchool } = require('../middleware/school');
 const { userRoom } = require('../utils/realtime');
 const { sendRequest, acceptRequest, rejectRequest, removeFriend } = require('../services/friends');
 const { evaluateAchievements } = require('../utils/achievements');
+const { canAwardInvite } = require('../services/rewardPolicy');
 const router = express.Router();
 
 // 邀请奖励：成为好友时双方各得的积分，后续调整只改这里
@@ -273,10 +274,11 @@ router.post('/requests/:id/accept', async (req, res) => {
       User.findById(request.fromId)
     ]);
 
-    // 成为好友的双方各得邀请积分；同一对用户只发一次，删好友后重加不再重复加分
+    // 成为好友的双方各得邀请积分；同一对用户只发一次，删好友后重加不再重复加分。
+    // 仅同校区好友发放邀请积分，避免现场跨校互加好友刷分。
     let bonusPoints = 0;
     try {
-      if (me && other) {
+      if (me && other && canAwardInvite(me, other)) {
         const rewarded = await EventLog.findOne({
           type: 'invite',
           $or: [

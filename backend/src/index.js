@@ -39,6 +39,7 @@ const treasureRoutes = require('./routes/treasures');
 const taskRoutes = require('./routes/tasks');
 const leaderboardRoutes = require('./routes/leaderboard');
 const schoolRoutes = require('./routes/schools');
+const universityRoutes = require('./routes/universities');
 const activityRoutes = require('./routes/activities');
 const adminStatsRoutes = require('./routes/adminStats');
 const adminContentRoutes = require('./routes/adminContent');
@@ -133,6 +134,7 @@ app.use('/api/treasures', treasureRoutes);
 app.use('/api/tasks', taskRoutes);
 app.use('/api/leaderboard', leaderboardRoutes);
 app.use('/api/schools', schoolRoutes);
+app.use('/api/universities', universityRoutes);
 app.use('/api/activities', activityRoutes);
 app.use('/api/admin/users', adminUserRoutes);
 app.use('/api/admin', adminStatsRoutes);
@@ -375,7 +377,12 @@ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function connectDatabase() {
   try {
-    await mongoose.connect(config.mongoUri);
+    // 显式限制连接池：单实例高并发读足够，同时避免打满数据库连接上限
+    await mongoose.connect(config.mongoUri, {
+      maxPoolSize: 50,
+      serverSelectionTimeoutMS: 8000,
+      socketTimeoutMS: 45000
+    });
     console.log('MongoDB connected');
     return true;
   } catch (err) {

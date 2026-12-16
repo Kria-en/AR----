@@ -540,7 +540,7 @@ function Profile({ user, setUser }) {
               ))}
             </select>
             <div className="upload-hint" style={{ marginTop: '6px' }}>
-              访客模式可以浏览其他校区的宝藏、活动与排行榜；非本校打卡只发徽章、不加积分，商城兑换需定位在当前校区范围内。
+              访客模式可以浏览其他校区的宝藏、活动与排行榜；到点位实地解锁宝藏可获得积分，答题与签到不计分，商城兑换需定位在当前校区范围内。
             </div>
             {isVisitor && (
               <button

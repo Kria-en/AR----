@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
+const { schedulePasswordTask } = require('../utils/passwordQueue');
 
 const userSchema = new mongoose.Schema({
   // 用户归属校区：积分/成就全局累计，排行榜按校区过滤
@@ -41,7 +42,8 @@ const userSchema = new mongoose.Schema({
 
 userSchema.pre('save', async function(next) {
   if (this.isModified('passwordHash') && !this.passwordHash.startsWith('$2')) {
-    this.passwordHash = await bcrypt.hash(this.passwordHash, 10);
+    // 走排队闸门，避免注册高峰时 bcrypt 占满 CPU 拖慢其他接口
+    this.passwordHash = await schedulePasswordTask(() => bcrypt.hash(this.passwordHash, 10));
   }
   next();
 });
@@ -51,7 +53,7 @@ userSchema.index({ schoolId: 1, points: -1 });
 userSchema.index({ points: -1 });
 
 userSchema.methods.comparePassword = function(password) {
-  return bcrypt.compare(password, this.passwordHash);
+  return schedulePasswordTask(() => bcrypt.compare(password, this.passwordHash));
 };
 
 // 返回给前端时始终剔除密码哈希

@@ -10,6 +10,7 @@ const { listActiveActivities } = require('../services/activity');
 const { buildRaceSnapshot } = require('../services/race');
 const { evaluateAchievements } = require('../utils/achievements');
 const { emitLeaderboardUpdate } = require('../utils/realtime');
+const { visitorBlockedReward } = require('../services/rewardPolicy');
 const router = express.Router();
 
 const THEME_RE = /^#[0-9a-fA-F]{3,8}$/;
@@ -259,7 +260,8 @@ router.post('/:id/checkin', auth, requireSchool, async (req, res) => {
       return res.status(409).json({ error: '今天已经签到过了', code: 'ALREADY_CHECKED_IN' });
     }
 
-    const awardedPoints = Math.max(0, Number(activity.checkinPoints) || 0);
+    // 访客签到不计分：跨校积分唯一来源是现场实地解锁宝藏
+    const awardedPoints = visitorBlockedReward(req, activity.checkinPoints);
     req.user.points = (req.user.points || 0) + awardedPoints;
 
     const [totalTreasures, priorCheckins] = await Promise.all([
@@ -288,8 +290,9 @@ router.post('/:id/checkin', auth, requireSchool, async (req, res) => {
     emitLeaderboardUpdate(io, req.schoolId);
 
     res.json({
-      message: '签到成功',
+      message: awardedPoints > 0 ? '签到成功' : '签到成功，访客签到不计分',
       awardedPoints,
+      visitorLimited: awardedPoints === 0 && Number(activity.checkinPoints) > 0,
       points: req.user.points,
       checkedInToday: true,
       newAchievements
