@@ -87,6 +87,13 @@ test('接口集成：鉴权、批量导入、地理编码与看板权限', { ski
   const superToken = sign(superAdmin);
   const userToken = sign(normalUser);
 
+  // 公开列表接口回归保护：曾因路由缺少 isAdminUser 导入导致 /api/treasures 返回 500
+  for (const path of ['/treasures', '/tasks', '/schools']) {
+    const res = await api(path);
+    assert.equal(res.status, 200, `${path} 应返回 200`);
+    assert.ok(Array.isArray(res.data), `${path} 应返回数组`);
+  }
+
   await t.test('未登录访问管理接口返回 401', async () => {
     const res = await api('/admin/stats');
     assert.strictEqual(res.status, 401);
