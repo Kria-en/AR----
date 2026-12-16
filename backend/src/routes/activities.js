@@ -16,6 +16,15 @@ const {
   getBalance: getActivityPointBalance,
   isActivityLive
 } = require('../services/activityPoints');
+const { materializeImages } = require('../services/assetStore');
+
+// 封面图若是本地上传的 dataURL，先转存对象存储，避免大体积 base64 直接进数据库
+async function normalizeCoverImage(value) {
+  const raw = String(value || '');
+  if (!raw.startsWith('data:')) return raw;
+  const [url] = await materializeImages([raw]);
+  return url || '';
+}
 const router = express.Router();
 
 const THEME_RE = /^#[0-9a-fA-F]{3,8}$/;
@@ -84,9 +93,16 @@ function parseBody(body = {}) {
     return { ok: false, code: 'INVALID_THEME', message: '主题色需为十六进制颜色' };
   }
 
-  const coverImage = String(body.coverImage || '').trim().slice(0, 300);
-  if (coverImage && !coverImage.startsWith('/') && !/^https?:\/\//i.test(coverImage)) {
-    return { ok: false, code: 'INVALID_COVER', message: '封面图需为站内路径或 http(s) 链接' };
+  // 封面图支持本地上传（dataURL 随表单提交，保存前转存对象存储）或站内路径 / http 链接
+  const rawCover = String(body.coverImage || '').trim();
+  const coverImage = /^data:image\//i.test(rawCover) ? rawCover : rawCover.slice(0, 300);
+  if (
+    coverImage &&
+    !/^data:image\//i.test(coverImage) &&
+    !coverImage.startsWith('/') &&
+    !/^https?:\/\//i.test(coverImage)
+  ) {
+    return { ok: false, code: 'INVALID_COVER', message: '封面图需为上传图片、站内路径或 http(s) 链接' };
   }
 
   return {
@@ -191,7 +207,11 @@ router.post('/', auth, requireAdmin, requireSchool, async (req, res) => {
     const result = parseBody(req.body);
     if (!result.ok) return res.status(400).json({ error: result.message, code: result.code });
 
-    const activity = await Activity.create({ ...result.value, schoolId: req.schoolId });
+    const activity = await Activity.create({
+      ...result.value,
+      coverImage: await normalizeCoverImage(result.value.coverImage),
+      schoolId: req.schoolId
+    });
 
     // 勾选「同步发布通知」时，写入一条本校活动通知
     if (req.body && req.body.notify) {
@@ -219,7 +239,9 @@ router.put('/:id', auth, requireAdmin, async (req, res) => {
     const result = parseBody({ ...req.body, name: req.body.name ?? activity.name });
     if (!result.ok) return res.status(400).json({ error: result.message, code: result.code });
 
-    Object.assign(activity, result.value);
+    Object.assign(activity, result.value, {
+      coverImage: await normalizeCoverImage(result.value.coverImage)
+    });
     await activity.save();
     res.json(activity);
   } catch (error) {

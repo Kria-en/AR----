@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../../services/api'
+import { compressImage } from '../../utils/image'
 import { useSchool } from '../../context/SchoolContext'
 import Icon from '../Icon'
 import { useToast } from '../Toast'
@@ -49,6 +50,7 @@ function ActivityPanel() {
   const [form, setForm] = useState(defaultForm)
   const [showForm, setShowForm] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [coverUploading, setCoverUploading] = useState(false)
   const schoolKey = currentSchool ? currentSchool._id : ''
 
   const load = async () => {
@@ -99,6 +101,23 @@ function ActivityPanel() {
       isActive: activity.isActive !== false
     })
     setShowForm(true)
+  }
+
+  // 封面图直接本地上传：压缩后随表单提交，后端会上传到对象存储
+  const handleCoverFile = async (event) => {
+    const file = (event.target.files && event.target.files[0]) || null
+    if (!file) return
+    setCoverUploading(true)
+    try {
+      const compressed = await compressImage(file, 1280, 0.82)
+      setForm((prev) => ({ ...prev, coverImage: compressed }))
+      show('封面已就绪，保存后生效', 'success')
+    } catch (err) {
+      show('图片处理失败，请换一张试试', 'error')
+    } finally {
+      setCoverUploading(false)
+      event.target.value = ''
+    }
   }
 
   const handleSubmit = async (e) => {
@@ -198,13 +217,38 @@ function ActivityPanel() {
                 />
               </div>
               <div className="input-group">
-                <label>活动封面图路径</label>
-                <input
-                  type="text"
-                  value={form.coverImage}
-                  onChange={(e) => setForm({ ...form, coverImage: e.target.value })}
-                  placeholder="/landmarks/jx/ncu/ncu-001.jpg（留空使用默认封面）"
-                />
+                <label>活动封面图</label>
+                {form.coverImage ? (
+                  <div className="row gap-8" style={{ alignItems: 'center' }}>
+                    <img
+                      src={form.coverImage}
+                      alt="活动封面"
+                      style={{ width: 96, height: 64, objectFit: 'cover', borderRadius: 8 }}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => setForm((prev) => ({ ...prev, coverImage: '' }))}
+                    >
+                      移除
+                    </button>
+                  </div>
+                ) : (
+                  <div className="muted" style={{ fontSize: '12px' }}>
+                    未上传时使用默认封面
+                  </div>
+                )}
+                <label className="btn btn-secondary btn-sm" style={{ marginTop: 8 }}>
+                  <Icon name="upload" size={15} />
+                  {coverUploading ? '处理中…' : '上传图片'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    style={{ display: 'none' }}
+                    disabled={coverUploading}
+                    onChange={handleCoverFile}
+                  />
+                </label>
               </div>
               <div className="input-group">
                 <label>主题色</label>
