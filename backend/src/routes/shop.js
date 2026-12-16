@@ -20,6 +20,13 @@ const {
 } = require('../services/shop');
 const { evaluateAchievements } = require('../utils/achievements');
 const { materializeImages } = require('../services/assetStore');
+const Activity = require('../models/Activity');
+const {
+  isActivityLive,
+  getBalance: getActivityPointBalance,
+  deductPoints: deductActivityPoints,
+  restorePoints: restoreActivityPoints
+} = require('../services/activityPoints');
 const router = express.Router();
 
 // 商品图：前端上传的 DataURL 落盘为可访问 URL，已是 URL 的保持原样
@@ -182,39 +189,80 @@ router.post('/redeem', auth, requireSchool, async (req, res) => {
     const item = await ShopItem.findOne({ _id: itemId, schoolId: req.schoolId });
     if (!item) return res.status(404).json({ error: '商品不存在', code: 'NOT_FOUND' });
 
+    // 限时奖励：只能在绑定的活动进行中兑换，使用活动限时积分结算
+    const limitedActivity = item.activityId ? await Activity.findById(item.activityId) : null;
+    if (item.activityId && !isActivityLive(limitedActivity)) {
+      return res.status(400).json({ error: '该限时奖励已结束', code: 'ACTIVITY_ENDED' });
+    }
+
     const redeemed = await Redemption.countDocuments({
       userId: req.user._id,
       itemId: item._id,
       status: { $ne: 'rejected' }
     });
+    // 余额来源：限时奖励看活动积分，其余看全局积分
+    const availablePoints = limitedActivity
+      ? await getActivityPointBalance(item.activityId, req.user._id)
+      : req.user.points || 0;
     const problem = checkRedeemEligibility({
       item,
-      points: req.user.points || 0,
+      points: availablePoints,
       redeemedCount: redeemed
     });
     if (problem) {
       const status = problem.code === 'INSUFFICIENT_POINTS' ? 400 : 409;
-      return res.status(status).json({ error: problem.message, code: problem.code });
+      const code = problem.code === 'INSUFFICIENT_POINTS' && limitedActivity
+        ? 'INSUFFICIENT_ACTIVITY_POINTS'
+        : problem.code;
+      return res.status(status).json({ error: problem.message, code, balance: availablePoints });
     }
 
-    // 原子扣分，避免并发超兑
-    const user = await User.findOneAndUpdate(
-      { _id: req.user._id, points: { $gte: item.cost } },
-      { $inc: { points: -item.cost } },
-      { new: true }
-    );
-    if (!user) {
-      return res.status(400).json({ error: '积分不足', code: 'INSUFFICIENT_POINTS' });
+    let user;
+    let activityPointsBalance = null;
+    if (limitedActivity) {
+      // 原子扣活动积分，余额不足直接失败
+      activityPointsBalance = await deductActivityPoints({
+        activityId: item.activityId,
+        userId: req.user._id,
+        points: item.cost
+      });
+      if (activityPointsBalance === null) {
+        return res.status(400).json({
+          error: '限时积分不足',
+          code: 'INSUFFICIENT_ACTIVITY_POINTS',
+          balance: availablePoints
+        });
+      }
+      user = await User.findById(req.user._id);
+      if (!user) return res.status(401).json({ error: '登录状态失效', code: 'UNAUTHORIZED' });
+    } else {
+      // 原子扣分，避免并发超兑
+      user = await User.findOneAndUpdate(
+        { _id: req.user._id, points: { $gte: item.cost } },
+        { $inc: { points: -item.cost } },
+        { new: true }
+      );
+      if (!user) {
+        return res.status(400).json({ error: '积分不足', code: 'INSUFFICIENT_POINTS' });
+      }
     }
 
-    // 原子扣库存，失败时回滚积分
+    // 原子扣库存，失败时回滚对应积分
     const stocked = await ShopItem.findOneAndUpdate(
       { _id: item._id, stock: { $gte: 1 } },
       { $inc: { stock: -1 } },
       { new: true }
     );
     if (!stocked) {
-      await User.updateOne({ _id: req.user._id }, { $inc: { points: item.cost } });
+      if (limitedActivity) {
+        await restoreActivityPoints({
+          activityId: item.activityId,
+          userId: req.user._id,
+          points: item.cost
+        });
+      } else {
+        await User.updateOne({ _id: req.user._id }, { $inc: { points: item.cost } });
+      }
       return res.status(409).json({ error: '商品已售罄', code: 'OUT_OF_STOCK' });
     }
 
@@ -233,13 +281,23 @@ router.post('/redeem', auth, requireSchool, async (req, res) => {
         itemId: item._id,
         itemName: item.name,
         cost: item.cost,
+        activityId: limitedActivity ? limitedActivity._id : null,
+        paidWith: limitedActivity ? 'activity' : 'points',
         merchantId: merchant ? merchant._id : null,
         merchantName: merchant ? merchant.name : '',
         expiresAt
       });
     } catch (error) {
       // 凭证写入失败时回滚积分与库存
-      await User.updateOne({ _id: req.user._id }, { $inc: { points: item.cost } });
+      if (limitedActivity) {
+        await restoreActivityPoints({
+          activityId: item.activityId,
+          userId: req.user._id,
+          points: item.cost
+        });
+      } else {
+        await User.updateOne({ _id: req.user._id }, { $inc: { points: item.cost } });
+      }
       await ShopItem.updateOne({ _id: item._id }, { $inc: { stock: 1 } });
       throw error;
     }
@@ -248,6 +306,7 @@ router.post('/redeem', auth, requireSchool, async (req, res) => {
       type: 'redeem',
       userId: req.user._id,
       schoolId: req.schoolId,
+      activityId: limitedActivity ? limitedActivity._id : null,
       points: -item.cost
     }).catch((err) => console.warn('[eventlog] redeem 写入失败:', err.message));
 
@@ -257,6 +316,8 @@ router.post('/redeem', auth, requireSchool, async (req, res) => {
     res.json({
       message: '兑换成功',
       points: user.points,
+      activityPointsBalance,
+      paidWith: limitedActivity ? 'activity' : 'points',
       redemption,
       newAchievements
     });

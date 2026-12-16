@@ -17,6 +17,7 @@ const emptyForm = {
   featured: false,
   sortOrder: 0,
   merchantId: '',
+  activityId: '',
   validDays: 30,
   terms: '',
   isActive: true
@@ -48,6 +49,7 @@ function ShopPanel() {
   const [items, setItems] = useState([])
   const [redemptions, setRedemptions] = useState([])
   const [merchants, setMerchants] = useState([])
+  const [activityOptions, setActivityOptions] = useState([])
   const [stats, setStats] = useState(null)
   const [loading, setLoading] = useState(true)
   const [form, setForm] = useState(emptyForm)
@@ -95,6 +97,13 @@ function ShopPanel() {
       setRedemptions(Array.isArray(records) ? records : [])
       setMerchants(Array.isArray(merchantList) ? merchantList : [])
       setStats(statsData || null)
+      // 限时奖励需要选择所属活动，失败时不影响商品管理主流程
+      try {
+        const activityList = await api.activities.list()
+        setActivityOptions(Array.isArray(activityList) ? activityList : [])
+      } catch (err) {
+        setActivityOptions([])
+      }
     } catch (err) {
       show(err.message || '加载商城失败', 'error')
     } finally {
@@ -127,6 +136,7 @@ function ShopPanel() {
       featured: Boolean(item.featured),
       sortOrder: item.sortOrder || 0,
       merchantId: item.merchantId ? String(item.merchantId) : '',
+      activityId: item.activityId ? String(item.activityId) : '',
       validDays: item.validDays === undefined ? 30 : item.validDays,
       terms: item.terms || '',
       isActive: item.isActive !== false
@@ -147,6 +157,7 @@ function ShopPanel() {
       featured: form.featured,
       sortOrder: Number(form.sortOrder),
       merchantId: form.merchantId || null,
+      activityId: form.activityId || null,
       validDays: Number(form.validDays),
       terms: form.terms,
       isActive: form.isActive
@@ -434,6 +445,20 @@ function ShopPanel() {
                   {merchants.map((merchant) => (
                     <option key={merchant._id} value={merchant._id}>
                       {merchant.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="input-group">
+                <label>限时活动（限时奖励）</label>
+                <select
+                  value={form.activityId}
+                  onChange={(e) => setForm({ ...form, activityId: e.target.value })}
+                >
+                  <option value="">不关联活动（消耗全局积分）</option>
+                  {activityOptions.map((activity) => (
+                    <option key={activity._id} value={activity._id}>
+                      {activity.name}
                     </option>
                   ))}
                 </select>

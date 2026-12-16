@@ -37,6 +37,11 @@ function normalizeTreasurePayload(body) {
       : null;
   }
 
+  // 活动专属宝藏：绑定活动后产出该活动的限时积分
+  if (payload.activityId !== undefined) {
+    payload.activityId = mongoose.isValidObjectId(payload.activityId) ? payload.activityId : null;
+  }
+
   return payload;
 }
 

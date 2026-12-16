@@ -8,6 +8,9 @@ const redemptionSchema = new mongoose.Schema({
   // 商品名称快照，商品删除后仍可查看兑换历史
   itemName: { type: String, default: '' },
   cost: { type: Number, required: true, min: 0 },
+  // 限时奖励：记录所属活动与支付方式，便于活动对账
+  activityId: { type: mongoose.Schema.Types.ObjectId, ref: 'Activity', default: null, index: true },
+  paidWith: { type: String, enum: ['points', 'activity'], default: 'points' },
   // 线下核销凭证：8 位兑换码，展示为 XXXX-XXXX；历史记录可缺失
   code: { type: String },
   // 下单时的商户快照，便于按商户统计与结算

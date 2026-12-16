@@ -2,6 +2,7 @@ const express = require('express');
 const Task = require('../models/Task');
 const User = require('../models/User');
 const Treasure = require('../models/Treasure');
+const Activity = require('../models/Activity');
 const EventLog = require('../models/EventLog');
 const { evaluateAchievements } = require('../utils/achievements');
 const { auth, optionalAuth, isAdminUser, requireAdmin } = require('../middleware/auth');
@@ -12,6 +13,7 @@ const { getActiveActivity } = require('../services/activity');
 const { rewardFor } = require('../services/activityReward');
 const { emitLeaderboardUpdate } = require('../utils/realtime');
 const { cached, invalidate, DEFAULT_TTL } = require('../services/responseCache');
+const { isActivityLive, addPoints: addActivityPoints } = require('../services/activityPoints');
 const router = express.Router();
 
 const isAdmin = (req) => isAdminUser(req.user);
@@ -119,7 +121,19 @@ router.post('/:id/answer', auth, async (req, res) => {
       });
     }
 
-    const awardedPoints = req.isVisitor ? 0 : reward.points;
+    // 限时活动宝藏：答题奖励计入活动限时积分，活动结束后不可提交
+    const taskTreasure = task.treasure
+      ? await Treasure.findById(task.treasure).select('activityId').lean()
+      : null;
+    const limitedActivity =
+      taskTreasure && taskTreasure.activityId ? await Activity.findById(taskTreasure.activityId) : null;
+    if (taskTreasure && taskTreasure.activityId && !isActivityLive(limitedActivity)) {
+      return res.status(400).json({ error: '该活动已结束，限时任务不可提交', code: 'ACTIVITY_ENDED' });
+    }
+
+    const awardedPointsBase = req.isVisitor ? 0 : reward.points;
+    // 限时任务不增加全局积分，改发活动积分
+    const awardedPoints = limitedActivity ? 0 : awardedPointsBase;
 
     // 原子领取：避免重复提交/并发请求导致重复加分
     const updatedUser = await User.findOneAndUpdate(
@@ -135,6 +149,21 @@ router.post('/:id/answer', auth, async (req, res) => {
       isActive: true,
       ...schoolScope(req)
     });
+    // 限时任务发放活动积分（不写全局积分）
+    let activityAwardedPoints = 0;
+    let activityPointsBalance = null;
+    if (limitedActivity) {
+      activityAwardedPoints = awardedPointsBase;
+      activityPointsBalance =
+        activityAwardedPoints > 0
+          ? await addActivityPoints({
+              activityId: limitedActivity._id,
+              userId: req.user._id,
+              schoolId: task.schoolId || req.schoolId,
+              points: activityAwardedPoints
+            })
+          : 0;
+    }
     const newAchievements = evaluateAchievements(updatedUser, {
       totalTreasures,
       activity: reward.activityId ? activity : null
@@ -145,8 +174,8 @@ router.post('/:id/answer', auth, async (req, res) => {
       task,
       user: req.user,
       correct: true,
-      points: awardedPoints,
-      activityId: reward.activityId
+      points: limitedActivity ? activityAwardedPoints : awardedPoints,
+      activityId: limitedActivity ? limitedActivity._id : reward.activityId
     });
 
     const io = req.app.get('io');
@@ -155,6 +184,9 @@ router.post('/:id/answer', auth, async (req, res) => {
     res.json({
       correct: true,
       rewardPoints: awardedPoints,
+      activityId: limitedActivity ? limitedActivity._id : null,
+      activityPoints: activityAwardedPoints,
+      activityPointsBalance,
       multiplier: reward.multiplier,
       bonus: reward.bonus,
       points: updatedUser.points,

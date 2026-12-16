@@ -234,7 +234,26 @@ export const api = {
         body: JSON.stringify({ reviewNote })
       }),
     resetInviteCode: (id) =>
-      request(`/schools/${id}/invite-code/reset`, { method: 'POST' })
+      request(`/schools/${id}/invite-code/reset`, { method: 'POST' }),
+    // 由高校名录一键创建正式校区（仅超级管理员）
+    fromUniversity: (id) => request(`/schools/from-university/${id}`, { method: 'POST' })
+  },
+  universities: {
+    search: (params = {}) => {
+      const query = []
+      if (params.q) query.push(`q=${encodeURIComponent(params.q)}`)
+      if (params.province) query.push(`province=${encodeURIComponent(params.province)}`)
+      if (params.level) query.push(`level=${encodeURIComponent(params.level)}`)
+      if (params.limit) query.push(`limit=${params.limit}`)
+      if (params.offset) query.push(`offset=${params.offset}`)
+      return request(`/universities${query.length ? `?${query.join('&')}` : ''}`)
+    },
+    nearest: ({ lat, lng, maxKm }) => {
+      const query = [`lat=${lat}`, `lng=${lng}`]
+      if (maxKm) query.push(`maxKm=${maxKm}`)
+      return request(`/universities/nearest?${query.join('&')}`)
+    },
+    stats: () => request('/universities/stats')
   },
   system: {
     getMapKey: () => request('/system/map-key'),
@@ -283,7 +302,9 @@ export const api = {
     delete: (id) => request(`/activities/${id}`, { method: 'DELETE' }),
     checkin: (id) => request(`/activities/${id}/checkin`, { method: 'POST' }),
     result: (id) => request(`/activities/${id}/result`),
-    treasures: (id) => request(`/activities/${id}/treasures`)
+    treasures: (id) => request(`/activities/${id}/treasures`),
+    // 我的限时积分余额（活动结束后自动失效）
+    myPoints: (id) => request(`/activities/${id}/my-points`)
   },
   journey: {
     get: () => request('/journey/jxau-first-stop'),

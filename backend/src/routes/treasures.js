@@ -17,6 +17,7 @@ const { getActiveActivity, getActiveRaceActivity } = require('../services/activi
 const { rewardFor } = require('../services/activityReward');
 const { cached, invalidate, DEFAULT_TTL } = require('../services/responseCache');
 const { visitorTreasureReward } = require('../services/rewardPolicy');
+const { isActivityLive, addPoints: addActivityPoints } = require('../services/activityPoints');
 const { buildRaceSnapshot } = require('../services/race');
 const { emitLeaderboardUpdate, activityRoom, emitRaceProgress } = require('../utils/realtime');
 const router = express.Router();
@@ -189,6 +190,12 @@ router.post('/:id/unlock', auth, async (req, res) => {
       }
     }
 
+    // 活动专属宝藏：产物计入该活动的限时积分，活动结束后立即失效
+    const limitedActivity = treasure.activityId ? await Activity.findById(treasure.activityId) : null;
+    if (treasure.activityId && !isActivityLive(limitedActivity)) {
+      return res.status(400).json({ error: '该活动已结束，限时宝藏不可解锁', code: 'ACTIVITY_ENDED' });
+    }
+
     // 活动加成：倍率 + 固定加分，并受适用范围/人群/次数限制
     const activity = await getActiveActivity(treasure.schoolId || req.schoolId);
     const reward = await rewardFor({
@@ -198,7 +205,9 @@ router.post('/:id/unlock', auth, async (req, res) => {
       basePoints: treasure.rewardPoints
     });
     // 访客（跨校浏览）只能通过实地解锁得分：宝藏必须开启定位校验并已配置坐标
-    const awardedPoints = visitorTreasureReward(req, treasure, reward.points);
+    const earnedPoints = visitorTreasureReward(req, treasure, reward.points);
+    // 限时宝藏不增加全局积分，改为发放活动限时积分
+    const awardedPoints = limitedActivity ? 0 : earnedPoints;
 
     // 原子占用解锁：只有尚未解锁时才写入，避免并发双击重复加分
     const updatedUser = await User.findOneAndUpdate(
@@ -224,6 +233,21 @@ router.post('/:id/unlock', auth, async (req, res) => {
     }
 
     const schoolId = treasure.schoolId || req.schoolId;
+    // 限时宝藏发放活动积分：不写全局积分，余额单独维护
+    let activityAwardedPoints = 0;
+    let activityPointsBalance = null;
+    if (limitedActivity) {
+      activityAwardedPoints = earnedPoints;
+      activityPointsBalance =
+        activityAwardedPoints > 0
+          ? await addActivityPoints({
+              activityId: limitedActivity._id,
+              userId: req.user._id,
+              schoolId,
+              points: activityAwardedPoints
+            })
+          : 0;
+    }
     const [totalTreasures, chapters] = await Promise.all([
       Treasure.countDocuments({
         isActive: true,
@@ -248,9 +272,9 @@ router.post('/:id/unlock', auth, async (req, res) => {
       type: 'unlock',
       userId: req.user._id,
       schoolId: treasure.schoolId || req.schoolId || null,
-      activityId: reward.activityId,
+      activityId: limitedActivity ? limitedActivity._id : reward.activityId,
       treasureId: treasure._id,
-      points: awardedPoints
+      points: limitedActivity ? activityAwardedPoints : awardedPoints
     }).catch((err) => console.warn('[eventlog] unlock 写入失败:', err.message));
 
     const io = req.app.get('io');
@@ -271,6 +295,9 @@ router.post('/:id/unlock', auth, async (req, res) => {
       alreadyUnlocked: false,
       points: updatedUser.points,
       awardedPoints,
+      activityId: limitedActivity ? limitedActivity._id : null,
+      activityPoints: activityAwardedPoints,
+      activityPointsBalance,
       multiplier: reward.multiplier,
       bonus: reward.bonus,
       distance: distance === null ? null : Math.round(distance),

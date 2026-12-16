@@ -3,6 +3,8 @@ const mongoose = require('mongoose');
 const treasureSchema = new mongoose.Schema({
   // 所属校区：多校区逻辑隔离
   schoolId: { type: mongoose.Schema.Types.ObjectId, ref: 'School', index: true },
+  // 活动专属宝藏点：绑定活动后，解锁/答题产出该活动的限时积分，活动结束即失效
+  activityId: { type: mongoose.Schema.Types.ObjectId, ref: 'Activity', default: null, index: true },
   name: { type: String, required: true },
   description: { type: String },
   markerId: { type: String, required: true },

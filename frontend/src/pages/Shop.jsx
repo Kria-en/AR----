@@ -102,6 +102,7 @@ function Shop({ user, refreshUser }) {
   const [redeemResult, setRedeemResult] = useState(null)
   const [expanded, setExpanded] = useState('')
   const [statusChanges, setStatusChanges] = useState([])
+  const [activityBalances, setActivityBalances] = useState([])
 
   const load = async () => {
     try {
@@ -112,6 +113,22 @@ function Shop({ user, refreshUser }) {
         api.merchants.list()
       ])
       setItems(Array.isArray(itemList) ? itemList : [])
+      // 限时奖励所在活动的积分余额：活动结束后后端返回 0
+      const limitedIds = Array.from(
+        new Set(
+          (Array.isArray(itemList) ? itemList : [])
+            .map((item) => (item.activityId ? String(item.activityId) : ''))
+            .filter(Boolean)
+        )
+      )
+      if (getToken() && limitedIds.length > 0) {
+        const balances = await Promise.all(
+          limitedIds.map((id) => api.activities.myPoints(id).catch(() => null))
+        )
+        setActivityBalances(balances.filter(Boolean))
+      } else {
+        setActivityBalances([])
+      }
       const rows = Array.isArray(records) ? records : []
       setRedemptions(rows)
       // 与上次看到的状态对比：商户核销或管理员驳回后，用户下次进商城能立刻看到变化
@@ -164,7 +181,12 @@ function Shop({ user, refreshUser }) {
       const result = await api.shop.redeem(item._id, coords)
       setPendingItem(null)
       setRedeemResult(result.redemption)
-      show(`兑换成功，剩余 ${result.points} 积分`, 'success')
+      show(
+        result.paidWith === 'activity'
+          ? `兑换成功，剩余限时积分 ${result.activityPointsBalance ?? 0}`
+          : `兑换成功，剩余 ${result.points} 积分`,
+        'success'
+      )
       await Promise.all([load(), refreshUser ? refreshUser() : null])
     } catch (err) {
       show(err.message || '兑换失败', 'error')
@@ -186,6 +208,14 @@ function Shop({ user, refreshUser }) {
             {user ? '可用积分' : '游客浏览'}
           </div>
           <div className="shop-balance-value">{user ? user.points || 0 : '--'}</div>
+          {user && activityBalances.filter((row) => row.isLive).length > 0 && (
+            <div className="muted" style={{ fontSize: '11.5px', marginTop: '4px' }}>
+              {activityBalances
+                .filter((row) => row.isLive)
+                .map((row) => `${row.name || '限时活动'}积分 ${row.points}`)
+                .join(' · ')}
+            </div>
+          )}
           {!user && (
             <div className="muted" style={{ fontSize: '11.5px', marginTop: '2px' }}>
               登录后查看积分并兑换

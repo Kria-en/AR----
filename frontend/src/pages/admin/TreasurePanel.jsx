@@ -25,6 +25,7 @@ const emptyTreasure = {
   rewardPoints: 10,
   difficulty: 1,
   sponsorMerchantId: '',
+  activityId: '',
   storyFragment: ''
 }
 
@@ -39,11 +40,17 @@ function TreasurePanel({ treasures = [], loading = false, currentSchool, onChang
   const [showForm, setShowForm] = useState(false)
   const [editingTreasure, setEditingTreasure] = useState(null)
   const [merchants, setMerchants] = useState([])
+  const [activities, setActivities] = useState([])
 
   useEffect(() => {
     api.merchants
       .adminList()
       .then((list) => setMerchants(Array.isArray(list) ? list : []))
+      .catch(() => {})
+    // 活动专属宝藏：可选绑定活动，绑定后产出限时积分
+    api.activities
+      .list()
+      .then((list) => setActivities(Array.isArray(list) ? list : []))
       .catch(() => {})
   }, [])
   const [uploading, setUploading] = useState(false)
@@ -79,6 +86,7 @@ function TreasurePanel({ treasures = [], loading = false, currentSchool, onChang
         rewardPoints: Number(formData.rewardPoints),
         difficulty: Number(formData.difficulty),
         sponsorMerchantId: formData.sponsorMerchantId || null,
+        activityId: formData.activityId || null,
         storyFragment: formData.storyFragment
       }
       if (lat !== null && lng !== null && !Number.isNaN(lat) && !Number.isNaN(lng)) {
@@ -127,6 +135,7 @@ function TreasurePanel({ treasures = [], loading = false, currentSchool, onChang
         rewardPoints: full.rewardPoints || 10,
         difficulty: full.difficulty || 1,
         sponsorMerchantId: full.sponsorMerchantId ? String(full.sponsorMerchantId) : '',
+        activityId: full.activityId ? String(full.activityId) : '',
         storyFragment: full.storyFragment || ''
       })
       setShowForm(true)
@@ -272,6 +281,21 @@ function TreasurePanel({ treasures = [], loading = false, currentSchool, onChang
             {merchants.map((merchant) => (
               <option key={merchant._id} value={merchant._id}>
                 {merchant.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="input-group">
+          <label>归属限时活动（绑定后产出活动限时积分）</label>
+          <select
+            value={formData.activityId || ''}
+            onChange={(e) => setFormData({ ...formData, activityId: e.target.value })}
+          >
+            <option value="">不绑定活动</option>
+            {activities.map((activity) => (
+              <option key={activity._id} value={activity._id}>
+                {activity.name}
               </option>
             ))}
           </select>

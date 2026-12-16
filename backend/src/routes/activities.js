@@ -11,6 +11,11 @@ const { buildRaceSnapshot } = require('../services/race');
 const { evaluateAchievements } = require('../utils/achievements');
 const { emitLeaderboardUpdate } = require('../utils/realtime');
 const { visitorBlockedReward } = require('../services/rewardPolicy');
+const {
+  addPoints: addActivityPoints,
+  getBalance: getActivityPointBalance,
+  isActivityLive
+} = require('../services/activityPoints');
 const router = express.Router();
 
 const THEME_RE = /^#[0-9a-fA-F]{3,8}$/;
@@ -260,9 +265,17 @@ router.post('/:id/checkin', auth, requireSchool, async (req, res) => {
       return res.status(409).json({ error: '今天已经签到过了', code: 'ALREADY_CHECKED_IN' });
     }
 
-    // 访客签到不计分：跨校积分唯一来源是现场实地解锁宝藏
+    // 活动签到发放限时活动积分，不再增加全局积分
     const awardedPoints = visitorBlockedReward(req, activity.checkinPoints);
-    req.user.points = (req.user.points || 0) + awardedPoints;
+    const activityPointsBalance =
+      awardedPoints > 0
+        ? await addActivityPoints({
+            activityId: activity._id,
+            userId: req.user._id,
+            schoolId: req.schoolId,
+            points: awardedPoints
+          })
+        : await getActivityPointBalance(activity._id, req.user._id);
 
     const [totalTreasures, priorCheckins] = await Promise.all([
       Treasure.countDocuments({
@@ -292,6 +305,9 @@ router.post('/:id/checkin', auth, requireSchool, async (req, res) => {
     res.json({
       message: awardedPoints > 0 ? '签到成功' : '签到成功，访客签到不计分',
       awardedPoints,
+      activityId: activity._id,
+      activityPoints: awardedPoints,
+      activityPointsBalance,
       visitorLimited: awardedPoints === 0 && Number(activity.checkinPoints) > 0,
       points: req.user.points,
       checkedInToday: true,
@@ -299,6 +315,27 @@ router.post('/:id/checkin', auth, requireSchool, async (req, res) => {
     });
   } catch (error) {
     res.status(500).json({ error: '签到失败' });
+  }
+});
+
+// 我的活动限时积分：活动结束后余额自动失效返回 0
+router.get('/:id/my-points', auth, async (req, res) => {
+  try {
+    const activity = await Activity.findById(req.params.id)
+      .select('name startAt endAt isActive')
+      .lean();
+    if (!activity) return res.status(404).json({ error: '活动不存在', code: 'NOT_FOUND' });
+    const live = isActivityLive(activity);
+    const points = live ? await getActivityPointBalance(activity._id, req.user._id) : 0;
+    res.json({
+      activityId: activity._id,
+      name: activity.name,
+      points,
+      endsAt: activity.endAt,
+      isLive: live
+    });
+  } catch (error) {
+    res.status(500).json({ error: '获取活动积分失败' });
   }
 });
 

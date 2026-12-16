@@ -22,6 +22,8 @@ const shopItemSchema = new mongoose.Schema({
   limitPerUser: { type: Number, default: 0, min: 0, max: 99 },
   // 商户赞助商品：为空表示学校自营
   merchantId: { type: mongoose.Schema.Types.ObjectId, ref: 'Merchant', default: null },
+  // 限时奖励：绑定活动后只能用该活动的限时积分兑换，活动结束自动下架
+  activityId: { type: mongoose.Schema.Types.ObjectId, ref: 'Activity', default: null, index: true },
   // 兑换后有效天数，0 表示长期有效
   validDays: { type: Number, default: 30, min: 0, max: 365 },
   // 使用说明（限堂食、每人限用一张等）

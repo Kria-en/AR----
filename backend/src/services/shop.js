@@ -75,6 +75,9 @@ function normalizeShopItem(body = {}) {
 
   const merchantId =
     body.merchantId && mongoose.isValidObjectId(body.merchantId) ? body.merchantId : null;
+  // 限时奖励：绑定活动后只能用该活动的限时积分兑换
+  const activityId =
+    body.activityId && mongoose.isValidObjectId(body.activityId) ? body.activityId : null;
 
   return {
     ok: true,
@@ -89,6 +92,7 @@ function normalizeShopItem(body = {}) {
       featured: Boolean(body.featured),
       sortOrder,
       merchantId,
+      activityId,
       validDays,
       terms: String(body.terms || '').slice(0, MAX_TERMS),
       isActive: body.isActive === undefined ? true : Boolean(body.isActive)
