@@ -48,7 +48,8 @@ function ARModelViewer({ modelUrl, open = false, className = 'ar-model', quality
     mount.appendChild(renderer.domElement)
 
     const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 100)
-    camera.position.set(0, 0.2, 5)
+    // 略微拉近取景，让宝箱在开箱卡片里占住画面主体，避免大块空黑底
+    camera.position.set(0, 0.3, 4)
 
     let chest
     try {

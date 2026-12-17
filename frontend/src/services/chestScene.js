@@ -20,14 +20,14 @@ function isBuiltinChest(modelUrl) {
 function buildProceduralChest() {
   const root = new THREE.Group()
   const wood = new THREE.MeshStandardMaterial({
-    color: 0x6a3b1f,
-    roughness: 0.6,
-    metalness: 0.06
+    color: 0x5a3016,
+    roughness: 0.72,
+    metalness: 0.05
   })
   const woodDark = new THREE.MeshStandardMaterial({
-    color: 0x532d16,
-    roughness: 0.66,
-    metalness: 0.06
+    color: 0x43230f,
+    roughness: 0.76,
+    metalness: 0.05
   })
   const gold = new THREE.MeshStandardMaterial({
     color: 0xefc06a,
@@ -127,8 +127,8 @@ function buildCrystal() {
   const gem = new THREE.Mesh(
     new THREE.IcosahedronGeometry(1, 0),
     new THREE.MeshStandardMaterial({
-      color: 0x7c5cff,
-      emissive: 0x3b2a9e,
+      color: 0xd9a441,
+      emissive: 0x6b4712,
       emissiveIntensity: 0.6,
       metalness: 0.7,
       roughness: 0.18,
@@ -139,8 +139,8 @@ function buildCrystal() {
   group.add(gem)
 
   const ringMat = new THREE.MeshStandardMaterial({
-    color: 0x22d3ee,
-    emissive: 0x0e7490,
+    color: 0xffd36e,
+    emissive: 0x7a5310,
     emissiveIntensity: 0.8,
     metalness: 0.9,
     roughness: 0.25
@@ -182,11 +182,12 @@ export function createChestScene({ modelUrl, quality = 'high' } = {}) {
   const low = quality === 'low'
   const scene = new THREE.Scene()
 
-  scene.add(new THREE.AmbientLight(0xffffff, 1.4))
-  const keyLight = new THREE.DirectionalLight(0xc4b5ff, 2.4)
+  // 灯光取自项目母题色（暖白 + 黄铜），避免紫/青冷光把木质箱体照成塑料粉色
+  scene.add(new THREE.AmbientLight(0xfff2df, 1.2))
+  const keyLight = new THREE.DirectionalLight(0xffe6bd, 2.6)
   keyLight.position.set(3, 5, 4)
   scene.add(keyLight)
-  const rimLight = new THREE.PointLight(0x22d3ee, 4, 12)
+  const rimLight = new THREE.PointLight(0xffb454, 2.8, 12)
   rimLight.position.set(-3, -2, 2)
   scene.add(rimLight)
 
