@@ -187,17 +187,25 @@ router.get('/:id/result', auth, requireSchool, async (req, res) => {
 });
 
 // 竞赛专属打卡点：只返回该活动配置的宝藏，供独立赛场和竞赛 AR 使用
-router.get('/:id/treasures', auth, requireSchool, async (req, res) => {
+router.get('/:id/treasures', optionalAuth, requireSchool, async (req, res) => {
   try {
     const activity = await Activity.findOne({
       _id: req.params.id,
       ...schoolScope(req)
     }).lean();
     if (!activity) return res.status(404).json({ error: '活动不存在', code: 'NOT_FOUND' });
-    const treasures = await Treasure.find({
-      _id: { $in: activity.treasureIds || [] },
-      isActive: true
-    });
+    // 活动地图的宝藏范围：指定适用宝藏，或本校普通宝藏 + 本活动专属宝藏
+    // （不限宝藏的活动也不能把其它活动的限定宝藏混进来）
+    const filter =
+      activity.scope === 'treasures'
+        ? { _id: { $in: activity.treasureIds || [] }, isActive: true }
+        : {
+            isActive: true,
+            schoolId: activity.schoolId,
+            isCompetition: { $ne: true },
+            $or: [{ activityId: null }, { activityId: activity._id }]
+          };
+    const treasures = await Treasure.find(filter);
     res.json(treasures);
   } catch (error) {
     res.status(500).json({ error: '获取竞赛打卡点失败' });

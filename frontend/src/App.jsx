@@ -13,6 +13,7 @@ import { SchoolProvider } from './context/SchoolContext'
 import { api } from './services/api'
 import { isAdminUser, isDemoUser } from './services/roles'
 import { getToken, saveUser } from './services/authStorage'
+import { applySkin, readCachedSkin, DEFAULT_SKIN } from './services/skins'
 
 // 路由级懒加载：AR/地图/后台等重页面按需下载，降低首屏体积
 const Home = lazy(() => import('./pages/Home'))
@@ -34,6 +35,7 @@ const Journey = lazy(() => import('./pages/Journey'))
 const TryTrial = lazy(() => import('./pages/TryTrial'))
 const GuestProfile = lazy(() => import('./pages/GuestProfile'))
 const Verify = lazy(() => import('./pages/Verify'))
+const SkinCenter = lazy(() => import('./pages/SkinCenter'))
 
 // 江农第一站作为演示示例：仅 demo 账号可进入，其他账号回到首页
 function DemoOnly({ user, children }) {
@@ -58,7 +60,7 @@ function PageFallback() {
 }
 
 // 二级页面统一显示左上角返回按钮（底部导航的一级页面除外）
-const BACK_ROUTE = /^\/(shop|tasks|chapters|journey|friends|notifications|admin|activities|merchants|verify)(\/|$)/
+const BACK_ROUTE = /^\/(shop|tasks|chapters|journey|friends|notifications|admin|activities|merchants|verify|skins)(\/|$)/
 
 function Shell({ user, children }) {
   const location = useLocation()
@@ -108,6 +110,11 @@ function App() {
     }
   }, [])
 
+  // 界面皮肤：先用本地缓存铺上，请求返回后再以服务端记录为准
+  useEffect(() => {
+    applySkin(getToken() ? readCachedSkin() : DEFAULT_SKIN)
+  }, [])
+
   const loadUser = async () => {
     try {
       const token = getToken()
@@ -115,6 +122,7 @@ function App() {
         const userData = await api.users.me()
         saveUser(userData)
         setUser(userData)
+        applySkin(userData.activeSkin)
       }
     } catch (err) {
       console.error('加载用户数据失败:', err)
@@ -128,6 +136,7 @@ function App() {
       const userData = await api.users.me()
       saveUser(userData)
       setUser(userData)
+      applySkin(userData.activeSkin)
     } catch (err) {
       console.error('刷新用户数据失败:', err)
     }
@@ -162,6 +171,8 @@ function App() {
               <Route path="/chapters" element={<Chapters user={user} />} />
               <Route path="/activities" element={<Activities user={user} refreshUser={refreshUser} />} />
               <Route path="/activities/:id" element={<Activities user={user} refreshUser={refreshUser} />} />
+              {/* 活动地图：只展示该活动的宝藏，避免活动限定宝藏混进主地图 */}
+              <Route path="/activities/:id/map" element={<Map />} />
               <Route path="/leaderboard" element={<Leaderboard user={user} />} />
               <Route
                 path="/profile"
@@ -191,6 +202,15 @@ function App() {
               />
               {/* 商城与商户支持游客浏览，兑换时再要求登录 */}
               <Route path="/shop" element={<Shop user={user} refreshUser={refreshUser} />} />
+              {/* 皮肤中心：需登录，积分兑换后立即切换主题 */}
+              <Route
+                path="/skins"
+                element={
+                  <RequireAuth user={user}>
+                    <SkinCenter user={user} setUser={setUser} />
+                  </RequireAuth>
+                }
+              />
               <Route path="/merchants/:id" element={<MerchantDetail />} />
               <Route path="/chat" element={<RequireAuth user={user}><Chat user={user} /></RequireAuth>} />
               <Route path="/friends" element={<RequireAuth user={user}><Friends /></RequireAuth>} />

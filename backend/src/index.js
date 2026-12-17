@@ -58,6 +58,7 @@ const assetRoutes = require('./routes/assets');
 const merchantRoutes = require('./routes/merchants');
 const journeyRoutes = require('./routes/journey');
 const visionRoutes = require('./routes/vision');
+const skinRoutes = require('./routes/skins');
 
 const config = assertConfig();
 
@@ -153,6 +154,7 @@ app.use('/api/assets', assetRoutes);
 app.use('/api/merchants', merchantRoutes);
 app.use('/api/journey', journeyRoutes);
 app.use('/api/vision', visionRoutes);
+app.use('/api/skins', skinRoutes);
 
 // 生产环境托管前端构建产物：API 之外的路由回退到 index.html
 const frontendDist = path.resolve(

@@ -729,31 +729,6 @@ body:has(.exploration) .nav-chat {
   background: #1c2a22;
 }
 
-/* ---------- 页脚：完成度脚注（接入规模 · 数据更新时间） ---------- */
-.ex-footline {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  margin: 22px 0 6px;
-  padding-top: 14px;
-  border-top: 1px solid var(--ex-line);
-  font-size: 11px;
-  line-height: 1.6;
-  color: var(--ex-muted);
-  letter-spacing: 0.01em;
-}
-.ex-footline b {
-  font-family: var(--font-numeric);
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  color: var(--ex-ink-soft);
-}
-.ex-footline-dot {
-  opacity: 0.45;
-}
-
 /* =========================== 校园地图 =========================== */
 .exploration-map {
   display: flex;

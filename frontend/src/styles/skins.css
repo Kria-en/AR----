@@ -1,0 +1,701 @@
+/* ==================================================================
+   界面皮肤
+   1) 主题层：html[data-skin='…'] 覆盖 tokens.css 的变量，页面组件无需改动
+   2) 皮肤中心：舞台预览 + 皮肤网格，配色全部走当前主题变量
+   ================================================================== */
+
+/* ---------- 圣诞雪夜（深蓝夜幕 + 圣诞红） ---------- */
+html[data-skin='christmas-snow'] {
+  --bg: #0e1a2b;
+  --bg-2: #17293f;
+  --bg-elev: #1b3149;
+  --bg-dark: #0a1422;
+  --bg-card: #1b3149;
+  --bg-secondary: #17293f;
+
+  --surface: rgba(226, 240, 255, 0.07);
+  --surface-strong: rgba(226, 240, 255, 0.13);
+  --border: rgba(198, 220, 255, 0.18);
+  --border-strong: rgba(198, 220, 255, 0.32);
+
+  --primary: #d5463a;
+  --primary-2: #bd3a30;
+  --primary-dark: #9c2c24;
+  --accent: #8fb8e6;
+  --secondary: #8fb8e6;
+  --success: #5fbf8a;
+  --warning: #e6b45f;
+  --danger: #ef6a5c;
+  --on-primary: #fff4f2;
+
+  --text: #e9f1ff;
+  --text-primary: #e9f1ff;
+  --text-secondary: #bccde5;
+  --muted: #93a6c0;
+
+  --shadow-sm: 0 1px 2px rgba(2, 8, 18, 0.45);
+  --shadow: 0 14px 32px rgba(2, 8, 18, 0.55);
+  --shadow-glow: 0 8px 24px rgba(213, 70, 58, 0.3);
+
+  --trail-paper: #17293f;
+  --trail-paper-deep: #0e1a2b;
+  --trail-paper-lit: #1b3149;
+  --trail-ink: #e9f1ff;
+  --trail-ink-soft: #bccde5;
+  --trail-brass: #c9a86a;
+  --trail-brass-lit: #f0d7a6;
+  --trail-seal: #d5463a;
+  --trail-moss: #5fbf8a;
+  --trail-forest: #14324a;
+}
+html[data-skin='christmas-snow'] body {
+  background-image: radial-gradient(1000px 560px at 50% -12%, rgba(213, 70, 58, 0.22), transparent 64%);
+}
+html[data-skin='christmas-snow'] .nav-bar {
+  background: rgba(14, 26, 43, 0.92);
+}
+
+/* ---------- 姜饼暖屋（焦糖奶油 + 肉桂红） ---------- */
+html[data-skin='christmas-gingerbread'] {
+  --bg: #f4e4cd;
+  --bg-2: #fbeeda;
+  --bg-elev: #fff8ec;
+  --bg-dark: #ecd8ba;
+  --bg-card: #fff8ec;
+  --bg-secondary: #fbeeda;
+
+  --surface: rgba(120, 72, 32, 0.07);
+  --surface-strong: rgba(120, 72, 32, 0.12);
+  --border: rgba(120, 72, 32, 0.18);
+  --border-strong: rgba(120, 72, 32, 0.3);
+
+  --primary: #b3652a;
+  --primary-2: #9c5523;
+  --primary-dark: #7f4419;
+  --accent: #a83a2f;
+  --secondary: #4f7d47;
+  --success: #4f7d47;
+  --warning: #a4691c;
+  --danger: #a8342b;
+  --on-primary: #fff8ee;
+
+  --text: #3a2417;
+  --text-primary: #3a2417;
+  --text-secondary: #5f4432;
+  --muted: #7a5a43;
+
+  --shadow-sm: 0 1px 2px rgba(106, 62, 26, 0.14);
+  --shadow: 0 14px 30px rgba(106, 62, 26, 0.18);
+  --shadow-glow: 0 8px 22px rgba(179, 101, 42, 0.22);
+
+  --trail-paper: #fbeeda;
+  --trail-paper-deep: #f4e4cd;
+  --trail-paper-lit: #fff8ec;
+  --trail-ink: #3a2417;
+  --trail-ink-soft: #5f4432;
+  --trail-brass: #b3652a;
+  --trail-brass-lit: #d79a5c;
+  --trail-seal: #a83a2f;
+  --trail-moss: #4f7d47;
+  --trail-forest: #2f4a2c;
+}
+html[data-skin='christmas-gingerbread'] body {
+  background-image: radial-gradient(1000px 560px at 50% -12%, rgba(179, 101, 42, 0.16), transparent 64%);
+}
+html[data-skin='christmas-gingerbread'] .nav-bar {
+  background: rgba(255, 248, 236, 0.94);
+}
+
+/* ---------- 雪松绿意（深松绿 + 香槟金） ---------- */
+html[data-skin='christmas-pine'] {
+  --bg: #0c1e17;
+  --bg-2: #132b20;
+  --bg-elev: #1a382a;
+  --bg-dark: #081711;
+  --bg-card: #1a382a;
+  --bg-secondary: #132b20;
+
+  --surface: rgba(214, 240, 225, 0.07);
+  --surface-strong: rgba(214, 240, 225, 0.13);
+  --border: rgba(190, 225, 205, 0.18);
+  --border-strong: rgba(190, 225, 205, 0.32);
+
+  --primary: #d9b878;
+  --primary-2: #c9a861;
+  --primary-dark: #a8873f;
+  --accent: #7fc99a;
+  --secondary: #7fc99a;
+  --success: #68c08a;
+  --warning: #d9a95a;
+  --danger: #d9645a;
+  --on-primary: #14251c;
+
+  --text: #eaf6ee;
+  --text-primary: #eaf6ee;
+  --text-secondary: #c0d8c7;
+  --muted: #92ab9c;
+
+  --shadow-sm: 0 1px 2px rgba(3, 12, 8, 0.45);
+  --shadow: 0 14px 32px rgba(3, 12, 8, 0.52);
+  --shadow-glow: 0 8px 24px rgba(217, 184, 120, 0.26);
+
+  --trail-paper: #132b20;
+  --trail-paper-deep: #0c1e17;
+  --trail-paper-lit: #1a382a;
+  --trail-ink: #eaf6ee;
+  --trail-ink-soft: #c0d8c7;
+  --trail-brass: #d9b878;
+  --trail-brass-lit: #f2dda8;
+  --trail-seal: #c04a3c;
+  --trail-moss: #7fc99a;
+  --trail-forest: #1c4630;
+}
+html[data-skin='christmas-pine'] body {
+  background-image: radial-gradient(1000px 560px at 50% -12%, rgba(217, 184, 120, 0.14), transparent 64%);
+}
+html[data-skin='christmas-pine'] .nav-bar {
+  background: rgba(12, 30, 23, 0.92);
+}
+
+/* ---------- 极光平安夜（夜色紫 + 极光青） ---------- */
+html[data-skin='aurora-night'] {
+  --bg: #150d28;
+  --bg-2: #1f1438;
+  --bg-elev: #271a45;
+  --bg-dark: #100a1f;
+  --bg-card: #271a45;
+  --bg-secondary: #1f1438;
+
+  --surface: rgba(222, 208, 255, 0.07);
+  --surface-strong: rgba(222, 208, 255, 0.13);
+  --border: rgba(210, 190, 255, 0.18);
+  --border-strong: rgba(210, 190, 255, 0.32);
+
+  --primary: #7ee0c8;
+  --primary-2: #67ccb4;
+  --primary-dark: #4aa891;
+  --accent: #b98cff;
+  --secondary: #b98cff;
+  --success: #6fd8a8;
+  --warning: #e6c07a;
+  --danger: #ef6f8f;
+  --on-primary: #0d201c;
+
+  --text: #f0eaff;
+  --text-primary: #f0eaff;
+  --text-secondary: #cabfe4;
+  --muted: #a99bc4;
+
+  --shadow-sm: 0 1px 2px rgba(8, 4, 18, 0.45);
+  --shadow: 0 14px 32px rgba(8, 4, 18, 0.55);
+  --shadow-glow: 0 8px 24px rgba(126, 224, 200, 0.24);
+
+  --trail-paper: #1f1438;
+  --trail-paper-deep: #150d28;
+  --trail-paper-lit: #271a45;
+  --trail-ink: #f0eaff;
+  --trail-ink-soft: #cabfe4;
+  --trail-brass: #c3a6ff;
+  --trail-brass-lit: #dcc9ff;
+  --trail-seal: #ef6f8f;
+  --trail-moss: #7ee0c8;
+  --trail-forest: #2a1c4a;
+}
+html[data-skin='aurora-night'] body {
+  background-image:
+    radial-gradient(700px 420px at 18% -8%, rgba(185, 140, 255, 0.24), transparent 62%),
+    radial-gradient(760px 440px at 82% -4%, rgba(126, 224, 200, 0.2), transparent 64%);
+}
+html[data-skin='aurora-night'] .nav-bar {
+  background: rgba(21, 13, 40, 0.92);
+}
+
+/* 深色皮肤下滚动条太浅会看不见，跟随文字色调整 */
+html[data-skin='christmas-snow'] ::-webkit-scrollbar-thumb,
+html[data-skin='christmas-pine'] ::-webkit-scrollbar-thumb,
+html[data-skin='aurora-night'] ::-webkit-scrollbar-thumb {
+  background: rgba(226, 240, 255, 0.22);
+}
+
+/* ==================================================================
+   皮肤中心
+   ================================================================== */
+.skin-page {
+  position: relative;
+}
+
+/* 圣诞飘雪：纯装饰层，不拦截点击 */
+.skin-snow {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.skin-snow span {
+  position: absolute;
+  top: -8%;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.7);
+  animation: skinSnowFall 9s linear infinite;
+}
+.skin-snow span:nth-child(2n) {
+  width: 3px;
+  height: 3px;
+  opacity: 0.6;
+  animation-duration: 12s;
+}
+.skin-snow span:nth-child(3n) {
+  width: 7px;
+  height: 7px;
+  opacity: 0.35;
+  animation-duration: 15s;
+}
+@keyframes skinSnowFall {
+  from {
+    transform: translateY(-10%) translateX(0);
+  }
+  to {
+    transform: translateY(112vh) translateX(18px);
+  }
+}
+
+/* 舞台：大尺寸皮肤预览，配色取该皮肤自己的调色板，和当前主题无关 */
+.skin-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 18px;
+  margin-bottom: 16px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  overflow: hidden;
+}
+.skin-stage-glow {
+  position: absolute;
+  inset: -40% -20% auto -20%;
+  height: 200%;
+  background: radial-gradient(circle at 30% 20%, var(--stage-primary), transparent 58%);
+  opacity: 0.16;
+  pointer-events: none;
+}
+
+/* 手机样机：用方块拼出「我的」页的粗略版式 */
+.skin-phone {
+  position: relative;
+  flex: none;
+  width: 132px;
+  padding: 10px 10px 12px;
+  border-radius: 18px;
+  background: var(--stage-base);
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.22);
+  color: var(--stage-text);
+}
+.skin-phone-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.skin-phone-bar i {
+  display: block;
+  width: 26px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--stage-text);
+  opacity: 0.35;
+}
+.skin-phone-bar b {
+  display: block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--stage-accent);
+  opacity: 0.9;
+}
+.skin-phone-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  margin-bottom: 8px;
+  opacity: 0.92;
+}
+.skin-phone-card {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px;
+  border-radius: 10px;
+  background: var(--stage-panel);
+  margin-bottom: 7px;
+}
+.skin-phone-avatar {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--stage-primary);
+}
+.skin-phone-lines {
+  flex: 1;
+  min-width: 0;
+}
+.skin-phone-line {
+  display: block;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--stage-text);
+  opacity: 0.42;
+  margin-bottom: 4px;
+}
+.skin-phone-line.short {
+  width: 58%;
+  opacity: 0.24;
+  margin-bottom: 0;
+}
+.skin-phone-dot {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 5px;
+  background: var(--stage-accent);
+  opacity: 0.85;
+}
+.skin-phone-btn {
+  width: 100%;
+  height: 20px;
+  border: none;
+  border-radius: 999px;
+  background: var(--stage-primary);
+  margin: 2px 0 8px;
+  display: grid;
+  place-items: center;
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--stage-base);
+  letter-spacing: 0.06em;
+}
+.skin-phone-nav {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 6px;
+  border-top: 1px solid var(--stage-panel);
+}
+.skin-phone-nav i {
+  display: block;
+  width: 12px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--stage-text);
+  opacity: 0.2;
+}
+.skin-phone-nav i.on {
+  opacity: 0.85;
+  background: var(--stage-primary);
+}
+
+.skin-stage-meta {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.skin-stage-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 18px;
+  font-weight: 700;
+  font-family: var(--font-display);
+}
+.skin-stage-tag {
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-family: var(--font);
+  background: var(--surface-strong);
+  color: var(--primary);
+  letter-spacing: 0.04em;
+}
+.skin-stage-desc {
+  margin-top: 7px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.skin-stage-swatches {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+}
+.skin-stage-swatches i {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+}
+.skin-stage-foot {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.skin-stage-price {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.skin-stage-price strong {
+  font-family: var(--font-numeric);
+  font-size: 17px;
+  color: var(--primary);
+  margin: 0 2px;
+}
+
+/* 筛选 */
+.skin-filters {
+  display: flex;
+  gap: 8px;
+  padding: 2px 0 4px;
+}
+.skin-chip {
+  flex: none;
+  padding: 7px 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: all var(--dur) var(--ease);
+}
+.skin-chip.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+}
+
+/* 皮肤网格 */
+.skin-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.skin-card {
+  display: block;
+  width: 100%;
+  padding: 8px;
+  text-align: left;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  transition: transform var(--dur) var(--ease), border-color var(--dur);
+}
+.skin-card:hover {
+  transform: translateY(-2px);
+}
+.skin-card.selected {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary);
+}
+.skin-thumb {
+  position: relative;
+  height: 86px;
+  border-radius: 10px;
+  overflow: hidden;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.skin-thumb-card {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 8px;
+  padding: 7px;
+}
+.skin-thumb-avatar {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+}
+.skin-thumb-lines {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.skin-thumb-line {
+  display: block;
+  height: 4px;
+  width: 78%;
+  border-radius: 999px;
+}
+.skin-thumb-line.short {
+  width: 46%;
+}
+.skin-thumb-pill {
+  width: 42px;
+  height: 12px;
+  border-radius: 999px;
+}
+.skin-thumb-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 5px;
+}
+.skin-thumb-flag {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 9.5px;
+  font-weight: 700;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  backdrop-filter: blur(4px);
+}
+.skin-thumb-lock {
+  position: absolute;
+  right: 7px;
+  bottom: 7px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.4);
+  color: #fff;
+}
+.skin-card-body {
+  padding: 8px 2px 2px;
+}
+.skin-card-name {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+.skin-card-meta {
+  margin-top: 3px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.skin-card-meta .is-free {
+  color: var(--success);
+  font-weight: 700;
+}
+.skin-card-meta .is-cost {
+  color: var(--primary);
+  font-weight: 700;
+  font-family: var(--font-numeric);
+}
+
+/* 说明 */
+.skin-note {
+  margin-top: 16px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+/* 「我的」页皮肤中心入口 */
+.profile-skin-entry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  margin-bottom: 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+}
+.profile-skin-entry-preview {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  border: 1px solid var(--border);
+}
+.profile-skin-entry-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14.5px;
+  font-weight: 700;
+}
+.profile-skin-entry-sub {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.profile-skin-entry-new {
+  margin-left: auto;
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  background: var(--danger);
+  color: #fff;
+  letter-spacing: 0.04em;
+}
+
+/* 积分商城里的限定皮肤专区 */
+.shop-skins {
+  margin-bottom: 16px;
+}
+.shop-skin-strip {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+}
+.shop-skin-strip::-webkit-scrollbar {
+  display: none;
+}
+.shop-skin-mini {
+  flex: none;
+  width: 104px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+.shop-skin-mini-thumb {
+  height: 58px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.shop-skin-mini-name {
+  padding: 6px 8px 7px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: var(--bg-elev);
+}
+.shop-skin-mini-cost {
+  display: block;
+  margin-top: 2px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--primary);
+  font-family: var(--font-numeric);
+}

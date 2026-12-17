@@ -580,7 +580,15 @@ function Activities({ user, refreshUser }) {
           </div>
         )}
 
-        <Link to="/activities" className="btn btn-secondary btn-block" style={{ marginTop: '14px' }}>
+        <Link
+          to={`/activities/${activity._id}/map`}
+          className="btn btn-primary btn-block"
+          style={{ marginTop: '14px' }}
+        >
+          <Icon name="map" size={15} /> 打开活动地图
+        </Link>
+
+        <Link to="/activities" className="btn btn-secondary btn-block" style={{ marginTop: '10px' }}>
           返回活动列表
         </Link>
       </div>

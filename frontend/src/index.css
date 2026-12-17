@@ -7,3 +7,5 @@
 @import './styles/update.css';
 @import './styles/journey.css';
 @import './styles/journeyTrial.css';
+/* 皮肤主题放在最后：需要覆盖 tokens.css 里的同名变量 */
+@import './styles/skins.css';

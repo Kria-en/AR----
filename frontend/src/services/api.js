@@ -239,6 +239,8 @@ export const api = {
     fromUniversity: (id) => request(`/schools/from-university/${id}`, { method: 'POST' })
   },
   universities: {
+    // 名校录规模：总高校数与已开通校区数，用于首页页脚的数据脚注
+    stats: () => request('/universities/stats'),
     search: (params = {}) => {
       const query = []
       if (params.q) query.push(`q=${encodeURIComponent(params.q)}`)
@@ -364,6 +366,12 @@ export const api = {
     deleteItem: (id) => request(`/shop/items/${id}`, { method: 'DELETE' }),
     fulfill: (id) => request(`/shop/redemptions/${id}/fulfill`, { method: 'POST' }),
     reject: (id) => request(`/shop/redemptions/${id}/reject`, { method: 'POST' })
+  },
+  skins: {
+    // 皮肤目录：带「已拥有 / 使用中」标记，随登录态变化，不做短缓存
+    list: () => request('/skins'),
+    unlock: (id) => request(`/skins/${id}/unlock`, { method: 'POST' }),
+    apply: (id) => request(`/skins/${id}/apply`, { method: 'POST' })
   },
   merchants: {
     list: () => request('/merchants'),

@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { io } from 'socket.io-client'
 import { api } from '../services/api'
 import { getToken } from '../services/authStorage'
@@ -19,8 +19,12 @@ import '../styles/exploration.css'
 function Map() {
   const navigate = useNavigate()
   const location = useLocation()
+  const { id: routeActivityId = '' } = useParams()
+  // 活动地图复用同一页面：/activities/:id/map 只展示该活动的宝藏
+  const activityMode = Boolean(routeActivityId)
   const { currentSchool } = useSchool()
   const [treasures, setTreasures] = useState([])
+  const [activity, setActivity] = useState(null)
   // 进行中的活动：用于给活动限定宝藏加「限时」标记并置顶
   const [activeActivities, setActiveActivities] = useState([])
   const [unlockedTreasures, setUnlockedTreasures] = useState([])
@@ -75,7 +79,7 @@ function Map() {
   useEffect(() => {
     loadData()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [schoolKey])
+  }, [schoolKey, routeActivityId])
 
   // 切换校区时清掉旧路线，避免路线指向另一个校区的地标
   useEffect(() => {
@@ -159,15 +163,22 @@ function Map() {
     setMemoryTreasure(treasure)
   }
 
-  const loadData = async () => {    try {
+  const loadData = async () => {
+    try {
       const [treasureList, activityList] = await Promise.all([
-        api.treasures.list(),
+        activityMode ? api.activities.treasures(routeActivityId) : api.treasures.list(),
         api.activities.active().catch(() => [])
       ])
       // 游客不请求个人信息，解锁态按空处理
       const userData = getToken() ? await api.users.me().catch(() => null) : null
-      setTreasures(treasureList)
-      setActiveActivities(Array.isArray(activityList) ? activityList : [])
+      const activities = Array.isArray(activityList) ? activityList : []
+      setTreasures(Array.isArray(treasureList) ? treasureList : [])
+      setActiveActivities(activityMode ? [] : activities)
+      setActivity(
+        activityMode
+          ? activities.find((item) => String(item._id) === String(routeActivityId)) || null
+          : null
+      )
       setUnlockedTreasures(userData?.unlockedTreasures || [])
       setSelfId(userData ? String(userData._id || userData.id || '') : '')
       setSelfName(userData?.nickname || '我')
@@ -428,9 +439,30 @@ function Map() {
     <div className="page exploration exploration-map">
       <div className="ex-map-top">
         <div className="ex-map-row">
+          {activityMode && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => navigate(`/activities/${routeActivityId}`)}
+            >
+              返回活动
+            </button>
+          )}
           <div className="ex-map-school">
-            <strong>{currentSchool?.name || '我的校园'}</strong>
-            <span>{hasAmapKey ? '高德实景地图' : '示意地图 · 未配置高德 Key'}</span>
+            <strong>
+              {activityMode
+                ? activity?.name || '活动地图'
+                : currentSchool?.name || '我的校园'}
+            </strong>
+            <span>
+              {activityMode
+                ? activity
+                  ? `活动宝藏 · 截止 ${new Date(activity.endAt).toLocaleDateString('zh-CN')}`
+                  : '活动限定宝藏'
+                : hasAmapKey
+                  ? '高德实景地图'
+                  : '示意地图 · 未配置高德 Key'}
+            </span>
           </div>
           <button
             type="button"
@@ -518,7 +550,7 @@ function Map() {
             onClick={() => setListOpen((open) => !open)}
             aria-expanded={listOpen}
           >
-            <span className="ex-sheet-title">附近宝藏</span>
+            <span className="ex-sheet-title">{activityMode ? '活动宝藏点' : '附近宝藏'}</span>
             <span className="ex-sheet-count">
               {queryTrim
                 ? `${filteredTreasures.length}/${totalCount} 匹配`
@@ -549,7 +581,15 @@ function Map() {
               {loading ? (
                 <Skeleton rows={3} />
               ) : treasures.length === 0 ? (
-                <EmptyState icon="map" title="暂无宝藏点" text="管理员发布后即可在地图上看到" />
+                <EmptyState
+                  icon="map"
+                  title={activityMode ? '该活动暂无宝藏点' : '暂无宝藏点'}
+                  text={
+                    activityMode
+                      ? '活动管理员尚未配置活动宝藏，稍后再来看看'
+                      : '管理员发布后即可在地图上看到'
+                  }
+                />
               ) : filteredTreasures.length === 0 ? (
                 <EmptyState
                   icon="search"
@@ -632,6 +672,7 @@ function Map() {
       <MemoryPanel
         open={Boolean(memoryTreasure)}
         treasure={memoryTreasure}
+        activityId={activityMode ? routeActivityId : ''}
         onClose={() => setMemoryTreasure(null)}
         onOpenGuide={() => {
           setGuideTreasure(memoryTreasure)

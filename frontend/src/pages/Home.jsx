@@ -340,16 +340,6 @@ function Home({ user, refreshUser }) {
   const isGuest = !user
   const isDemo = isDemoUser(user)
 
-  // 完成度信号：页脚展示真实的接入规模与数据更新时间，让界面看起来是在运营而不是刚做完
-  const lastUpdated = (() => {
-    const times = [...treasures, ...activities, ...notices]
-      .map((item) => new Date(item.updatedAt || item.createdAt || 0).getTime())
-      .filter((value) => Number.isFinite(value) && value > 0)
-    if (times.length === 0) return ''
-    const date = new Date(Math.max(...times))
-    return `${date.getMonth() + 1} 月 ${date.getDate()} 日`
-  })()
-
   // 校区展示名：去掉「(前湖校区)」这类括号后缀，用于品牌名与访客文案，保证切换校区后标题跟随
   const schoolLabel = (currentSchool?.name || '').replace(/[（(][^）)]*[）)]/g, '').trim() || '校园'
 
@@ -918,26 +908,6 @@ function Home({ user, refreshUser }) {
       )}
 
       {treasuresBlock}
-
-      <footer className="ex-footline">
-        <span>
-          已接入 <b>{schools.length}</b> 所高校
-        </span>
-        <span className="ex-footline-dot" aria-hidden="true">
-          ·
-        </span>
-        <span>
-          <b>{treasures.length}</b> 处校园地标
-        </span>
-        {lastUpdated && (
-          <>
-            <span className="ex-footline-dot" aria-hidden="true">
-              ·
-            </span>
-            <span>数据更新于 {lastUpdated}</span>
-          </>
-        )}
-      </footer>
 
       <OnboardingGuide open={onboardingOpen} onClose={closeOnboarding} />
 

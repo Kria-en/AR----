@@ -23,6 +23,8 @@ function AR({ refreshUser, user }) {
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const raceId = searchParams.get('race') || ''
+  // 活动地图进入 AR 时加载活动宝藏作为识别目标
+  const activityId = searchParams.get('activity') || ''
   // 从宝藏回忆点「AR 寻宝」进入时带上目标宝藏，用于提示与直接启动识别
   const targetTreasureId = searchParams.get('treasure') || ''
   const schoolKey = currentSchool ? currentSchool._id : ''
@@ -169,7 +171,11 @@ function AR({ refreshUser, user }) {
     setMatched(null)
     setCandidates([])
 
-    const loader = raceId ? api.activities.treasures(raceId) : api.treasures.landmarks()
+    const loader = activityId
+      ? api.activities.treasures(activityId)
+      : raceId
+        ? api.activities.treasures(raceId)
+        : api.treasures.landmarks()
     loader
       .then((data) => {
         const list = Array.isArray(data) ? data : []
@@ -211,7 +217,7 @@ function AR({ refreshUser, user }) {
       clearSlowTimer()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [schoolKey, raceId])
+  }, [schoolKey, raceId, activityId])
 
   // 页面切到后台时暂停识别，回到前台后自动恢复，降低耗电
   useEffect(() => {

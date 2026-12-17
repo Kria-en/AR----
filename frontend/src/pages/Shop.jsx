@@ -95,6 +95,8 @@ function Shop({ user, refreshUser }) {
   const [items, setItems] = useState([])
   const [redemptions, setRedemptions] = useState([])
   const [merchants, setMerchants] = useState([])
+  // 限定皮肤：在商城里做曝光入口，兑换与启用统一在皮肤中心完成
+  const [skins, setSkins] = useState([])
   const [category, setCategory] = useState('all')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState('')
@@ -106,11 +108,12 @@ function Shop({ user, refreshUser }) {
 
   const load = async () => {
     try {
-      const [itemList, records, merchantList] = await Promise.all([
+      const [itemList, records, merchantList, skinList] = await Promise.all([
         api.shop.items(),
         // 游客不请求个人兑换记录
         getToken() ? api.shop.myRedemptions().catch(() => []) : Promise.resolve([]),
-        api.merchants.list()
+        api.merchants.list(),
+        api.skins.list().catch(() => null)
       ])
       setItems(Array.isArray(itemList) ? itemList : [])
       // 限时奖励所在活动的积分余额：活动结束后后端返回 0
@@ -145,6 +148,11 @@ function Shop({ user, refreshUser }) {
       }
       if (rows.length > 0) writeSeen(rows)
       setMerchants(Array.isArray(merchantList) ? merchantList : [])
+      setSkins(
+        skinList && Array.isArray(skinList.skins)
+          ? skinList.skins.filter((skin) => skin.series === 'festival')
+          : []
+      )
     } catch (err) {
       show(err.message || '加载商城失败', 'error')
     } finally {
@@ -245,6 +253,52 @@ function Shop({ user, refreshUser }) {
           )}
         </div>
       </div>
+
+      {!loading && skins.length > 0 && (
+        <div className="shop-skins">
+          <div className="row between" style={{ margin: '16px 0 8px' }}>
+            <h3 style={{ fontSize: '16px' }}>圣诞限定皮肤</h3>
+            <Link to="/skins" className="muted" style={{ fontSize: '12px' }}>
+              皮肤中心 <Icon name="chevron" size={12} />
+            </Link>
+          </div>
+          <div className="shop-skin-strip">
+            {skins.map((skin) => (
+              <Link key={skin.id} to="/skins" className="shop-skin-mini">
+                <div
+                  className="shop-skin-mini-thumb"
+                  style={{ background: skin.preview?.base || 'var(--bg-elev)' }}
+                >
+                  <span
+                    className="skin-thumb-line"
+                    style={{ background: skin.preview?.text, opacity: 0.45 }}
+                  />
+                  <div className="row between">
+                    <span
+                      className="skin-thumb-pill"
+                      style={{ background: skin.preview?.primary }}
+                    />
+                    <span
+                      style={{
+                        width: '14px',
+                        height: '14px',
+                        borderRadius: '50%',
+                        background: skin.preview?.accent
+                      }}
+                    />
+                  </div>
+                </div>
+                <div className="shop-skin-mini-name">
+                  {skin.name}
+                  <span className="shop-skin-mini-cost">
+                    {skin.owned ? '已拥有' : skin.cost > 0 ? `${skin.cost} 积分` : '免费领取'}
+                  </span>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
 
       {!loading && merchants.length > 0 && (
         <>

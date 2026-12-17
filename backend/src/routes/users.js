@@ -120,16 +120,17 @@ const POINTS_LOG_TITLES = {
   unlock: '解锁宝藏',
   answer: '完成答题任务',
   checkin: '活动签到',
-  invite: '邀请好友奖励'
+  invite: '邀请好友奖励',
+  skin: '兑换界面皮肤'
 };
 
-// 积分明细：收入来自解锁 / 答题 / 签到 / 邀请，支出为商城兑换；读取失败不影响个人中心
+// 积分明细：收入来自解锁 / 答题 / 签到 / 邀请，支出为商城兑换与皮肤兑换；读取失败不影响个人中心
 router.get('/me/points-log', auth, async (req, res) => {
   try {
-    const [logs, redemptions, earnedRows, spentRows] = await Promise.all([
+    const [logs, redemptions, earnedRows, spentRows, skinSpentRows] = await Promise.all([
       EventLog.find({
         userId: req.user._id,
-        type: { $in: ['unlock', 'answer', 'checkin', 'invite'] },
+        type: { $in: ['unlock', 'answer', 'checkin', 'invite', 'skin'] },
         points: { $ne: 0 }
       })
         .sort({ createdAt: -1 })
@@ -153,6 +154,17 @@ router.get('/me/points-log', auth, async (req, res) => {
           }
         },
         { $group: { _id: null, total: { $sum: '$cost' } } }
+      ]),
+      // 皮肤兑换走积分直扣，不在商城兑换记录里，单独汇总支出
+      EventLog.aggregate([
+        {
+          $match: {
+            userId: new mongoose.Types.ObjectId(req.user._id),
+            type: 'skin',
+            points: { $lt: 0 }
+          }
+        },
+        { $group: { _id: null, total: { $sum: '$points' } } }
       ])
     ]);
 
@@ -188,7 +200,10 @@ router.get('/me/points-log', auth, async (req, res) => {
     res.json({
       balance: Number(req.user.points) || 0,
       earned: earnedRows.length ? earnedRows[0].total : 0,
-      spent: spentRows.length ? spentRows[0].total : 0,
+      // 皮肤支出在 EventLog 里记为负数，取反后与商城兑换一起计入累计消耗
+      spent:
+        (spentRows.length ? spentRows[0].total : 0) -
+        (skinSpentRows.length ? skinSpentRows[0].total : 0),
       entries
     });
   } catch (error) {

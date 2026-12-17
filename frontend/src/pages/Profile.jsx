@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../services/api'
 import { clearAuth, saveUser } from '../services/authStorage'
+import { applySkin, DEFAULT_SKIN } from '../services/skins'
 import { compressImage } from '../utils/image'
 import { normalizeEmail } from '../utils/email'
 import { isAdminUser } from '../services/roles'
@@ -27,6 +28,8 @@ function Profile({ user, setUser }) {
   const [shareOpen, setShareOpen] = useState(false)
   const [avatarBusy, setAvatarBusy] = useState(false)
   const [weekly, setWeekly] = useState(null)
+  // 当前界面皮肤：用于「皮肤中心」入口的预览配色与名称
+  const [activeSkin, setActiveSkin] = useState(null)
   // 积分明细：收入与支出逐条展示，接口失败时保持 null 显示加载态
   const [pointsLog, setPointsLog] = useState(null)
   const [pointsOpen, setPointsOpen] = useState(false)
@@ -113,6 +116,15 @@ function Profile({ user, setUser }) {
           setPointsLog({ balance: user.points || 0, earned: 0, spent: 0, entries: [], failed: true })
         }
       })
+    // 皮肤中心入口：接口失败时按默认皮肤展示，不影响其他内容
+    api.skins
+      .list()
+      .then((data) => {
+        if (!active) return
+        const list = Array.isArray(data.skins) ? data.skins : []
+        setActiveSkin(list.find((skin) => skin.id === (data.activeSkin || 'default')) || null)
+      })
+      .catch(() => {})
     return () => {
       active = false
     }
@@ -251,6 +263,8 @@ function Profile({ user, setUser }) {
       // 令牌已失效或网络异常时忽略
     }
     clearAuth()
+    // 退出后恢复默认皮肤，避免下一位访客看到上一位用户的装扮
+    applySkin(DEFAULT_SKIN)
     // 同步清空全局登录态，路由会立即跳转到登录页
     setUser(null)
     navigate('/login', { replace: true })
@@ -375,6 +389,28 @@ function Profile({ user, setUser }) {
         </div>
         <span className="badge badge-success">已加入</span>
       </div>
+
+      <Link to="/skins" className="profile-skin-entry">
+        <span
+          className="profile-skin-entry-preview"
+          style={{
+            background: activeSkin?.preview?.base || '#ece4d2',
+            color: activeSkin?.preview?.primary || '#8f6a24'
+          }}
+        >
+          <Icon name="sparkles" size={20} />
+        </span>
+        <div className="grow">
+          <div className="profile-skin-entry-title">
+            皮肤中心
+            <span className="profile-skin-entry-new">圣诞上新</span>
+          </div>
+          <div className="profile-skin-entry-sub">
+            当前皮肤：{activeSkin ? activeSkin.name : '探索手册'} · 用积分兑换节日界面
+          </div>
+        </div>
+        <Icon name="chevron" size={18} />
+      </Link>
 
       {weekly && (
         <div className="card">

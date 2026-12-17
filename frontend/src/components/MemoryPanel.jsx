@@ -6,7 +6,7 @@ import Icon from './Icon'
 import { useToast } from './Toast'
 
 // 宝藏点回忆：查看与上传地标照片
-function MemoryPanel({ open, treasure, onClose, onOpenGuide }) {
+function MemoryPanel({ open, treasure, activityId = '', onClose, onOpenGuide }) {
   const { show } = useToast()
   const navigate = useNavigate()
   const [photos, setPhotos] = useState([])
@@ -128,8 +128,12 @@ function MemoryPanel({ open, treasure, onClose, onOpenGuide }) {
             className="qq-reject"
             onClick={() => {
               const treasureId = treasure._id
+              // 活动宝藏需要带上活动，AR 才能加载活动限定宝藏作为识别目标
+              const arActivityId = activityId || (treasure.activityId ? String(treasure.activityId) : '')
               if (onClose) onClose()
-              navigate(`/ar?treasure=${treasureId}`)
+              navigate(
+                `/ar?treasure=${treasureId}${arActivityId ? `&activity=${arActivityId}` : ''}`
+              )
             }}
           >
             <Icon name="zap" size={14} /> AR 寻宝

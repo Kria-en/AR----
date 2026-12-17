@@ -37,6 +37,9 @@ const userSchema = new mongoose.Schema({
   tokenVersion: { type: Number, default: 0 },
   // 探索手册进度："journeyId:stationId:stepId"，重复提交只保留一条
   journeySteps: [{ type: String }],
+  // 界面皮肤：已兑换的皮肤 id 与当前启用皮肤（默认皮肤不写入列表）
+  ownedSkins: [{ type: String }],
+  activeSkin: { type: String, default: 'default' },
   createdAt: { type: Date, default: Date.now }
 });
 

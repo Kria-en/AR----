@@ -73,12 +73,12 @@ async function findShareableTeamActivity(treasure, schoolId) {
 // 列表接口：未设置封面时复用第一张地标参考图；参考图本身不直接返回，控制接口体积
 router.get('/', async (req, res) => {
   try {
-    const load = () =>
-      Treasure.find({
-        isActive: true,
-        isCompetition: { $ne: true },
-        ...schoolScope(req)
-      });
+    const load = () => {
+      const filter = { isActive: true, isCompetition: { $ne: true }, ...schoolScope(req) };
+      // 活动限定宝藏只出现在活动地图，避免没参加活动的同学在主地图看到而疑惑
+      if (!isAdminUser(req.user)) filter.activityId = null;
+      return Treasure.find(filter);
+    };
     // 普通用户与游客看到的内容一致，走 15 秒短缓存；管理员保持实时，便于编辑后立即核对
     const treasures = isAdminUser(req.user)
       ? await load()
@@ -112,8 +112,9 @@ router.get('/landmarks', async (req, res) => {
       if (!activity) return res.json([]);
       filter._id = { $in: activity.treasureIds || [] };
     } else {
-      // 常规 AR 不识别竞赛专属打卡点
+      // 常规 AR 不识别竞赛打卡点与活动限定宝藏（活动宝藏从活动地图进入）
       filter.isCompetition = { $ne: true };
+      filter.activityId = null;
     }
     const raw = await Treasure.find(filter).select(
       'name markerId description image landmarkImage landmarkImages modelUrl rewardPoints difficulty recognitionThreshold recognitionRadius location radius requireLocation aiPersona'
