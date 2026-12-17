@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import ARModelViewer from '../components/ARModelViewer'
-import Icon from '../components/Icon'
 
 // 开发预览：用真实地标照片模拟 AR 命中画面，验证 3D 模型叠加效果
 function ARPreview() {
@@ -51,17 +50,6 @@ function ARPreview() {
           <div className="ar-info-title">
             <h3>校史馆前雕像</h3>
             <span className="badge badge-success">模拟命中</span>
-          </div>
-          <div className="ar-info-desc">
-            用于验证 3D 模型叠加在真实校园地标画面上的显示效果。正式 AR 中该画面来自摄像头实时取景。
-          </div>
-          <div className="ar-info-meta">
-            <span className="chip">
-              <Icon name="star" size={14} /> 宝箱 GLB 模型
-            </span>
-            <span className="chip">
-              <Icon name="sparkles" size={14} /> 水晶为加载兜底
-            </span>
           </div>
           <div className="ar-actions">
             <button

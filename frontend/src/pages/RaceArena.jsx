@@ -165,7 +165,9 @@ function RaceArena() {
     unlocked.some((treasureId) => String(treasureId) === String(point._id))
 
   const doneCount = points.filter(isDone).length
-  const remaining = activity ? Math.max(0, new Date(activity.endAt).getTime() - clock) : 0
+  // 竞赛结束时间以后端快照为准：配置了竞赛时长时会早于活动本身的结束时间
+  const endsAt = snapshot?.endAt || (activity ? activity.endAt : null)
+  const remaining = endsAt ? Math.max(0, new Date(endsAt).getTime() - clock) : 0
   const myRank = (snapshot?.teams || []).find(
     (row) => team && String(row.teamId) === String(team._id)
   )
@@ -293,7 +295,7 @@ function RaceArena() {
       <div className="card race-map-card">
         <CampusMap
           amapKey={currentSchool && currentSchool.amapKey}
-          securityCode={currentSchool && currentSchool.securityCode}
+          securityCode={currentSchool && currentSchool.amapSecurityCode}
           center={currentSchool && currentSchool.center}
           zoom={currentSchool && currentSchool.zoom}
           treasures={points}

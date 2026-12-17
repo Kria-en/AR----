@@ -79,8 +79,20 @@ function aggregateRaceTeams(teams, events, options = {}) {
   return list.map((team, index) => ({ ...team, rank: index + 1 }));
 }
 
+// 竞赛有效结束时间：配置了「竞赛时长」时以「开始时间 + 时长」为准，且不超过活动结束时间
+function effectiveEndAt(activity) {
+  const end = new Date(activity.endAt).getTime();
+  const minutes = Number(activity.raceDuration) || 0;
+  if (!Number.isFinite(end)) return new Date(activity.endAt);
+  if (minutes <= 0) return new Date(end);
+  const start = new Date(activity.startAt).getTime();
+  if (!Number.isFinite(start)) return new Date(end);
+  return new Date(Math.min(end, start + minutes * 60 * 1000));
+}
+
 // 生成竞赛快照：各队完赛用时、打卡进度与剩余时间
 async function buildRaceSnapshot(activity, now = new Date()) {
+  const endsAt = effectiveEndAt(activity);
   const teams = await Team.find({ activityId: activity._id })
     .select('name code members')
     .populate('members', 'nickname')
@@ -98,7 +110,7 @@ async function buildRaceSnapshot(activity, now = new Date()) {
       ? await EventLog.find({
           type: 'unlock',
           userId: { $in: memberIds },
-          createdAt: { $gte: activity.startAt, $lte: activity.endAt },
+          createdAt: { $gte: activity.startAt, $lte: endsAt },
           // 只统计该竞赛专属打卡点，避免常规宝藏计入排名
           ...(Array.isArray(activity.treasureIds) && activity.treasureIds.length
             ? { treasureId: { $in: activity.treasureIds } }
@@ -109,12 +121,15 @@ async function buildRaceSnapshot(activity, now = new Date()) {
           .lean()
       : [];
 
-  const remainingMs = Math.max(0, new Date(activity.endAt).getTime() - now.getTime());
+  const remainingMs = Math.max(0, endsAt.getTime() - now.getTime());
   return {
     activityId: String(activity._id),
     name: activity.name,
     startAt: activity.startAt,
-    endAt: activity.endAt,
+    // endAt 为实际竞赛结束时间：配置了竞赛时长时早于活动结束时间
+    endAt: endsAt.toISOString(),
+    activityEndAt: new Date(activity.endAt).toISOString(),
+    raceDuration: Number(activity.raceDuration) || 0,
     remainingMs,
     finished: remainingMs <= 0,
     checkpointCount: (activity.treasureIds || []).length,

@@ -4,6 +4,7 @@ import { api } from '../services/api'
 import Icon from '../components/Icon'
 import AdminAIPanel from '../components/AdminAIPanel'
 import SchoolPanel from '../components/admin/SchoolPanel'
+import CatalogPanel from '../components/admin/CatalogPanel'
 import StatsPanel from '../components/admin/StatsPanel'
 import ImportPanel from '../components/admin/ImportPanel'
 import ActivityPanel from '../components/admin/ActivityPanel'
@@ -31,6 +32,7 @@ const TABS = [
   { key: 'users', label: '账号管理' },
   { key: 'notifications', label: '通知公告' },
   { key: 'schools', label: '校区管理' },
+  { key: 'catalog', label: '高校名录', superOnly: true },
   { key: 'applications', label: '入驻申请', superOnly: true },
   { key: 'import', label: '内容导入' },
   { key: 'activity', label: '活动配置' }
@@ -145,6 +147,8 @@ function Admin({ user }) {
       {activeTab === 'notifications' && <NotificationPanel />}
 
       {activeTab === 'schools' && <SchoolPanel isSuperAdmin={superAdmin} />}
+
+      {superAdmin && activeTab === 'catalog' && <CatalogPanel />}
 
       {superAdmin && activeTab === 'applications' && <ApplicationsPanel />}
 

@@ -5,12 +5,21 @@ const Merchant = require('../models/Merchant');
 const ShopItem = require('../models/ShopItem');
 const { auth, optionalAuth, requireAdmin } = require('../middleware/auth');
 const { requireSchool, schoolScope } = require('../middleware/school');
+const { materializeImages } = require('../services/assetStore');
 
 const router = express.Router();
 
 const CATEGORIES = ['food', 'drink', 'print', 'retail', 'service', 'other'];
 
-function normalizeMerchant(body = {}) {
+// Logo 支持本地上传（dataURL 随表单提交），保存前转存对象存储，避免 base64 直接进数据库
+async function resolveLogo(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  const [url] = await materializeImages([raw]);
+  return url || '';
+}
+
+async function normalizeMerchant(body = {}) {
   const name = String(body.name || '').trim().slice(0, 40);
   if (!name) return { ok: false, code: 'INVALID_NAME', message: '请填写商户名称' };
 
@@ -30,7 +39,7 @@ function normalizeMerchant(body = {}) {
     value: {
       name,
       category: CATEGORIES.includes(body.category) ? body.category : 'other',
-      logo: String(body.logo || ''),
+      logo: await resolveLogo(body.logo),
       description: String(body.description || '').slice(0, 200),
       address: String(body.address || '').slice(0, 120),
       location: {
@@ -89,7 +98,7 @@ router.get('/admin', auth, requireAdmin, requireSchool, async (req, res) => {
 
 router.post('/admin', auth, requireAdmin, requireSchool, async (req, res) => {
   try {
-    const result = normalizeMerchant(req.body);
+    const result = await normalizeMerchant(req.body);
     if (!result.ok) return res.status(400).json({ error: result.message, code: result.code });
     const merchant = await Merchant.create({ ...result.value, schoolId: req.schoolId });
     res.json(merchant);
@@ -100,7 +109,7 @@ router.post('/admin', auth, requireAdmin, requireSchool, async (req, res) => {
 
 router.put('/admin/:id', auth, requireAdmin, async (req, res) => {
   try {
-    const result = normalizeMerchant(req.body);
+    const result = await normalizeMerchant(req.body);
     if (!result.ok) return res.status(400).json({ error: result.message, code: result.code });
     const merchant = await Merchant.findOneAndUpdate(
       { _id: req.params.id, ...schoolScope(req) },

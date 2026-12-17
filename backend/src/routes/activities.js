@@ -4,6 +4,7 @@ const Activity = require('../models/Activity');
 const EventLog = require('../models/EventLog');
 const Notification = require('../models/Notification');
 const Treasure = require('../models/Treasure');
+const User = require('../models/User');
 const { auth, requireAdmin, optionalAuth } = require('../middleware/auth');
 const { requireSchool, schoolScope } = require('../middleware/school');
 const { listActiveActivities } = require('../services/activity');
@@ -358,6 +359,75 @@ router.get('/:id/my-points', auth, async (req, res) => {
     });
   } catch (error) {
     res.status(500).json({ error: '获取活动积分失败' });
+  }
+});
+
+// 活动限时积分排行榜：按活动时间窗内累计获得的限时积分排名，
+// 兑换商品消耗的是积分余额，不影响这里的累计名次。
+router.get('/:id/leaderboard', auth, requireSchool, async (req, res) => {
+  try {
+    const activity = await Activity.findOne({
+      _id: req.params.id,
+      ...schoolScope(req)
+    }).lean();
+    if (!activity) return res.status(404).json({ error: '活动不存在', code: 'NOT_FOUND' });
+
+    const startAt = activity.startAt ? new Date(activity.startAt) : new Date(0);
+    const endAt = activity.endAt ? new Date(activity.endAt) : new Date();
+
+    // 管理员不参与活动排行榜，与全校积分榜口径保持一致
+    const adminIds = (
+      await User.find({
+        $or: [{ isAdmin: true }, { role: { $in: ['admin', 'superadmin'] } }]
+      })
+        .select('_id')
+        .lean()
+    ).map((item) => item._id);
+
+    const ranked = await EventLog.aggregate([
+      {
+        $match: {
+          activityId: activity._id,
+          userId: { $nin: adminIds },
+          type: { $in: ['unlock', 'answer', 'checkin'] },
+          points: { $gt: 0 },
+          createdAt: { $gte: startAt, $lte: endAt }
+        }
+      },
+      { $group: { _id: '$userId', points: { $sum: '$points' } } },
+      { $sort: { points: -1, _id: 1 } }
+    ]);
+
+    const top = ranked.slice(0, 20);
+    const ids = [...new Set([...top.map((row) => row._id), req.user._id])];
+    const users = await User.find({ _id: { $in: ids } }).select('nickname avatar').lean();
+    const userMap = new Map(users.map((item) => [String(item._id), item]));
+    const decorate = (row) => {
+      const user = userMap.get(String(row._id)) || {};
+      return {
+        userId: String(row._id),
+        nickname: user.nickname || '寻宝玩家',
+        avatar: user.avatar || '',
+        points: row.points
+      };
+    };
+
+    const mineIndex = ranked.findIndex((row) => String(row._id) === String(req.user._id));
+    res.json({
+      activityId: activity._id,
+      total: ranked.length,
+      rows: top.map((row, index) => ({
+        ...decorate(row),
+        rank: index + 1,
+        mine: String(row._id) === String(req.user._id)
+      })),
+      mine:
+        mineIndex >= 0
+          ? { ...decorate(ranked[mineIndex]), rank: mineIndex + 1 }
+          : { userId: String(req.user._id), nickname: req.user.nickname || '', points: 0, rank: null }
+    });
+  } catch (error) {
+    res.status(500).json({ error: '获取活动排行榜失败' });
   }
 });
 

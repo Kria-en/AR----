@@ -391,7 +391,7 @@ function TreasurePanel({ treasures = [], loading = false, currentSchool, onChang
               </div>
             )}
             <div className="grow">
-              <div className="upload-hint">上传后作为首页宝藏卡片封面；也可以直接填写图片 URL。</div>
+              <div className="upload-hint">上传后作为首页宝藏卡片封面。</div>
               <div className="row gap-8 mt-8">
                 <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
                   <Icon name="upload" size={15} /> {coverUploading ? '处理中…' : '上传封面'}
@@ -404,13 +404,6 @@ function TreasurePanel({ treasures = [], loading = false, currentSchool, onChang
                   />
                 </label>
               </div>
-              <input
-                type="text"
-                style={{ marginTop: '8px' }}
-                value={formData.image}
-                onChange={(e) => setFormData({ ...formData, image: e.target.value })}
-                placeholder="或粘贴图片 URL：https://..."
-              />
             </div>
           </div>
         </div>

@@ -338,6 +338,48 @@ textarea::placeholder {
   grid-template-columns: 1fr 1fr;
   gap: 12px;
 }
+
+/* 活动「适用宝藏」：用勾选列表替代原生多选，避免必须按住 Ctrl 才能多选 */
+.treasure-checks {
+  max-height: 232px;
+  overflow-y: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elev);
+}
+.treasure-checks .check-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.treasure-checks .check-item:last-child {
+  border-bottom: none;
+}
+.treasure-checks .check-item.checked {
+  background: rgba(201, 168, 106, 0.12);
+}
+.treasure-checks input[type='checkbox'] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--primary);
+}
+.treasure-checks-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
 .switch {
   display: inline-flex;
   align-items: center;

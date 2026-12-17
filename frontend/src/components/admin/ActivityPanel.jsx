@@ -350,24 +350,61 @@ function ActivityPanel() {
             </div>
             {form.scope === 'treasures' && (
               <div className="input-group">
-                <label>适用宝藏（可多选）</label>
-                <select
-                  multiple
-                  size={Math.min(6, Math.max(3, treasures.length))}
-                  value={form.treasureIds}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      treasureIds: Array.from(e.target.selectedOptions).map((option) => option.value)
-                    })
-                  }
-                >
-                  {treasures.map((treasure) => (
-                    <option key={treasure._id} value={treasure._id}>
-                      {treasure.name}
-                    </option>
-                  ))}
-                </select>
+                <label>
+                  适用宝藏（已选 {form.treasureIds.length} / {treasures.length}）
+                </label>
+                {treasures.length === 0 ? (
+                  <p className="muted" style={{ fontSize: '12.5px' }}>
+                    本校还没有宝藏，先去「宝藏管理」创建后再来勾选
+                  </p>
+                ) : (
+                  <>
+                    <div className="treasure-checks">
+                      {treasures.map((treasure) => {
+                        const value = String(treasure._id)
+                        const checked = form.treasureIds.includes(value)
+                        return (
+                          <label
+                            key={treasure._id}
+                            className={`check-item ${checked ? 'checked' : ''}`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setForm((prev) => ({
+                                  ...prev,
+                                  treasureIds: checked
+                                    ? prev.treasureIds.filter((item) => item !== value)
+                                    : [...prev.treasureIds, value]
+                                }))
+                              }
+                            />
+                            <span>{treasure.name}</span>
+                          </label>
+                        )
+                      })}
+                    </div>
+                    <div className="treasure-checks-foot">
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() =>
+                          setForm((prev) => ({
+                            ...prev,
+                            treasureIds:
+                              prev.treasureIds.length === treasures.length
+                                ? []
+                                : treasures.map((treasure) => String(treasure._id))
+                          }))
+                        }
+                      >
+                        {form.treasureIds.length === treasures.length ? '清空全部' : '全选'}
+                      </button>
+                      <span>竞赛的赛场打卡点也取这里的宝藏</span>
+                    </div>
+                  </>
+                )}
               </div>
             )}
             <div className="field-row">

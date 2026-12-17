@@ -7,6 +7,7 @@ import { useToast } from '../components/Toast'
 import Icon from '../components/Icon'
 import Skeleton from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
+import { landmarkFallback } from '../utils/image'
 
 function formatCountdown(ms) {
   const total = Math.max(0, Math.floor(ms / 1000))
@@ -24,17 +25,14 @@ function formatCountdown(ms) {
 function typeText(type) {
   if (type === 'race') return '实时竞赛'
   if (type === 'team') return '组队活动'
-  return '积分活动'
+  return '限时积分'
 }
 
-// 活动卡片封面：优先使用活动自带封面，未配置时回退到江农东区默认图
+// 活动卡片封面：优先使用活动自带封面；没有封面时用与校区无关的字母兜底图，
+// 避免别的学校的活动卡片出现江农的地标照片
 function activityCover(activity) {
   if (activity.coverImage) return activity.coverImage
-  if (/定向|竞赛|香樟杯/.test(activity.name)) return '/landmarks/gym_1.jpg'
-  if (/寝室|组队/.test(activity.name)) return '/landmarks/cherry_1.jpg'
-  if (/新生/.test(activity.name)) return '/landmarks/library_1.jpg'
-  if (/寻宝/.test(activity.name)) return '/landmarks/statue_1.jpg'
-  return '/landmarks/admin_1.jpg'
+  return landmarkFallback(activity.name)
 }
 
 function ActivityMeta({ activity }) {
@@ -386,6 +384,10 @@ function Activities({ user, refreshUser }) {
   const [loading, setLoading] = useState(true)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState('')
+  // 我的该活动限时积分：未登录不请求，活动结束后后端返回 0
+  const [myPoints, setMyPoints] = useState(null)
+  // 活动限时积分排行榜（非竞赛活动展示，竞赛用队伍榜）
+  const [board, setBoard] = useState(null)
 
   const load = async () => {
     try {
@@ -421,6 +423,48 @@ function Activities({ user, refreshUser }) {
   }
 
   const selected = id ? activities.find((item) => String(item._id) === String(id)) : null
+
+  // 活动详情里展示「我的限时积分」：这类积分绑定在活动上，结束后清零
+  useEffect(() => {
+    if (!user || !selected) {
+      setMyPoints(null)
+      return undefined
+    }
+    let active = true
+    api.activities
+      .myPoints(selected._id)
+      .then((data) => {
+        if (active) setMyPoints(data)
+      })
+      .catch(() => {
+        if (active) setMyPoints(null)
+      })
+    return () => {
+      active = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected?._id, user?._id])
+
+  // 排行榜同样只在登录后拉取：接口需要身份来标记「我的排名」
+  useEffect(() => {
+    if (!user || !selected || selected.type === 'race') {
+      setBoard(null)
+      return undefined
+    }
+    let active = true
+    api.activities
+      .leaderboard(selected._id)
+      .then((data) => {
+        if (active) setBoard(data)
+      })
+      .catch(() => {
+        if (active) setBoard(null)
+      })
+    return () => {
+      active = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected?._id, selected?.type, user?._id])
 
   if (id) {
     if (loading) {
@@ -462,6 +506,12 @@ function Activities({ user, refreshUser }) {
         </div>
 
         <ActivityMeta activity={selected} />
+        {user && myPoints && (
+          <p className="activity-points">
+            <Icon name="gift" size={14} /> 我的限时积分 <strong>{myPoints.points}</strong>
+            <span>活动结束后清零</span>
+          </p>
+        )}
         <p className="activity-detail-desc">{selected.description}</p>
 
         {selected.type === 'race' && (
@@ -478,6 +528,49 @@ function Activities({ user, refreshUser }) {
           <SoloActions activity={selected} busy={busy} onCheckin={handleCheckin} />
         ) : (
           <TeamPanel activity={selected} user={user} onRequireLogin={goLogin} />
+        )}
+
+        {user && board && (
+          <div className="card race-board" style={{ marginTop: '14px' }}>
+            <div className="race-board-head">
+              <span className="muted" style={{ fontSize: '12px' }}>
+                限时积分排行榜
+              </span>
+              <span className="muted" style={{ fontSize: '12px' }}>
+                {board.total} 人参与
+              </span>
+            </div>
+            {board.rows.length === 0 ? (
+              <p className="muted team-hint">还没有人获得限时积分，解锁活动宝藏即可上榜。</p>
+            ) : (
+              <div className="race-ranks">
+                {board.rows.slice(0, 10).map((row) => (
+                  <div key={row.userId} className={`race-rank ${row.mine ? 'mine' : ''}`}>
+                    <span className="race-rank-no">#{row.rank}</span>
+                    <span className="grow">
+                      {row.nickname}
+                      {row.mine ? ' · 我' : ''}
+                    </span>
+                    <span className="muted" style={{ fontSize: '12px' }}>
+                      {row.points} 分
+                    </span>
+                  </div>
+                ))}
+                {board.mine && board.mine.rank > 10 && (
+                  <div className="race-rank mine">
+                    <span className="race-rank-no">#{board.mine.rank}</span>
+                    <span className="grow">我的排名</span>
+                    <span className="muted" style={{ fontSize: '12px' }}>
+                      {board.mine.points} 分
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+            <Link to="/shop" className="btn btn-secondary btn-block" style={{ marginTop: '10px' }}>
+              <Icon name="gift" size={15} /> 用限时积分兑换限时商品
+            </Link>
+          </div>
         )}
 
         <Link to="/activities" className="btn btn-secondary btn-block" style={{ marginTop: '14px' }}>

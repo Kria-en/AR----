@@ -13,6 +13,7 @@ test('接口集成：鉴权、批量导入、地理编码与看板权限', { ski
   const { app } = require('../src/index');
   const User = require('../src/models/User');
   const School = require('../src/models/School');
+  const University = require('../src/models/University');
   const SystemConfig = require('../src/models/SystemConfig');
   const AdminAuditLog = require('../src/models/AdminAuditLog');
 
@@ -26,6 +27,10 @@ test('接口集成：鉴权、批量导入、地理编码与看板权限', { ski
   const userUsername = `it_user_${suffix}`;
   const schoolCode = `it_${suffix}`;
   const duplicateCode = schoolCode;
+  // 高校名录：懒创建校区用例的临时数据
+  const uniName = `集成测试大学${suffix}`;
+  const uniUsernames = [`it_uni_a_${suffix}`, `it_uni_b_${suffix}`];
+  let university = null;
 
   const config = await SystemConfig.findOne({ key: 'default' }).lean();
   const originalWebKey = config ? config.webServiceKey : '';
@@ -77,6 +82,13 @@ test('接口集成：鉴权、批量导入、地理编码与看板权限', { ski
       await School.deleteMany({ code: { $regex: `^it_` } });
       await User.deleteMany({ username: { $in: [adminUsername, userUsername] } });
       await AdminAuditLog.deleteMany({ actorName: { $regex: '^it_admin_' } });
+      // 名录用例：先删懒创建的校区，再删名录与注册用户
+      if (university) {
+        const linked = await University.findById(university._id).select('schoolId').lean();
+        if (linked && linked.schoolId) await School.deleteOne({ _id: linked.schoolId });
+        await University.deleteOne({ _id: university._id });
+      }
+      await User.deleteMany({ username: { $in: uniUsernames } });
       await SystemConfig.updateOne({ key: 'default' }, { $set: { webServiceKey: originalWebKey } });
     } finally {
       await new Promise((resolve) => server.close(resolve));
@@ -140,6 +152,64 @@ test('接口集成：鉴权、批量导入、地理编码与看板权限', { ski
     });
     assert.strictEqual(res.status, 400);
     assert.strictEqual(res.data.code, 'GEOCODE_NOT_CONFIGURED');
+  });
+
+  await t.test('高校名录：关键词检索与统计可用', async () => {
+    university = await University.create({
+      name: uniName,
+      province: '浙江省',
+      city: '杭州市',
+      adcode: '330106',
+      center: { lat: 30.2741, lng: 120.1551 },
+      level: '本科',
+      poiId: `amap:it_${suffix}`
+    });
+
+    const res = await api(`/universities?q=${encodeURIComponent(uniName)}`);
+    assert.strictEqual(res.status, 200);
+    assert.ok(res.data.total >= 1);
+    const hit = res.data.items.find((item) => item.name === uniName);
+    assert.ok(hit, '应能搜到刚写入的名录学校');
+    assert.strictEqual(hit.hasSchool, false);
+
+    const stats = await api('/universities/stats');
+    assert.strictEqual(stats.status, 200);
+    assert.ok(stats.data.total >= 1);
+  });
+
+  await t.test('高校名录：普通用户不能一键建校', async () => {
+    const res = await api(`/schools/from-university/${university._id}`, {
+      method: 'POST',
+      token: userToken
+    });
+    assert.strictEqual(res.status, 403);
+  });
+
+  await t.test('高校名录：按名录注册时懒创建校区，重复注册复用同一校区', async () => {
+    const payload = {
+      password: 'secret123',
+      nickname: '名录用户'
+    };
+    const first = await api('/auth/register', {
+      method: 'POST',
+      body: { ...payload, username: uniUsernames[0], universityId: String(university._id) }
+    });
+    assert.strictEqual(first.status, 200);
+    const schoolId = String(first.data.user.schoolId);
+    assert.ok(schoolId, '注册后应归属到新建校区');
+
+    const second = await api('/auth/register', {
+      method: 'POST',
+      body: { ...payload, username: uniUsernames[1], universityId: String(university._id) }
+    });
+    assert.strictEqual(second.status, 200);
+    assert.strictEqual(String(second.data.user.schoolId), schoolId, '同校注册应复用同一校区');
+
+    const school = await School.findById(schoolId).lean();
+    assert.ok(school);
+    assert.strictEqual(school.province, '浙江省');
+    assert.strictEqual(school.source, 'catalog');
+    assert.strictEqual(await School.countDocuments({ code: school.code }), 1);
   });
 
   await t.test('登出后旧 token 立即失效', async () => {

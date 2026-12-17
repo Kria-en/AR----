@@ -5,6 +5,8 @@ import { useToast } from '../components/Toast'
 import Icon from '../components/Icon'
 import Skeleton from '../components/Skeleton'
 import JourneyCard from '../components/JourneyCard'
+import { useSchool } from '../context/SchoolContext'
+import { isJxauSchool, schoolLabelOf } from '../services/trialRoute'
 import { hintModeCopy, hintSourceLabel } from '../utils/journeyCard'
 
 const OPTION_KEYS = ['A', 'B', 'C', 'D', 'E']
@@ -201,6 +203,7 @@ function Journey({ user }) {
   // /journey/complete 是静态路由，不会解析出 stationId，需要按路径判断
   const isCompleteView = stationId === 'complete' || pathname === '/journey/complete'
   const { show } = useToast()
+  const { currentSchool, schools, loading: schoolsLoading, setSchool } = useSchool()
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -222,6 +225,11 @@ function Journey({ user }) {
   // 提示请求轮次：切站、切题、重开后迟到的响应不能覆盖当前题
   const hintRoundRef = useRef(0)
 
+  // 江农第一站是江农校区的正式路线：切到其他校区后不加载也不展示，
+  // 否则会出现「换了学校还是江农第一站」的错位内容。校区列表加载失败时保持原行为。
+  const routeBlocked =
+    !schoolsLoading && schools.length > 0 && (!currentSchool || !isJxauSchool(currentSchool))
+
   const loadJourney = async () => {
     setLoading(true)
     try {
@@ -236,9 +244,17 @@ function Journey({ user }) {
   }
 
   useEffect(() => {
+    // 等校区确定后再决定要不要请求，避免先拉一次江农手册再丢弃
+    if (schoolsLoading) return
+    if (routeBlocked) {
+      setData(null)
+      setError('')
+      setLoading(false)
+      return
+    }
     loadJourney()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [schoolsLoading, routeBlocked])
 
   // 切换站点时清空上一站的提示，避免把别站线索带过来
   useEffect(() => {
@@ -375,6 +391,38 @@ function Journey({ user }) {
     const index = data.stations.findIndex((station) => station.id === current.id)
     const next = data.stations[index + 1]
     navigate(next ? `/journey/${next.id}` : '/journey/complete')
+  }
+
+  // 非江农校区：明确说明这条路线不适用，并提供换回江农的入口
+  if (routeBlocked) {
+    const jxau = schools.find((school) => isJxauSchool(school))
+    return (
+      <div className="page journey-page">
+        <div className="journey-error">
+          <Icon name="compass" size={26} />
+          <h2>「江农第一站」只在江西农业大学开放</h2>
+          <p>
+            当前浏览校区是{schoolLabelOf(currentSchool) || '其他校区'}。这条正式路线用的是江农的校史与地标，
+            换到其他学校后不再展示；本校区的内容可以走三站试玩或校园地图。
+          </p>
+          <Link to="/" className="journey-btn primary">
+            回首页
+          </Link>
+          {jxau && (
+            <button
+              type="button"
+              className="journey-btn light"
+              onClick={() => setSchool(jxau._id)}
+            >
+              切换到{schoolLabelOf(jxau)}
+            </button>
+          )}
+          <Link to="/try" className="journey-btn light">
+            试玩本校区路线
+          </Link>
+        </div>
+      </div>
+    )
   }
 
   if (loading) {

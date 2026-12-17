@@ -456,6 +456,7 @@ function Map() {
             unlockedIds={unlockedTreasures}
             userCoords={coordsGcj}
             userName={selfName}
+            center={currentSchool ? currentSchool.center : null}
             onSelectTreasure={openTreasure}
             height="100%"
           />

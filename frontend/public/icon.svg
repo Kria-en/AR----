@@ -1,19 +1,42 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="校园AR寻宝">
+  <title>校园AR寻宝</title>
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#13203a" />
-      <stop offset="1" stop-color="#070b18" />
+    <linearGradient id="plate" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#b98f3c"/>
+      <stop offset="0.55" stop-color="#8f6a24"/>
+      <stop offset="1" stop-color="#5f4313"/>
     </linearGradient>
-    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffd27a" />
-      <stop offset="1" stop-color="#c9a86a" />
+    <linearGradient id="ink" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0" stop-color="#fffdf6"/>
+      <stop offset="1" stop-color="#f0e4c8"/>
     </linearGradient>
+    <mask id="bezel" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <rect width="512" height="512" fill="#ffffff"/>
+      <g stroke="#000000" stroke-width="15" stroke-linecap="round">
+        <path d="M256 40V96"/>
+        <path d="M256 416V472"/>
+        <path d="M40 256H96"/>
+        <path d="M416 256H472"/>
+      </g>
+    </mask>
+    <mask id="hub" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <rect width="512" height="512" fill="#ffffff"/>
+      <circle cx="256" cy="256" r="28" fill="#000000"/>
+    </mask>
   </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)" />
-  <circle cx="256" cy="256" r="164" fill="none" stroke="rgba(201,168,106,0.28)" stroke-width="10" />
-  <path d="M166 214h180c10 0 18 8 18 18v112c0 10-8 18-18 18H166c-10 0-18-8-18-18V232c0-10 8-18 18-18z" fill="url(#gold)" />
-  <path d="M148 246h216v34H148z" fill="#0c1526" opacity="0.55" />
-  <rect x="232" y="228" width="48" height="74" rx="12" fill="#0c1526" opacity="0.7" />
-  <circle cx="256" cy="254" r="11" fill="#ffd27a" />
-  <path d="M256 128l14 30 33 4-24 23 6 33-29-16-29 16 6-33-24-23 33-4z" fill="url(#gold)" />
+
+  <!-- 黄铜印面：满版出血，适配 PWA maskable 图标 -->
+  <rect width="512" height="512" fill="url(#plate)"/>
+
+  <!-- 罗盘印（反白）：按 75% 缩放居中，落在 maskable 安全区内 -->
+  <g transform="translate(256 256) scale(0.75) translate(-256 -256)">
+    <g mask="url(#bezel)">
+      <circle cx="256" cy="256" r="187" fill="none" stroke="url(#ink)" stroke-width="27"/>
+    </g>
+    <circle cx="256" cy="256" r="150" fill="none" stroke="url(#ink)" stroke-width="5" opacity="0.5"/>
+    <g mask="url(#hub)">
+      <path d="M256 130 296 256 216 256Z" fill="url(#ink)"/>
+      <path d="M256 382 296 256 216 256Z" fill="url(#ink)"/>
+    </g>
+  </g>
 </svg>

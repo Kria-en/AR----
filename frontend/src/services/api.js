@@ -304,7 +304,9 @@ export const api = {
     result: (id) => request(`/activities/${id}/result`),
     treasures: (id) => request(`/activities/${id}/treasures`),
     // 我的限时积分余额（活动结束后自动失效）
-    myPoints: (id) => request(`/activities/${id}/my-points`)
+    myPoints: (id) => request(`/activities/${id}/my-points`),
+    // 活动限时积分排行榜（累计获得，兑换消耗不影响名次）
+    leaderboard: (id) => request(`/activities/${id}/leaderboard`)
   },
   journey: {
     get: () => request('/journey/jxau-first-stop'),

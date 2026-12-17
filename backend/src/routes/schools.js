@@ -9,6 +9,7 @@ const Activity = require('../models/Activity');
 const Team = require('../models/Team');
 const EventLog = require('../models/EventLog');
 const SystemConfig = require('../models/SystemConfig');
+const University = require('../models/University');
 const { auth, optionalAuth, isAdminUser, isSuperAdmin, requireSuperAdmin } = require('../middleware/auth');
 const { sanitizeCampusConfig, DEFAULT_CENTER, DEFAULT_NAME } = require('../services/campusConfig');
 const { normalizeRow, generatePassword, buildAdminUsername } = require('../services/schoolImport');
@@ -16,6 +17,7 @@ const { normalizeApplication } = require('../services/schoolApplication');
 const { generateInviteCode } = require('../services/invite');
 const { copySchoolContent } = require('../services/schoolContent');
 const { geocodeAddress } = require('../services/geocode');
+const { ensureSchoolForUniversity } = require('../services/university');
 const { guessProvinceFromAddress } = require('../utils/province');
 const { invalidateSchoolCache } = require('../middleware/school');
 const { createRateLimiter } = require('../utils/rateLimit');
@@ -89,7 +91,7 @@ function serialize(school, fallback = {}, options = {}) {
     hasOwnAmapKey: Boolean(school.amapKey),
     isActive: school.isActive !== false,
     createdAt: school.createdAt,
-    source: school.source === 'user' ? 'user' : 'admin',
+    source: school.source === 'user' || school.source === 'catalog' ? school.source : 'admin',
     // 邀请码与模板标记只对管理员可见，避免公开接口泄露
     ...(options.includeInvite ? { inviteCode: school.inviteCode || '' } : {}),
     ...(options.includeTemplate ? { isTemplate: Boolean(school.isTemplate) } : {})
@@ -317,6 +319,30 @@ router.post('/applications/:id/reject', auth, requireSuperAdmin, async (req, res
     res.json(serializeApplication(application));
   } catch (error) {
     res.status(500).json({ error: '驳回申请失败' });
+  }
+});
+
+// 从高校名录一键创建正式校区：幂等，已建过则直接返回原校区
+router.post('/from-university/:id', auth, requireSuperAdmin, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(404).json({ error: '学校不存在', code: 'NOT_FOUND' });
+    }
+    const university = await University.findOne({ _id: req.params.id, isActive: true }).lean();
+    if (!university) return res.status(404).json({ error: '学校不存在', code: 'NOT_FOUND' });
+
+    const { school, created } = await ensureSchoolForUniversity(university);
+    invalidateSchoolCache();
+    res.json({
+      created,
+      school: serialize(school, await readMapFallback(), {
+        includeInvite: true,
+        includeTemplate: true
+      })
+    });
+  } catch (error) {
+    console.error('[schools] 按名录建校失败:', error);
+    res.status(500).json({ error: '创建校区失败' });
   }
 });
 

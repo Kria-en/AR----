@@ -1,21 +1,50 @@
 import { useMemo } from 'react'
 
-// 校区范围（江西农业大学东区），用于把经纬度投影到示意地图上
-const BOUNDS = {
-  minLat: 28.7519,
-  maxLat: 28.7553,
-  minLng: 115.8515,
-  maxLng: 115.8546
-}
+// 无高德 Key 时的示意地图：底图按当前校区的宝藏点/定位动态取景，
+// 不再写死某一个校区的经纬度范围，换校区后点位仍然分布正确。
 const W = 320
 const H = 380
+// 最小跨度约 200 米：只有单个点或点位几乎重合时，仍能留出可读的底图范围
+const MIN_SPAN = 0.002
 
-function project(location) {
+function computeBounds(points, center) {
+  const lats = []
+  const lngs = []
+  points.forEach((point) => {
+    if (point && Number.isFinite(point.lat) && Number.isFinite(point.lng)) {
+      lats.push(point.lat)
+      lngs.push(point.lng)
+    }
+  })
+  if (lats.length === 0 && center && Number.isFinite(center.lat) && Number.isFinite(center.lng)) {
+    lats.push(center.lat)
+    lngs.push(center.lng)
+  }
+  if (lats.length === 0) {
+    return { minLat: 0, maxLat: MIN_SPAN, minLng: 0, maxLng: MIN_SPAN }
+  }
+  const minLat = Math.min(...lats)
+  const maxLat = Math.max(...lats)
+  const minLng = Math.min(...lngs)
+  const maxLng = Math.max(...lngs)
+  const padLat = Math.max(MIN_SPAN, (maxLat - minLat) * 0.15)
+  const padLng = Math.max(MIN_SPAN, (maxLng - minLng) * 0.15)
+  return {
+    minLat: minLat - padLat,
+    maxLat: maxLat + padLat,
+    minLng: minLng - padLng,
+    maxLng: maxLng + padLng
+  }
+}
+
+function project(location, bounds) {
   if (!location) return null
   const { lat, lng } = location
   if (typeof lat !== 'number' || typeof lng !== 'number') return null
-  const x = ((lng - BOUNDS.minLng) / (BOUNDS.maxLng - BOUNDS.minLng)) * W
-  const y = ((BOUNDS.maxLat - lat) / (BOUNDS.maxLat - BOUNDS.minLat)) * H
+  const spanLng = bounds.maxLng - bounds.minLng || MIN_SPAN
+  const spanLat = bounds.maxLat - bounds.minLat || MIN_SPAN
+  const x = ((lng - bounds.minLng) / spanLng) * W
+  const y = ((bounds.maxLat - lat) / spanLat) * H
   return {
     x: Math.min(W - 16, Math.max(16, x)),
     y: Math.min(H - 30, Math.max(26, y))
@@ -31,6 +60,7 @@ function CampusSketchMap({
   unlockedIds = [],
   userCoords = null,
   userName = '',
+  center = null,
   onSelectTreasure,
   height = 360
 }) {
@@ -38,7 +68,13 @@ function CampusSketchMap({
     () => new Set((unlockedIds || []).map(String)),
     [unlockedIds]
   )
-  const userPoint = project(userCoords)
+  // 视野由本校区实际点位决定：换校区后不会把新校区的点全部挤到边界上
+  const bounds = useMemo(() => {
+    const points = treasures.map((treasure) => treasure.location)
+    if (userCoords) points.push(userCoords)
+    return computeBounds(points, center)
+  }, [treasures, userCoords, center])
+  const userPoint = project(userCoords, bounds)
 
   return (
     <div className="sketch-map" style={{ height }}>
@@ -88,7 +124,7 @@ function CampusSketchMap({
           <rect x="252" y="272" width="58" height="66" rx="9" fill="url(#sketch-building)" stroke="#c3b491" />
 
           <rect x="244" y="132" width="62" height="44" rx="8" fill="url(#sketch-building)" stroke="#c3b491" />
-          <text x="275" y="158" className="sketch-label" textAnchor="middle">东区食堂</text>
+          <text x="275" y="158" className="sketch-label" textAnchor="middle">食堂</text>
 
           <rect x="44" y="212" width="64" height="42" rx="8" fill="url(#sketch-building)" stroke="#c3b491" />
           <text x="76" y="237" className="sketch-label" textAnchor="middle">学生宿舍</text>
@@ -113,7 +149,7 @@ function CampusSketchMap({
 
         {/* 宝藏点 */}
         {treasures.map((treasure) => {
-          const point = project(treasure.location)
+          const point = project(treasure.location, bounds)
           if (!point) return null
           const unlocked = unlockedSet.has(String(treasure._id))
           return (

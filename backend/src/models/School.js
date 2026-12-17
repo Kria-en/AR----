@@ -18,8 +18,8 @@ const schoolSchema = new mongoose.Schema({
   inviteCode: { type: String, uppercase: true, trim: true, unique: true, sparse: true, index: true },
   // 模板校区：仅超管可标记，新建校区时可一键克隆其宝藏与任务
   isTemplate: { type: Boolean, default: false },
-  // 来源：admin 后台创建；user 用户注册时自建（仅定位用，内容由超管后续补充）
-  source: { type: String, enum: ['admin', 'user'], default: 'admin' },
+  // 来源：admin 后台创建；user 用户注册时自建；catalog 由高校名录按需创建
+  source: { type: String, enum: ['admin', 'user', 'catalog'], default: 'admin' },
   isActive: { type: Boolean, default: true },
   createdAt: { type: Date, default: Date.now }
 });

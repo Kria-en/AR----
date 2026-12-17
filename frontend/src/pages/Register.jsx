@@ -1,36 +1,38 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate, useLocation, Link } from 'react-router-dom'
 import { api } from '../services/api'
 import { wgs84ToGcj02 } from '../services/coord'
-import { distanceMeters } from '../services/geo'
-import { provinceOptions } from '../utils/provinces'
+import { PROVINCES } from '../utils/provinces'
 import { isEmail, normalizeEmail } from '../utils/email'
 import Icon from '../components/Icon'
 
-// 定位点与校区中心的距离在此范围内才自动预选，避免跨城市误绑校区
+// 定位点与学校坐标的距离在此范围内才自动预选，避免跨城市误绑校区
 const GEO_MAX_DISTANCE_KM = 8
+// 名录分页：一次 20 条，最多翻到 100 条，避免一次拉全量
+const PAGE_SIZE = 20
+const MAX_ITEMS = 100
 
-// 按浏览器定位匹配最近校区；定位被拒、不支持或超出范围时返回 null
-function nearestSchoolByLocation(list) {
+// 按浏览器定位向服务端要最近的学校；定位被拒、不支持或超出范围时返回 null
+function nearestUniversityByLocation() {
   return new Promise((resolve) => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) return resolve(null)
     navigator.geolocation.getCurrentPosition(
-      (position) => {
+      async (position) => {
         const { latitude, longitude } = position.coords
         if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return resolve(null)
-        // 浏览器 GPS 为 WGS-84，校区坐标为高德 GCJ-02
+        // 浏览器 GPS 为 WGS-84，学校坐标为高德 GCJ-02
         const point = wgs84ToGcj02(latitude, longitude)
-        let nearest = null
-        let nearestMeters = Infinity
-        list.forEach((school) => {
-          const meters = distanceMeters(point, school.center)
-          if (meters === null || !Number.isFinite(meters)) return
-          if (meters < nearestMeters) {
-            nearestMeters = meters
-            nearest = school
-          }
-        })
-        return resolve(nearest && nearestMeters <= GEO_MAX_DISTANCE_KM * 1000 ? nearest : null)
+        try {
+          const data = await api.universities.nearest({
+            lat: point.lat,
+            lng: point.lng,
+            maxKm: GEO_MAX_DISTANCE_KM
+          })
+          const items = Array.isArray(data.items) ? data.items : []
+          return resolve(items[0] || null)
+        } catch (err) {
+          return resolve(null)
+        }
       },
       () => resolve(null),
       { enableHighAccuracy: false, timeout: 8000, maximumAge: 5 * 60 * 1000 }
@@ -49,13 +51,16 @@ function Register() {
     schoolId: '',
     inviteCode: ''
   })
-  const [schools, setSchools] = useState([])
+  const [university, setUniversity] = useState(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
-  // 校区选择器：搜索 + 省份筛选 + 找不到学校时用当前位置自建
+  // 学校选择器：名录搜索 + 省份筛选 + 找不到学校时用当前位置自建
   const [pickerOpen, setPickerOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [provinceFilter, setProvinceFilter] = useState('')
+  const [results, setResults] = useState([])
+  const [resultTotal, setResultTotal] = useState(0)
+  const [searching, setSearching] = useState(false)
   const [customSchool, setCustomSchool] = useState(null)
   const [customName, setCustomName] = useState('')
   const [customCoords, setCustomCoords] = useState(null)
@@ -67,51 +72,71 @@ function Register() {
     rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') ? rawRedirect : '/'
   const loginPath = `/login${redirect !== '/' ? `?redirect=${encodeURIComponent(redirect)}` : ''}`
 
+  // 进页面先按定位预选最近的学校；用户已选过则不再覆盖
   useEffect(() => {
     let cancelled = false
-    api.schools
-      .list()
-      .then(async (list) => {
-        const active = Array.isArray(list) ? list : []
-        if (cancelled) return
-        setSchools(active)
-        if (!active.length) return
-        // 已按定位或主动选择过校区时沿用；否则重新按定位匹配，
-        // 不再默认为校区列表第一个，避免新用户被静默绑定到其他学校
-        const source = localStorage.getItem('schoolSource')
-        const saved = localStorage.getItem('schoolId')
-        const savedPick = active.find((s) => String(s._id) === String(saved))
-        if (savedPick && (source === 'geo' || source === 'manual')) {
-          setFormData((prev) => ({ ...prev, schoolId: savedPick._id }))
-          return
-        }
-        const nearest = await nearestSchoolByLocation(active)
-        if (cancelled || !nearest) return
-        setFormData((prev) => ({ ...prev, schoolId: nearest._id }))
-      })
-      .catch(() => {})
+    nearestUniversityByLocation().then((nearest) => {
+      if (cancelled || !nearest) return
+      setUniversity((prev) => prev || nearest)
+    })
     return () => {
       cancelled = true
     }
   }, [])
 
-  const provinceChoices = useMemo(() => provinceOptions(schools), [schools])
-  const pickedSchool = schools.find((item) => String(item._id) === String(formData.schoolId)) || null
-  // 关键词同时匹配校名、地址、省份与编码
-  const filteredSchools = useMemo(() => {
-    const keyword = query.trim().toLowerCase()
-    return schools.filter((school) => {
-      if (provinceFilter && (school.province || '') !== provinceFilter) return false
-      if (!keyword) return true
-      return [school.name, school.address, school.province, school.code]
-        .map((value) => String(value || '').toLowerCase())
-        .some((value) => value.includes(keyword))
-    })
-  }, [schools, query, provinceFilter])
+  // 关键词 / 省份变化时防抖搜索名录，避免每次输入都打接口
+  useEffect(() => {
+    if (!pickerOpen) return undefined
+    let cancelled = false
+    setSearching(true)
+    const timer = setTimeout(async () => {
+      try {
+        const data = await api.universities.search({
+          q: query.trim(),
+          province: provinceFilter,
+          limit: PAGE_SIZE,
+          offset: 0
+        })
+        if (cancelled) return
+        setResults(Array.isArray(data.items) ? data.items : [])
+        setResultTotal(Number(data.total) || 0)
+      } catch (err) {
+        if (cancelled) return
+        setResults([])
+        setResultTotal(0)
+      } finally {
+        if (!cancelled) setSearching(false)
+      }
+    }, 300)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [pickerOpen, query, provinceFilter])
 
-  const pickSchool = (school) => {
-    setFormData((prev) => ({ ...prev, schoolId: school._id }))
+  const loadMore = async () => {
+    if (searching || results.length >= resultTotal || results.length >= MAX_ITEMS) return
+    setSearching(true)
+    try {
+      const data = await api.universities.search({
+        q: query.trim(),
+        province: provinceFilter,
+        limit: PAGE_SIZE,
+        offset: results.length
+      })
+      setResults((prev) => [...prev, ...(Array.isArray(data.items) ? data.items : [])])
+      setResultTotal(Number(data.total) || 0)
+    } catch (err) {
+      // 加载更多失败时保留已加载结果，不打扰用户
+    } finally {
+      setSearching(false)
+    }
+  }
+
+  const pickUniversity = (item) => {
+    setUniversity(item)
     setCustomSchool(null)
+    setCustomName('')
     setPickerOpen(false)
   }
 
@@ -141,6 +166,7 @@ function Register() {
     const name = customName.trim()
     if (!name || !customCoords) return
     setCustomSchool({ name, lat: customCoords.lat, lng: customCoords.lng })
+    setUniversity(null)
     setFormData((prev) => ({ ...prev, schoolId: '' }))
     setPickerOpen(false)
   }
@@ -164,8 +190,8 @@ function Register() {
       return
     }
 
-    if (!formData.schoolId && !formData.inviteCode && !customSchool) {
-      setError('请选择所属校区；找不到自己的学校时，可点「找不到我的学校」用当前位置定位')
+    if (!university && !formData.schoolId && !formData.inviteCode && !customSchool) {
+      setError('请选择所属学校；找不到自己的学校时，可点「我的学校不在列表里」用当前位置定位')
       return
     }
 
@@ -178,6 +204,9 @@ function Register() {
       // 自建学校：库里没有也能用坐标完成注册与地图定位
       if (customSchool && !formData.inviteCode && !formData.schoolId) {
         data.customSchool = customSchool
+      } else if (university && !formData.inviteCode && !formData.schoolId) {
+        // 名录选校：服务端在该校首次注册时创建正式校区，后续注册复用
+        data.universityId = university._id
       }
       await api.auth.register(data)
       navigate(loginPath)
@@ -249,7 +278,7 @@ function Register() {
             </span>
           </div>
           <div className="input-group">
-            <label>所属校区</label>
+            <label>所属学校</label>
             <button
               type="button"
               className="school-pick-trigger"
@@ -257,19 +286,24 @@ function Register() {
               aria-expanded={pickerOpen}
             >
               <span className="grow">
-                {pickedSchool
-                  ? pickedSchool.name
+                {university
+                  ? university.name
                   : customSchool
                     ? `我的学校：${customSchool.name}（自建）`
                     : '搜索并选择我的学校'}
               </span>
               <Icon name={pickerOpen ? 'close' : 'search'} size={15} />
             </button>
-            {!pickedSchool && !customSchool && (
+            {!university && !customSchool && (
               <span className="upload-hint">
                 {formData.inviteCode
                   ? '已填写邀请码，将以邀请码对应的校区为准。'
-                  : '可按学校名称或省份搜索；找不到自己的学校时，用「我的学校不在列表里」定位即可。'}
+                  : '可按学校名称或省份搜索全国高校；找不到自己的学校时，用「我的学校不在列表里」定位即可。'}
+              </span>
+            )}
+            {university && !university.hasSchool && (
+              <span className="upload-hint">
+                「{university.name}」尚未开通，注册后即为你创建校区，宝藏内容由学校管理员后续补充。
               </span>
             )}
 
@@ -291,7 +325,7 @@ function Register() {
                     style={{ maxWidth: '150px' }}
                   >
                     <option value="">全部省份</option>
-                    {provinceChoices.map((province) => (
+                    {PROVINCES.map((province) => (
                       <option key={province} value={province}>
                         {province}
                       </option>
@@ -300,29 +334,46 @@ function Register() {
                 </div>
 
                 <div className="school-pick-list">
-                  {filteredSchools.length === 0 ? (
+                  {results.length === 0 ? (
                     <p className="upload-hint" style={{ margin: '6px 0' }}>
-                      没搜到匹配的学校，可用下面的方式定位你的学校。
+                      {searching ? '正在搜索…' : '没搜到匹配的学校，可用下面的方式定位你的学校。'}
                     </p>
                   ) : (
-                    filteredSchools.map((school) => (
+                    results.map((item) => (
                       <button
-                        key={school._id}
+                        key={item._id}
                         type="button"
                         className={`school-pick-item ${
-                          String(school._id) === String(formData.schoolId) ? 'active' : ''
+                          university && String(item._id) === String(university._id) ? 'active' : ''
                         }`}
-                        onClick={() => pickSchool(school)}
+                        onClick={() => pickUniversity(item)}
                       >
-                        <strong>{school.name}</strong>
+                        <strong>
+                          {item.name}
+                          <span className="upload-hint" style={{ marginLeft: '6px' }}>
+                            {item.hasSchool ? '已开通' : '待开通'}
+                          </span>
+                        </strong>
                         <span>
-                          {school.province || '省份未设置'}
-                          {school.address ? ` · ${school.address}` : ''}
+                          {item.province || '省份未设置'}
+                          {item.city ? ` · ${item.city}` : ''}
+                          {item.level && item.level !== '未知' ? ` · ${item.level}` : ''}
                         </span>
                       </button>
                     ))
                   )}
                 </div>
+
+                {results.length > 0 && results.length < resultTotal && results.length < MAX_ITEMS && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={loadMore}
+                    disabled={searching}
+                  >
+                    {searching ? '加载中…' : `加载更多（已显示 ${results.length}/${resultTotal}）`}
+                  </button>
+                )}
 
                 <div className="school-pick-self">
                   <strong>我的学校不在列表里</strong>
@@ -353,8 +404,8 @@ function Register() {
                     </button>
                   </div>
                   <span className="upload-hint">
-                    当前站在你学校门口时定位最准。库里没有这所学校也没关系：我们只用这个坐标给你显
-                    示地图定位，宝藏内容由学校管理员后续补充。
+                    当前站在你学校门口时定位最准。名录里也没有这所学校也没关系：我们只用这个坐标给你
+                    显示地图定位，宝藏内容由学校管理员后续补充。
                   </span>
                   {customCoords && (
                     <span className="upload-hint">

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { api } from '../services/api'
 import { compressImage } from '../utils/image'
 import Icon from './Icon'
@@ -7,6 +8,7 @@ import { useToast } from './Toast'
 // 宝藏点回忆：查看与上传地标照片
 function MemoryPanel({ open, treasure, onClose, onOpenGuide }) {
   const { show } = useToast()
+  const navigate = useNavigate()
   const [photos, setPhotos] = useState([])
   const [loading, setLoading] = useState(false)
   const [preview, setPreview] = useState('')
@@ -120,6 +122,17 @@ function MemoryPanel({ open, treasure, onClose, onOpenGuide }) {
           </button>
           <button type="button" className="qq-reject" onClick={onOpenGuide}>
             <Icon name="sparkles" size={14} /> AI 向导 · 指路
+          </button>
+          <button
+            type="button"
+            className="qq-reject"
+            onClick={() => {
+              const treasureId = treasure._id
+              if (onClose) onClose()
+              navigate(`/ar?treasure=${treasureId}`)
+            }}
+          >
+            <Icon name="zap" size={14} /> AR 寻宝
           </button>
         </div>
         <input

@@ -51,6 +51,8 @@ function Home({ user, refreshUser }) {
   const [trialProgress, setTrialProgress] = useState(() => emptyTrialProgress())
   const [journeyState, setJourneyState] = useState(null)
   const schoolKey = currentSchool ? currentSchool._id : ''
+  // 江农第一站只属于江农校区：当前浏览校区不是江农时不展示、也不请求正式路线
+  const isJxauView = Boolean(currentSchool) && isJxauSchool(currentSchool)
 
   useEffect(() => {
     // 切换校区时先清空上一个校区的旧数据，避免串台
@@ -70,10 +72,10 @@ function Home({ user, refreshUser }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [schoolKey, user])
 
-  // 正式路线进度：仅 demo 账号可访问正式路线，其他账号不请求
+  // 正式路线进度：仅 demo 账号且当前浏览校区为江农时才请求，切到别的学校时清空
   useEffect(() => {
     let active = true
-    if (!isDemoUser(user)) {
+    if (!isDemoUser(user) || !isJxauView) {
       setJourneyState(null)
       return undefined
     }
@@ -88,7 +90,8 @@ function Home({ user, refreshUser }) {
     return () => {
       active = false
     }
-  }, [user])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, isJxauView])
 
   // 本机试玩存档：按当前校区的试玩路线读取，切换校区后进度不会串台
   useEffect(() => {
@@ -351,7 +354,7 @@ function Home({ user, refreshUser }) {
 
   // 江农第一站是江农校区的官方示例内容：只有 demo 账号且当前浏览校区为江农时才出现，
   // 普通注册账号或切换到其他校区时一律展示当前校区自己的内容，避免「换了学校还是江农第一站」。
-  const isDemoRoute = isDemo && (!currentSchool || isJxauSchool(currentSchool))
+  const isDemoRoute = isDemo && isJxauView
 
   // 本机试玩存档：仅在确实有进度时展示继续入口，不展示虚假进度
   const trialUnavailable = Boolean(trialRoute && trialRoute.kind === 'insufficient')
@@ -529,7 +532,11 @@ function Home({ user, refreshUser }) {
                 color: activity.themeColor ? '#1a1408' : undefined
               }}
             >
-              {activity.type === 'team' ? '组队' : '活动'}
+              {activity.type === 'team'
+                ? '组队'
+                : activity.type === 'race'
+                  ? '竞赛'
+                  : '限时积分'}
             </div>
             <div className="grow">
               <div className="activity-title">{activity.name}</div>

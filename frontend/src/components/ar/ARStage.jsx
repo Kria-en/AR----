@@ -32,6 +32,7 @@ function ARStage({
   modelStatus,
   error,
   treasure,
+  targetHint,
   matched,
   matchedDistance,
   alreadyClaimed,
@@ -221,6 +222,7 @@ function ARStage({
 
       {stage === 'scanning' && (
         <div className="ar-bottom">
+          {targetHint && <div className="ar-hint">{targetHint}</div>}
           <div className="ar-hint">
             {mode === 'landmark' ? '将校园地标准确放入取景框，保持稳定即可识别' : '将二维码放入取景框内'}
           </div>

@@ -1144,6 +1144,11 @@
   line-height: 1.7;
 }
 
+/* 路线不适用于当前校区时会有多个入口，竖排并留出间距 */
+.journey-error .journey-btn + .journey-btn {
+  margin-top: 8px;
+}
+
 /* ---------- 通关页 ---------- */
 .journey-certificate {
   position: relative;

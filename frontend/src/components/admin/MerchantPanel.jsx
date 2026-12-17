@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../../services/api'
+import { compressImage } from '../../utils/image'
 import Icon from '../Icon'
 import { useToast } from '../Toast'
 
@@ -37,6 +38,8 @@ function MerchantPanel() {
   const [form, setForm] = useState(emptyForm)
   const [showForm, setShowForm] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [logoUploading, setLogoUploading] = useState(false)
+  const logoInputRef = useRef(null)
 
   const load = async () => {
     try {
@@ -75,6 +78,23 @@ function MerchantPanel() {
       isActive: merchant.isActive !== false
     })
     setShowForm(true)
+  }
+
+  // Logo 直接本地上传：压缩后随表单提交，后端会转存对象存储
+  const handleLogoFile = async (event) => {
+    const file = (event.target.files && event.target.files[0]) || null
+    if (!file) return
+    setLogoUploading(true)
+    try {
+      const compressed = await compressImage(file, 1024, 0.82)
+      setForm((prev) => ({ ...prev, logo: compressed }))
+      show('Logo 已就绪，保存后生效', 'success')
+    } catch (err) {
+      show('图片处理失败，请换一张试试', 'error')
+    } finally {
+      setLogoUploading(false)
+      event.target.value = ''
+    }
   }
 
   const handleSubmit = async (event) => {
@@ -168,13 +188,50 @@ function MerchantPanel() {
               </div>
             </div>
             <div className="input-group">
-              <label>Logo / 头图地址</label>
+              <label>Logo / 头图</label>
+              {form.logo ? (
+                <div className="row gap-8" style={{ alignItems: 'center' }}>
+                  <img
+                    src={form.logo}
+                    alt="商户 Logo"
+                    style={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 10 }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => logoInputRef.current && logoInputRef.current.click()}
+                    disabled={logoUploading}
+                  >
+                    <Icon name="upload" size={15} /> 换一张
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-sm"
+                    onClick={() => setForm((prev) => ({ ...prev, logo: '' }))}
+                  >
+                    移除
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => logoInputRef.current && logoInputRef.current.click()}
+                  disabled={logoUploading}
+                >
+                  <Icon name="upload" size={15} /> {logoUploading ? '处理中…' : '上传图片'}
+                </button>
+              )}
               <input
-                type="text"
-                value={form.logo}
-                onChange={(e) => setForm({ ...form, logo: e.target.value })}
-                placeholder="https://… 或 /api/assets/…"
+                ref={logoInputRef}
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={handleLogoFile}
               />
+              <span className="upload-hint">
+                直接从相册或电脑选图，建议正方形，上传后自动压缩。
+              </span>
             </div>
             <div className="input-group">
               <label>一句话介绍</label>

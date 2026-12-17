@@ -23,6 +23,8 @@ function AR({ refreshUser, user }) {
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const raceId = searchParams.get('race') || ''
+  // 从宝藏回忆点「AR 寻宝」进入时带上目标宝藏，用于提示与直接启动识别
+  const targetTreasureId = searchParams.get('treasure') || ''
   const schoolKey = currentSchool ? currentSchool._id : ''
 
   const [mode, setMode] = useState('landmark') // landmark | qr
@@ -56,6 +58,8 @@ function AR({ refreshUser, user }) {
   const landmarksRef = useRef([])
   const stageRef = useRef('idle')
   const visionEnabledRef = useRef(false)
+  // 带目标宝藏进入时只自动启动一次，用户点「停止」后不再自动拉起摄像头
+  const autoStartedRef = useRef(false)
 
   const { videoRef, streamRef, cameraReady, ensureCamera, stopTracks } = useCameraStream()
   const { startFpsMonitor, stopFpsMonitor } = useFpsMonitor()
@@ -171,6 +175,12 @@ function AR({ refreshUser, user }) {
         const list = Array.isArray(data) ? data : []
         setLandmarks(list)
         setLandmarksFailed(false)
+        // 从「我的回忆」进入时直接开始识别，省掉一次手动点按
+        // 等校区信息就绪再启动，避免校区切换重置扫描状态把摄像头关掉
+        if (targetTreasureId && currentSchool && !autoStartedRef.current) {
+          autoStartedRef.current = true
+          startAR(list)
+        }
       })
       .catch(() => {
         setLandmarks([])
@@ -236,7 +246,7 @@ function AR({ refreshUser, user }) {
     }
   }
 
-  async function startAR() {
+  async function startAR(preloaded) {
     setError('')
     setUnlockError('')
     setMatched(null)
@@ -261,7 +271,7 @@ function AR({ refreshUser, user }) {
       if (!streamRef.current) return
       clearSlowTimer()
       // 地标为空（多半是上次网络失败）时先补拉一次，避免直接判定无可用地标
-      let list = landmarks
+      let list = Array.isArray(preloaded) && preloaded.length > 0 ? preloaded : landmarks
       let landmarksUnavailable = landmarksFailed
       if (list.length === 0) {
         setModelStatus({ message: '正在获取地标数据…' })
@@ -469,6 +479,21 @@ function AR({ refreshUser, user }) {
   }, [coordsGcj, landmarks])
 
   const nearest = nearby[0]
+  // 目标宝藏：来自「我的回忆」里的 AR 寻宝按钮，扫描时提示正在寻找的地标
+  const targetTreasure = useMemo(
+    () =>
+      targetTreasureId
+        ? landmarks.find((item) => String(item._id) === String(targetTreasureId)) || null
+        : null,
+    [landmarks, targetTreasureId]
+  )
+  const targetDistance =
+    coordsGcj && targetTreasure && targetTreasure.location
+      ? distanceMeters(coordsGcj, targetTreasure.location)
+      : null
+  const targetHint = targetTreasure
+    ? `目标：${targetTreasure.name}${targetDistance !== null ? ` · 距你 ${formatDistance(targetDistance)}` : ''}`
+    : ''
   const relative = nearest && heading !== null ? ((nearest.bearing - heading + 540) % 360) - 180 : null
   const arrowLeft = relative !== null ? Math.min(94, Math.max(6, 50 + relative / 4)) : 50
 
@@ -550,6 +575,7 @@ function AR({ refreshUser, user }) {
         modelStatus={modelStatus}
         error={error}
         treasure={treasure}
+        targetHint={targetHint}
         matched={matched}
         matchedDistance={matchedDistance}
         alreadyClaimed={alreadyClaimed}

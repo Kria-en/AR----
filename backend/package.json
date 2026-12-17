@@ -10,6 +10,8 @@
     "seed": "node scripts/seedDemo.js",
     "seed:jxau": "node scripts/seedJxauEast.js",
     "seed:jiangxi": "node scripts/seedJiangxiUniversities.js",
+    "fetch:universities": "node scripts/fetchUniversities.js",
+    "seed:universities": "node scripts/seedUniversities.js",
     "migrate:schools": "node scripts/migrateSchools.js",
     "migrate:images": "node scripts/migrateImages.js",
     "migrate:assets": "node scripts/migrateAssetsToS3.js",

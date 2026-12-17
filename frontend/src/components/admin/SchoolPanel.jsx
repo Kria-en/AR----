@@ -463,6 +463,9 @@ function SchoolPanel({ isSuperAdmin = false }) {
             {school.source === 'user' && (
               <span className="badge badge-muted" style={{ marginLeft: 8 }}>用户自建</span>
             )}
+            {school.source === 'catalog' && (
+              <span className="badge badge-muted" style={{ marginLeft: 8 }}>名录开通</span>
+            )}
             {!school.isActive && <span className="badge badge-muted" style={{ marginLeft: 8 }}>已停用</span>}
           </div>
           <div className="admin-meta">
