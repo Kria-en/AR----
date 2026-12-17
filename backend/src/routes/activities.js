@@ -18,6 +18,7 @@ const {
   isActivityLive
 } = require('../services/activityPoints');
 const { materializeImages } = require('../services/assetStore');
+const { syncFromActivity, detachActivity } = require('../services/activityTreasureSync');
 
 // 封面图若是本地上传的 dataURL，先转存对象存储，避免大体积 base64 直接进数据库
 async function normalizeCoverImage(value) {
@@ -176,8 +177,8 @@ router.get('/:id/result', auth, requireSchool, async (req, res) => {
       ...schoolScope(req)
     }).lean();
     if (!activity) return res.status(404).json({ error: '活动不存在', code: 'NOT_FOUND' });
-    if (activity.type !== 'race') {
-      return res.status(400).json({ error: '该活动不是实时竞赛', code: 'NOT_RACE' });
+    if (!['race', 'team'].includes(activity.type)) {
+      return res.status(400).json({ error: '该活动没有队伍排行榜', code: 'NOT_TEAM_ACTIVITY' });
     }
     res.json(await buildRaceSnapshot(activity));
   } catch (error) {
@@ -213,6 +214,8 @@ router.post('/', auth, requireAdmin, requireSchool, async (req, res) => {
       coverImage: await normalizeCoverImage(result.value.coverImage),
       schoolId: req.schoolId
     });
+    // 适用宝藏与宝藏的「归属限时活动」是同一个关系，保存活动后同步回宝藏
+    await syncFromActivity(activity);
 
     // 勾选「同步发布通知」时，写入一条本校活动通知
     if (req.body && req.body.notify) {
@@ -244,6 +247,7 @@ router.put('/:id', auth, requireAdmin, async (req, res) => {
       coverImage: await normalizeCoverImage(result.value.coverImage)
     });
     await activity.save();
+    await syncFromActivity(activity);
     res.json(activity);
   } catch (error) {
     res.status(500).json({ error: '更新活动失败' });
@@ -257,6 +261,7 @@ router.delete('/:id', auth, requireAdmin, async (req, res) => {
       ...schoolScope(req)
     });
     if (!activity) return res.status(404).json({ error: '活动不存在', code: 'NOT_FOUND' });
+    await detachActivity(activity._id);
     res.json({ message: '删除成功' });
   } catch (error) {
     res.status(500).json({ error: '删除活动失败' });

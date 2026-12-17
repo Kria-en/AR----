@@ -375,16 +375,30 @@ function AR({ refreshUser, user }) {
         show('该宝藏已领取过，本次不重复计分', 'info')
         return
       }
+      const activityPoints = Number(res.activityPoints) || 0
+      const globalPoints =
+        typeof res.awardedPoints === 'number'
+          ? res.awardedPoints
+          : matched.treasure.rewardPoints || 0
+      // 活动专属宝藏发的是限时积分，不再走全局积分；两者都为 0 时说明本次未计分
       setReward({
-        points:
-          typeof res.awardedPoints === 'number'
-            ? res.awardedPoints
-            : matched.treasure.rewardPoints || 0,
-        multiplier: res.multiplier || 1,
+        points: activityPoints > 0 ? activityPoints : globalPoints,
+        pointsUnit: activityPoints > 0 ? '限时积分' : '积分',
+        pointsHint:
+          activityPoints > 0
+            ? '限时积分已到账，可在本活动详情页兑换'
+            : globalPoints > 0
+              ? '积分已到账'
+              : res.visitorLimited
+                ? '跨校访客：该宝藏未开启现场定位校验，本次不计积分'
+                : '该宝藏本次未产生积分',
         name: matched.treasure.name,
         achievements: res.newAchievements || [],
         sponsor: res.sponsor || null
       })
+      if (res.sharedMembers > 0) {
+        show(`已为 ${res.sharedMembers} 位队友同步解锁该宝藏`, 'info')
+      }
       stageRef.current = 'unlocked'
       setStage('unlocked')
       // 先播放开箱动画，约 1 秒后再弹出奖励结算，避免遮挡
@@ -610,6 +624,8 @@ function AR({ refreshUser, user }) {
         title="寻宝成功"
         treasureName={reward ? reward.name : ''}
         points={reward ? reward.points : 0}
+        pointsUnit={reward ? reward.pointsUnit : '积分'}
+        pointsHint={reward ? reward.pointsHint : '积分已到账'}
         achievements={reward ? reward.achievements : []}
         sponsor={reward ? reward.sponsor : null}
         shareData={user ? shareData : undefined}

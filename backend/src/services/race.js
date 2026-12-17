@@ -31,21 +31,36 @@ function aggregateRaceTeams(teams, events, options = {}) {
 
     const seen = new Set();
     let finishAt = null;
-    let points = 0;
+    // 积分按「队伍解锁的宝藏点」去重统计：组队共享解锁时同一宝藏会有多条事件，
+    // 队伍总分仍按每个宝藏点只计一次，避免队伍分数随人数翻倍
+    const pointsByTreasure = new Map();
+    let extraPoints = 0;
     let unlocks = 0;
     teamEvents.forEach((event) => {
-      points += Number(event.points) || 0;
-      unlocks += event.unlocks !== undefined ? Number(event.unlocks) || 0 : 1;
       const treasureId = String(event.treasureId || '');
+      const eventPoints = Number(event.points) || 0;
+      if (treasureId) {
+        if (!pointsByTreasure.has(treasureId)) unlocks += 1;
+        pointsByTreasure.set(
+          treasureId,
+          Math.max(pointsByTreasure.get(treasureId) || 0, eventPoints)
+        );
+      } else {
+        extraPoints += eventPoints;
+        unlocks += 1;
+      }
+      if (!treasureId) return;
       const eventTime = event.createdAt ? new Date(event.createdAt).getTime() : NaN;
       if (!Number.isFinite(eventTime)) return;
-      if (treasureId && (!required.size || required.has(treasureId))) {
+      if (!required.size || required.has(treasureId)) {
         seen.add(treasureId);
         if (!finishAt && required.size > 0 && seen.size >= required.size) {
           finishAt = eventTime;
         }
       }
     });
+    const points =
+      extraPoints + [...pointsByTreasure.values()].reduce((sum, value) => sum + value, 0);
 
     const finished = Boolean(finishAt);
     return {

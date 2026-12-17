@@ -21,6 +21,8 @@ function Map() {
   const location = useLocation()
   const { currentSchool } = useSchool()
   const [treasures, setTreasures] = useState([])
+  // 进行中的活动：用于给活动限定宝藏加「限时」标记并置顶
+  const [activeActivities, setActiveActivities] = useState([])
   const [unlockedTreasures, setUnlockedTreasures] = useState([])
   const [coords, setCoords] = useState(null)
   const [locating, setLocating] = useState(false)
@@ -158,10 +160,14 @@ function Map() {
   }
 
   const loadData = async () => {    try {
-      const treasureList = await api.treasures.list()
+      const [treasureList, activityList] = await Promise.all([
+        api.treasures.list(),
+        api.activities.active().catch(() => [])
+      ])
       // 游客不请求个人信息，解锁态按空处理
       const userData = getToken() ? await api.users.me().catch(() => null) : null
       setTreasures(treasureList)
+      setActiveActivities(Array.isArray(activityList) ? activityList : [])
       setUnlockedTreasures(userData?.unlockedTreasures || [])
       setSelfId(userData ? String(userData._id || userData.id || '') : '')
       setSelfName(userData?.nickname || '我')
@@ -369,16 +375,49 @@ function Map() {
     </div>
   )
 
+  // 活动 ID → 进行中活动，宝藏列表用它判断是否为限时活动的专属宝藏
+  const activityMap = useMemo(
+    () => new Map(activeActivities.map((activity) => [String(activity._id), activity])),
+    [activeActivities]
+  )
+  // 宝藏 ID → 限定它的进行中活动：包含宝藏自带的 activityId 与活动配置的适用宝藏
+  const limitedTreasureMap = useMemo(() => {
+    const map = new Map()
+    activeActivities.forEach((activity) => {
+      ;(activity.treasureIds || []).forEach((id) => {
+        const key = String(id)
+        if (!map.has(key)) map.set(key, activity)
+      })
+    })
+    return map
+  }, [activeActivities])
+
+  // 宝藏是否属于进行中的限时活动，返回对应活动用于展示名称与截止时间
+  const limitedActivityOf = (treasure) => {
+    if (treasure.activityId) {
+      const own = activityMap.get(String(treasure.activityId))
+      if (own) return own
+    }
+    return limitedTreasureMap.get(String(treasure._id)) || null
+  }
+
   // 宝藏点搜索：输入即按名称/描述过滤，学「找教室」式快速定位
   const queryTrim = query.trim().toLowerCase()
   const filteredTreasures = useMemo(() => {
-    if (!queryTrim) return treasures
-    return treasures.filter(
-      (treasure) =>
-        String(treasure.name || '').toLowerCase().includes(queryTrim) ||
-        String(treasure.description || '').toLowerCase().includes(queryTrim)
-    )
-  }, [treasures, queryTrim])
+    const list = queryTrim
+      ? treasures.filter(
+          (treasure) =>
+            String(treasure.name || '').toLowerCase().includes(queryTrim) ||
+            String(treasure.description || '').toLowerCase().includes(queryTrim)
+        )
+      : treasures
+    // 活动限定宝藏排在常驻宝藏前面；活动结束后自动恢复原顺序
+    const isLimited = (treasure) => {
+      if (treasure.activityId && activityMap.has(String(treasure.activityId))) return true
+      return limitedTreasureMap.has(String(treasure._id))
+    }
+    return [...list].sort((a, b) => Number(isLimited(b)) - Number(isLimited(a)))
+  }, [treasures, queryTrim, activityMap, limitedTreasureMap])
 
   // 一旦开始搜索就展开下方列表，匹配结果不用再多点一次
   useEffect(() => {
@@ -520,6 +559,7 @@ function Map() {
               ) : (
                 filteredTreasures.map((treasure) => {
                   const unlocked = isUnlocked(treasure._id)
+                  const limitedActivity = limitedActivityOf(treasure)
                   const dist =
                     coordsGcj && treasure.location
                       ? distanceMeters(coordsGcj, treasure.location)
@@ -547,11 +587,25 @@ function Map() {
                       />
                       <div className="map-main">
                         <div className="row between" style={{ alignItems: 'flex-start' }}>
-                          <div className="map-name">{treasure.name}</div>
+                          <div className="map-name">
+                            {treasure.name}
+                            {limitedActivity && (
+                              <span className="badge badge-warn map-limited">限时</span>
+                            )}
+                          </div>
                           {unlocked && <span className="badge badge-success">已解锁</span>}
                         </div>
                         <div className="map-desc">{treasure.description}</div>
                         <div className="meta-row">
+                          {limitedActivity && (
+                            <span className="ex-limited">
+                              {limitedActivity.name} · 截止{' '}
+                              {new Date(limitedActivity.endAt).toLocaleDateString('zh-CN', {
+                                month: 'numeric',
+                                day: 'numeric'
+                              })}
+                            </span>
+                          )}
                           <span>
                             <Icon name="star" size={13} /> 难度 {treasure.difficulty || 1}
                           </span>

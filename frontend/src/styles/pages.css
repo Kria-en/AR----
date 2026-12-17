@@ -206,6 +206,14 @@
   font-weight: 700;
   margin-bottom: 4px;
 }
+/* 活动限定宝藏：名称后的小标记与活动截止提示 */
+.map-limited {
+  margin-left: 6px;
+  vertical-align: middle;
+}
+.ex-limited {
+  color: var(--warning);
+}
 .map-desc {
   font-size: 12.5px;
   color: var(--muted);
@@ -1920,6 +1928,73 @@
 .activity-points span {
   margin-left: auto;
   font-size: 11.5px;
+  color: var(--muted);
+}
+/* 活动提醒弹窗：进入首页时把进行中的活动推到眼前，每天每个活动只弹一次 */
+.activity-popup {
+  max-width: 380px;
+}
+.activity-popup-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.activity-popup-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--warning);
+  letter-spacing: 0.04em;
+}
+.activity-popup-sub {
+  margin: 6px 0 14px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.activity-popup-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.activity-popup-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.activity-popup-item:hover {
+  border-color: var(--primary);
+}
+.activity-popup-badge {
+  align-self: flex-start;
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--surface-strong);
+  color: var(--warning);
+}
+.activity-popup-name {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 14px;
+}
+.activity-popup-meta {
+  display: block;
+  font-size: 11.5px;
+  line-height: 1.5;
   color: var(--muted);
 }
 .team-panel {

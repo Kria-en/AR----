@@ -9,6 +9,8 @@ function RewardModal({
   title = '解锁成功',
   treasureName,
   points = 0,
+  pointsUnit = '积分',
+  pointsHint = '积分已到账',
   achievements = [],
   sponsor = null,
   shareData,
@@ -49,8 +51,11 @@ function RewardModal({
         </div>
         <h3 className="reward-title">{title}</h3>
         {treasureName && <p className="reward-sub">{treasureName}</p>}
-        <div className="reward-points">+{display}</div>
-        <div className="reward-points-hint">积分已到账</div>
+        <div className="reward-points">
+          +{display}
+          {display > 0 && <span className="reward-points-unit">{pointsUnit}</span>}
+        </div>
+        <div className="reward-points-hint">{pointsHint}</div>
 
         {achievements.length > 0 && (
           <div className="reward-achievements">

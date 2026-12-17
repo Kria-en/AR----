@@ -924,6 +924,13 @@ textarea::placeholder {
   color: var(--muted);
   margin-bottom: 18px;
 }
+/* 积分单位：限时积分与全局积分区分展示 */
+.reward-points-unit {
+  font-size: 14px;
+  font-weight: 600;
+  margin-left: 6px;
+  letter-spacing: 0;
+}
 .reward-achievements {
   text-align: left;
   margin-bottom: 16px;

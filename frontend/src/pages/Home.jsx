@@ -11,6 +11,7 @@ import Skeleton from '../components/Skeleton'
 import EmptyState from '../components/EmptyState'
 import SharePoster from '../components/SharePoster'
 import OnboardingGuide from '../components/OnboardingGuide'
+import ActivityPopup from '../components/ActivityPopup'
 import { isDemoUser } from '../services/roles'
 import { ROUTE_STATIONS } from '../services/journeyTrial'
 import { buildTrialRoute, isJxauSchool } from '../services/trialRoute'
@@ -1016,6 +1017,9 @@ function Home({ user, refreshUser }) {
           }}
         />
       )}
+
+      {/* 进行中的活动提醒：每个活动每天弹一次，新手引导未关闭时先不打扰 */}
+      <ActivityPopup activities={activities} enabled={!onboardingOpen} />
     </div>
   )
 }

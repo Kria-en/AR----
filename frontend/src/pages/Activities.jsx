@@ -97,7 +97,7 @@ function TeamPanel({ activity, user, onRequireLogin }) {
     try {
       const data = await api.teams.current(activity._id)
       setTeam(data.team || null)
-      if (activity.type === 'race') {
+      if (activity.type !== 'solo') {
         try {
           setSnapshot(await api.activities.result(activity._id))
         } catch (err) {
@@ -158,9 +158,11 @@ function TeamPanel({ activity, user, onRequireLogin }) {
   }, [activity._id, activity.type])
 
   useEffect(() => {
-    if (activity.type !== 'race') return undefined
-    const timer = setInterval(() => setClock(Date.now()), 1000)
-    return () => clearInterval(timer)
+    if (activity.type !== 'solo') {
+      const timer = setInterval(() => setClock(Date.now()), 1000)
+      return () => clearInterval(timer)
+    }
+    return undefined
   }, [activity._id, activity.type])
 
   const handleCreate = async () => {
@@ -254,14 +256,14 @@ function TeamPanel({ activity, user, onRequireLogin }) {
         <span className="muted" style={{ fontSize: '12px' }}>
           队伍与实时进度
         </span>
-        {activity.type === 'race' && (
+        {activity.type !== 'solo' && (
           <strong className="activity-countdown">
             {remaining > 0 ? formatCountdown(remaining) : '已结束'}
           </strong>
         )}
       </div>
 
-      {activity.type === 'race' && (
+      {activity.type !== 'solo' && (
         <div className="race-board">
           <div className="race-board-head">
             <span className="muted" style={{ fontSize: '12px' }}>
@@ -271,6 +273,9 @@ function TeamPanel({ activity, user, onRequireLogin }) {
               {snapshot?.teams?.length || 0} 支队伍
             </span>
           </div>
+          <p className="muted" style={{ fontSize: '11px', margin: '0 0 8px' }}>
+            积分按队伍已解锁的宝藏合计，同一宝藏只计一次
+          </p>
           {snapshot && snapshot.teams && snapshot.teams.length > 0 ? (
             <div className="race-ranks">
               {snapshot.teams.map((item) => {
@@ -366,7 +371,9 @@ function TeamPanel({ activity, user, onRequireLogin }) {
       )}
       {!team && (
         <p className="muted team-hint" style={{ marginTop: '8px' }}>
-          组队后到校园地图完成地标解锁，队伍进度会实时更新。
+          {activity.type === 'team'
+            ? '组队后到校园地图完成解锁；任一队员解锁的宝藏会自动同步给全队。'
+            : '组队后到校园地图完成地标解锁，队伍进度会实时更新。'}
         </p>
       )}
     </div>

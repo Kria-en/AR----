@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const Treasure = require('../models/Treasure');
 const Chapter = require('../models/Chapter');
 const Activity = require('../models/Activity');
+const Team = require('../models/Team');
 const EventLog = require('../models/EventLog');
 const Merchant = require('../models/Merchant');
 const User = require('../models/User');
@@ -20,6 +21,7 @@ const { visitorTreasureReward } = require('../services/rewardPolicy');
 const { isActivityLive, addPoints: addActivityPoints } = require('../services/activityPoints');
 const { buildRaceSnapshot } = require('../services/race');
 const { emitLeaderboardUpdate, activityRoom, emitRaceProgress } = require('../utils/realtime');
+const { syncFromTreasure, detachTreasure } = require('../services/activityTreasureSync');
 const router = express.Router();
 
 // 列表短缓存时长：写操作会主动失效，这里只是跨实例/漏失效时的兜底
@@ -40,6 +42,32 @@ async function normalizeImages(payload) {
     payload.landmarkImage = converted[0] || '';
   }
   return payload;
+}
+
+// 组队共享解锁：找到宝藏所属的进行中组队活动
+// - 宝藏绑定了该活动，或活动配置的适用宝藏包含它；
+// - 活动不限宝藏（scope=all）时，活动期间所有宝藏都参与队伍共享
+async function findShareableTeamActivity(treasure, schoolId) {
+  if (!schoolId) return null;
+  const now = new Date();
+  const activities = await Activity.find({
+    schoolId,
+    type: 'team',
+    isActive: true,
+    startAt: { $lte: now },
+    endAt: { $gte: now }
+  })
+    .select('treasureIds scope')
+    .lean();
+  return (
+    activities.find((activity) => {
+      if (treasure.activityId && String(treasure.activityId) === String(activity._id)) {
+        return true;
+      }
+      if (activity.scope !== 'treasures') return true;
+      return (activity.treasureIds || []).some((id) => String(id) === String(treasure._id));
+    }) || null
+  );
 }
 
 // 列表接口：未设置封面时复用第一张地标参考图；参考图本身不直接返回，控制接口体积
@@ -204,8 +232,11 @@ router.post('/:id/unlock', auth, async (req, res) => {
       treasureId: treasure._id,
       basePoints: treasure.rewardPoints
     });
-    // 访客（跨校浏览）只能通过实地解锁得分：宝藏必须开启定位校验并已配置坐标
-    const earnedPoints = visitorTreasureReward(req, treasure, reward.points);
+    // 活动专属宝藏产出的是限时积分（仅在该活动内有效、活动结束即失效），不受跨校访客限制；
+    // 普通宝藏的访客仍只能通过实地解锁得分：必须开启定位校验并已配置坐标
+    const earnedPoints = limitedActivity
+      ? Math.max(0, Number(reward.points) || 0)
+      : visitorTreasureReward(req, treasure, reward.points);
     // 限时宝藏不增加全局积分，改为发放活动限时积分
     const awardedPoints = limitedActivity ? 0 : earnedPoints;
 
@@ -277,6 +308,65 @@ router.post('/:id/unlock', auth, async (req, res) => {
       points: limitedActivity ? activityAwardedPoints : awardedPoints
     }).catch((err) => console.warn('[eventlog] unlock 写入失败:', err.message));
 
+    // 组队共享：组队活动里任一成员解锁后，同队其他成员自动解锁该宝藏
+    // 限时宝藏各发一份限时积分；普通宝藏按解锁者所得同步全局积分
+    let sharedMembers = 0;
+    try {
+      const sharedActivity = await findShareableTeamActivity(treasure, schoolId);
+      if (sharedActivity) {
+        const teams = await Team.find({
+          activityId: sharedActivity._id,
+          members: req.user._id
+        })
+          .select('members')
+          .lean();
+        const teammateIds = [
+          ...new Set(teams.flatMap((team) => (team.members || []).map(String)))
+        ].filter((id) => id !== String(req.user._id));
+        const sharedPoints = limitedActivity ? 0 : earnedPoints;
+        for (const memberId of teammateIds) {
+          const synced = await User.findOneAndUpdate(
+            { _id: memberId, unlockedTreasures: { $ne: treasure._id } },
+            {
+              $addToSet: { unlockedTreasures: treasure._id },
+              ...(sharedPoints > 0 ? { $inc: { points: sharedPoints } } : {})
+            },
+            { new: true }
+          )
+            .select('_id')
+            .lean();
+          if (!synced) continue;
+          sharedMembers += 1;
+          if (limitedActivity && activityAwardedPoints > 0) {
+            await addActivityPoints({
+              activityId: limitedActivity._id,
+              userId: memberId,
+              schoolId,
+              points: activityAwardedPoints
+            });
+            EventLog.create({
+              type: 'unlock',
+              userId: memberId,
+              schoolId,
+              activityId: limitedActivity._id,
+              treasureId: treasure._id,
+              points: activityAwardedPoints
+            }).catch((err) => console.warn('[eventlog] 队伍同步解锁写入失败:', err.message));
+          } else if (sharedPoints > 0) {
+            EventLog.create({
+              type: 'unlock',
+              userId: memberId,
+              schoolId,
+              treasureId: treasure._id,
+              points: sharedPoints
+            }).catch((err) => console.warn('[eventlog] 队伍同步解锁写入失败:', err.message));
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('[team] 队伍共享解锁失败:', err.message);
+    }
+
     const io = req.app.get('io');
     emitLeaderboardUpdate(io, treasure.schoolId || req.schoolId);
 
@@ -298,8 +388,12 @@ router.post('/:id/unlock', auth, async (req, res) => {
       activityId: limitedActivity ? limitedActivity._id : null,
       activityPoints: activityAwardedPoints,
       activityPointsBalance,
+      // 本次解锁同步给多少位队友：前端用于提示队伍共享进度
+      sharedMembers,
       multiplier: reward.multiplier,
       bonus: reward.bonus,
+      // 本次因跨校访客且宝藏未开启现场定位而未能计分，前端据此给出明确提示
+      visitorLimited: !limitedActivity && earnedPoints === 0 && Number(reward.points) > 0,
       distance: distance === null ? null : Math.round(distance),
       sponsor,
       newAchievements
@@ -320,6 +414,8 @@ router.post('/', auth, requireAdmin, requireSchool, async (req, res) => {
     payload.schoolId = req.schoolId;
     const treasure = new Treasure(payload);
     await treasure.save();
+    // 宝藏的「归属限时活动」与活动的「适用宝藏」是同一个关系，保存后同步进活动列表
+    await syncFromTreasure(treasure, null);
     invalidate(TREASURE_CACHE_PREFIX);
     res.json(treasure);
   } catch (error) {
@@ -340,12 +436,17 @@ router.put('/:id', auth, requireAdmin, async (req, res) => {
     delete payload.schoolId;
     delete payload._id;
 
+    // 改动归属活动时需要知道原活动，才能把它从旧活动的适用宝藏列表里移出
+    const previous = await Treasure.findOne({ _id: req.params.id, ...schoolScope(req) })
+      .select('activityId')
+      .lean();
     const treasure = await Treasure.findOneAndUpdate(
       { _id: req.params.id, ...schoolScope(req) },
       payload,
       { new: true }
     );
     if (!treasure) return res.status(404).json({ error: '宝藏不存在', code: 'NOT_FOUND' });
+    await syncFromTreasure(treasure, previous ? previous.activityId : null);
     invalidate(TREASURE_CACHE_PREFIX);
     res.json(treasure);
   } catch (error) {
@@ -370,6 +471,7 @@ router.delete('/:id', auth, requireAdmin, async (req, res) => {
       treasure = await Treasure.findOneAndDelete({ _id: req.params.id });
     }
     if (!treasure) return res.status(404).json({ error: '宝藏不存在', code: 'NOT_FOUND' });
+    await detachTreasure(treasure._id);
     invalidate(TREASURE_CACHE_PREFIX);
     res.json({ message: '删除成功' });
   } catch (error) {
