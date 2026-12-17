@@ -5,38 +5,40 @@
    ========================================================================== */
 
 .exploration {
-  --ex-bg: #f7f4ec;
-  --ex-paper: #fffcf5;
+  /* 页面底色略深于纸面，保证卡片能浮起来；颜色统一取自母题层，与手册/剧情页同一血统 */
+  --ex-bg: var(--trail-paper);
+  --ex-paper: var(--trail-paper-lit);
   --ex-paper-soft: #f2ecdd;
-  --ex-forest: #214e3c;
+  --ex-forest: var(--trail-forest);
   --ex-forest-deep: #16382b;
   --ex-gold: #a97c1e;
-  --ex-ink: #1d241f;
-  --ex-ink-soft: #46503f;
+  --ex-ink: var(--trail-ink);
+  --ex-ink-soft: var(--trail-ink-soft);
   --ex-muted: #6c746a;
   --ex-line: rgba(33, 78, 60, 0.16);
   --ex-line-strong: rgba(33, 78, 60, 0.32);
+  --ex-seal: var(--trail-seal);
   --ex-shadow: 0 10px 24px rgba(33, 55, 40, 0.12);
 
   /* 作用域内把全局设计变量切换为手册配色，复用现有按钮/卡片等组件 */
-  --bg: #f7f4ec;
-  --bg-2: #fffcf5;
-  --bg-elev: #fffcf5;
+  --bg: var(--trail-paper);
+  --bg-2: var(--trail-paper-lit);
+  --bg-elev: var(--trail-paper-lit);
   --surface: rgba(33, 78, 60, 0.05);
   --surface-strong: rgba(33, 78, 60, 0.1);
   --border: rgba(33, 78, 60, 0.16);
   --border-strong: rgba(33, 78, 60, 0.32);
-  --primary: #214e3c;
+  --primary: var(--trail-forest);
   --primary-2: #1a3f30;
   --primary-dark: #143126;
   --on-primary: #fdfbf3;
-  --accent: #214e3c;
-  --secondary: #214e3c;
+  --accent: var(--trail-forest);
+  --secondary: var(--trail-forest);
   --success: #2f6b4f;
   --warning: #a97c1e;
-  --text: #1d241f;
-  --text-primary: #1d241f;
-  --text-secondary: #46503f;
+  --text: var(--trail-ink);
+  --text-primary: var(--trail-ink);
+  --text-secondary: var(--trail-ink-soft);
   --muted: #6c746a;
 
   color: var(--ex-ink);
@@ -89,8 +91,6 @@ body:has(.exploration) .nav-chat {
   border-radius: 10px;
   display: grid;
   place-items: center;
-  font-size: 16px;
-  font-weight: 700;
   color: #f3e6c4;
   background: var(--ex-forest);
   box-shadow: inset 0 0 0 1px rgba(243, 230, 196, 0.32);
@@ -205,24 +205,58 @@ body:has(.exploration) .nav-chat {
   box-shadow: var(--ex-shadow);
 }
 .ex-hero-media {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 2px;
-  height: 176px;
-  background: #1c2a22;
-}
-.ex-hero-media-1 {
-  grid-template-columns: 1fr;
-  height: 196px;
-}
-.ex-hero-media-2 {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  position: relative;
+  height: 208px;
+  /* 纯色打底占位：主图未解码前先铺一层暖深绿，避免出现白闪 */
+  background: linear-gradient(160deg, #24322b, #16211c);
 }
 .ex-hero-media img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   filter: saturate(0.94) contrast(1.02);
+}
+/* 主视觉压一层左下暗角，保证右下角宝箱与照片上的浅色元素都能被读清 */
+.ex-hero-media::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(12, 20, 16, 0) 42%, rgba(12, 20, 16, 0.34) 100%),
+    radial-gradient(120% 90% at 8% 92%, rgba(12, 20, 16, 0.3), transparent 58%);
+}
+
+/* ---------- 其余地标小方图 ---------- */
+.ex-hero-thumbs {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 7px;
+  margin-top: 10px;
+}
+.ex-hero-thumbs-label {
+  flex: none;
+  white-space: nowrap;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  color: var(--ex-muted);
+}
+.ex-hero-thumb {
+  flex: none;
+  display: block;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  overflow: hidden;
+  border: 1px solid var(--ex-line);
+  background: #1c2a22;
+}
+.ex-hero-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 .ex-hero-sheet {
   position: relative;
@@ -258,9 +292,10 @@ body:has(.exploration) .nav-chat {
 }
 .ex-hero-title {
   margin-top: 6px;
+  font-family: var(--font-display);
   font-size: 23px;
   line-height: 1.25;
-  letter-spacing: 0.01em;
+  letter-spacing: 0.02em;
 }
 .ex-hero-sub {
   margin-top: 6px;
@@ -393,6 +428,44 @@ body:has(.exploration) .nav-chat {
   font-size: 13.5px;
   font-weight: 600;
   color: var(--ex-ink);
+  /* 目录入场：8 项按 40ms 递进上浮一次，之后不再动 */
+  animation: exItemIn var(--dur) var(--ease) both;
+}
+.ex-index-item:nth-child(2) {
+  animation-delay: 40ms;
+}
+.ex-index-item:nth-child(3) {
+  animation-delay: 80ms;
+}
+.ex-index-item:nth-child(4) {
+  animation-delay: 120ms;
+}
+.ex-index-item:nth-child(5) {
+  animation-delay: 160ms;
+}
+.ex-index-item:nth-child(6) {
+  animation-delay: 200ms;
+}
+.ex-index-item:nth-child(7) {
+  animation-delay: 240ms;
+}
+.ex-index-item:nth-child(8) {
+  animation-delay: 280ms;
+}
+@keyframes exItemIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ex-index-item {
+    animation: none;
+  }
 }
 .ex-index-item:nth-child(odd) {
   border-right: 1px dashed var(--ex-line);
@@ -412,10 +485,23 @@ body:has(.exploration) .nav-chat {
   border: 1px solid var(--ex-line);
 }
 .ex-index-label {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-family: var(--font-display);
+  letter-spacing: 0.02em;
+}
+/* 目录页码：让 8 个入口读起来像手册目录，而不是 8 个等价功能按钮 */
+.ex-index-no {
+  flex: none;
+  font-family: var(--font-numeric);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: rgba(33, 78, 60, 0.42);
 }
 
 /* ---------- 今日推荐 ---------- */
@@ -462,6 +548,7 @@ body:has(.exploration) .nav-chat {
   flex-direction: column;
 }
 .ex-pick-name {
+  font-family: var(--font-display);
   font-size: 16px;
   font-weight: 700;
   line-height: 1.3;
@@ -486,6 +573,8 @@ body:has(.exploration) .nav-chat {
   color: var(--ex-muted);
 }
 .ex-gold {
+  font-family: var(--font-numeric);
+  font-variant-numeric: tabular-nums;
   font-weight: 700;
   color: var(--ex-gold);
 }
@@ -544,6 +633,8 @@ body:has(.exploration) .nav-chat {
 }
 .ex-q-meta {
   margin-left: auto;
+  font-family: var(--font-numeric);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
   font-weight: 700;
   color: var(--ex-gold);
@@ -604,7 +695,9 @@ body:has(.exploration) .nav-chat {
   border-top: 1px dashed var(--ex-line);
 }
 .exploration-home .home-section-head h3 {
+  font-family: var(--font-display);
   font-size: 15px;
+  letter-spacing: 0.02em;
 }
 .exploration-home .home-section-more {
   color: var(--ex-forest);
@@ -618,9 +711,13 @@ body:has(.exploration) .nav-chat {
   margin: 4px 0 10px;
 }
 .ex-vault-head h3 {
+  font-family: var(--font-display);
   font-size: 16px;
+  letter-spacing: 0.02em;
 }
 .ex-vault-head span {
+  font-family: var(--font-numeric);
+  font-variant-numeric: tabular-nums;
   font-size: 11.5px;
   color: var(--ex-muted);
 }
@@ -630,6 +727,31 @@ body:has(.exploration) .nav-chat {
 }
 .exploration-home .treasure-cover {
   background: #1c2a22;
+}
+
+/* ---------- 页脚：完成度脚注（接入规模 · 数据更新时间） ---------- */
+.ex-footline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 22px 0 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ex-line);
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--ex-muted);
+  letter-spacing: 0.01em;
+}
+.ex-footline b {
+  font-family: var(--font-numeric);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--ex-ink-soft);
+}
+.ex-footline-dot {
+  opacity: 0.45;
 }
 
 /* =========================== 校园地图 =========================== */

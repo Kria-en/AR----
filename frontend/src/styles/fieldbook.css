@@ -7,21 +7,22 @@
    ========================================================================== */
 
 :root {
-  --fb-paper: #fffcf5;
-  --fb-ivory: #f7f4ec;
-  --fb-ivory-2: #efe8d8;
-  --fb-forest: #214e3c;
+  /* 全部从母题层取值：个人中心 / 任务中心与首页、手册页共用同一套纸色、森林绿与黄铜 */
+  --fb-paper: var(--trail-paper-lit);
+  --fb-ivory: var(--trail-paper);
+  --fb-ivory-2: var(--trail-paper-deep);
+  --fb-forest: var(--trail-forest);
   --fb-forest-deep: #163829;
   --fb-forest-soft: rgba(33, 78, 60, 0.08);
-  --fb-gold: #b8893b;
-  --fb-gold-deep: #9a6f27;
-  --fb-gold-soft: rgba(184, 137, 59, 0.14);
-  --fb-gold-line: rgba(184, 137, 59, 0.4);
-  --fb-ink: #241f16;
-  --fb-ink-soft: #6b6253;
+  --fb-gold: var(--trail-brass-lit);
+  --fb-gold-deep: var(--trail-brass);
+  --fb-gold-soft: rgba(143, 106, 36, 0.14);
+  --fb-gold-line: rgba(143, 106, 36, 0.4);
+  --fb-ink: var(--trail-ink);
+  --fb-ink-soft: var(--trail-ink-soft);
   --fb-line: rgba(36, 31, 22, 0.12);
   --fb-line-strong: rgba(36, 31, 22, 0.22);
-  --fb-radius: 14px;
+  --fb-radius: var(--radius);
   --fb-z-sheet: 90;
 }
 
@@ -32,6 +33,8 @@
 }
 .fb-page .page-title {
   color: var(--fb-forest-deep);
+  font-family: var(--font-display);
+  letter-spacing: 0.02em;
 }
 .fb-page .page-sub {
   color: var(--fb-ink-soft);
@@ -43,10 +46,13 @@
   background: var(--fb-ivory);
   border: 1px solid var(--fb-line);
   border-radius: var(--fb-radius);
-  box-shadow: none;
+  /* 与首页手册卡同一档柔和投影，避免两页之间出现「有影 / 无影」的割裂 */
+  box-shadow: var(--shadow-sm);
 }
 .fb-page .card-title {
   color: var(--fb-forest-deep);
+  font-family: var(--font-display);
+  letter-spacing: 0.02em;
 }
 .fb-page .btn-primary {
   background: var(--fb-forest);

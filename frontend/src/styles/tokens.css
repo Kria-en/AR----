@@ -49,6 +49,28 @@
   --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Roboto,
     'Helvetica Neue', sans-serif;
 
+  /* 母题层：手册纸 / 墨 / 黄铜 / 朱印 / 苔绿。
+     各页面的皮肤变量（exploration / journey / fieldbook）都从这里取值，
+     避免三套皮肤各自硬编码颜色导致页面之间像三个产品。 */
+  --trail-paper: #f7f2e4;
+  --trail-paper-deep: #ece4d2;
+  --trail-paper-lit: #fffcf5;
+  --trail-ink: #241f16;
+  --trail-ink-soft: #57503f;
+  --trail-brass: #8f6a24;
+  --trail-brass-lit: #c9a86a;
+  --trail-seal: #a33a2c;
+  --trail-moss: #4c7a50;
+  --trail-forest: #214e3c;
+
+  /* 排印：衬线做标题，等宽做数字，形成独立的语气 */
+  --font-display: 'Songti SC', 'STSong', 'SimSun', 'Noto Serif SC', Georgia, serif;
+  --font-numeric: ui-monospace, 'SF Mono', 'Consolas', 'Courier New', monospace;
+
+  /* 动效三档：日常交互 / 常规过渡 / 仪式动效 */
+  --dur-fast: 0.15s;
+  --dur-slow: 0.6s;
+
   /* 层级 */
   --z-nav: 50;
   --z-modal: 100;

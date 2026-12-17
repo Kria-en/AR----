@@ -42,37 +42,19 @@ function RewardModal({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal text-center" onClick={(e) => e.stopPropagation()} style={{ overflow: 'hidden' }}>
+      <div className="modal reward-modal text-center" onClick={(e) => e.stopPropagation()}>
         <Confetti />
-        <div
-          style={{
-            width: '72px',
-            height: '72px',
-            borderRadius: '50%',
-            margin: '0 auto 16px',
-            display: 'grid',
-            placeItems: 'center',
-            color: '#04231f',
-            background: 'linear-gradient(135deg, #2dd4bf, #34d399)',
-            boxShadow: '0 16px 40px rgba(45,212,191,.4)'
-          }}
-        >
-          <Icon name="gift" size={34} />
+        <div className="reward-seal" aria-hidden="true">
+          <Icon name="gift" size={32} />
         </div>
-        <h3 style={{ fontSize: '20px', marginBottom: '6px' }}>{title}</h3>
-        {treasureName && <p className="muted" style={{ fontSize: '13px', marginBottom: '14px' }}>{treasureName}</p>}
-        <div style={{ fontSize: '38px', fontWeight: 800, color: 'var(--warning)', lineHeight: 1.1 }}>
-          +{display}
-        </div>
-        <div className="muted" style={{ fontSize: '13px', marginBottom: '18px' }}>
-          积分已到账
-        </div>
+        <h3 className="reward-title">{title}</h3>
+        {treasureName && <p className="reward-sub">{treasureName}</p>}
+        <div className="reward-points">+{display}</div>
+        <div className="reward-points-hint">积分已到账</div>
 
         {achievements.length > 0 && (
-          <div style={{ textAlign: 'left', marginBottom: '16px' }}>
-            <div className="muted" style={{ fontSize: '12px', marginBottom: '8px' }}>
-              解锁新成就
-            </div>
+          <div className="reward-achievements">
+            <div className="reward-achievements-label">解锁新成就</div>
             {achievements.map((a) => (
               <div key={a.id} className="achievement" style={{ marginBottom: '8px' }}>
                 <div className="achievement-icon">
@@ -89,12 +71,12 @@ function RewardModal({
 
         {sponsor && (
           <Link to={`/merchants/${sponsor._id}`} className="reward-sponsor" onClick={onClose}>
-            <span className="reward-sponsor-logo">
-              {sponsor.logo ? <img src={sponsor.logo} alt="" /> : sponsor.name.slice(0, 1)}
+            <span className="reward-sponsor-seal" aria-hidden="true">
+              赞助
             </span>
-            <span className="grow" style={{ textAlign: 'left' }}>
-              <span className="reward-sponsor-label">本点位由</span>
-              <strong style={{ display: 'block', fontSize: '13.5px' }}>{sponsor.name}</strong>
+            <span className="grow reward-sponsor-main">
+              <span className="reward-sponsor-label">本册赞助</span>
+              <strong className="reward-sponsor-name">{sponsor.name}</strong>
             </span>
             <span className="reward-sponsor-cta">去看看 ›</span>
           </Link>

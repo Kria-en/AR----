@@ -57,6 +57,16 @@ function ARStage({
   const [modelFailed, setModelFailed] = useState(false)
   const treasureKey = treasure ? treasure._id : ''
 
+  // 围栏距离弧：靠近围栏时弧线变长，进入围栏后整段点亮
+  const fenceRadius = (treasure && treasure.radius) || 80
+  const hasDistance = matchedDistance !== null && matchedDistance !== undefined
+  const fenceInside = hasDistance && matchedDistance <= fenceRadius
+  const fenceRatio = !hasDistance
+    ? 0
+    : fenceInside
+      ? 1
+      : Math.max(0.06, Math.min(1, 1 - matchedDistance / fenceRadius))
+
   useEffect(() => {
     setModelFailed(false)
   }, [treasureKey, show3D])
@@ -163,9 +173,32 @@ function ARStage({
           <span className="ar-corner tr" />
           <span className="ar-corner bl" />
           <span className="ar-corner br" />
+          <span className="ar-reticle-scale top" />
+          <span className="ar-reticle-scale left" />
+          <span className="ar-crosshair" />
           <span className="ar-scanline" />
         </div>
       )}
+
+      {/* 围栏距离弧：只在锁定目标后出现，把「还差多远」变成可读的一小段弧线 */}
+      {stage === 'matched' && hasDistance && (
+        <div className={`ar-fence ${fenceInside ? 'in' : 'out'}`}>
+          <svg className="ar-fence-arc" viewBox="0 0 64 34" aria-hidden="true">
+            <path className="ar-fence-track" d="M4 30 A 28 28 0 0 1 60 30" />
+            <path
+              className="ar-fence-fill"
+              d="M4 30 A 28 28 0 0 1 60 30"
+              style={{ strokeDasharray: `${87.96 * fenceRatio} 87.96` }}
+            />
+          </svg>
+          <span className="ar-fence-label">
+            {fenceInside ? '已在围栏内' : `距围栏 ${formatDistance(matchedDistance - fenceRadius)}`}
+          </span>
+        </div>
+      )}
+
+      {/* 识别成功的一次盖印：纯 CSS 动画，结束即淡出，不占识别帧 */}
+      {stage === 'matched' && <span className="ar-seal">已识别</span>}
 
       {stage === 'scanning' && nearest && (
         <div className="ar-compass">

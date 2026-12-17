@@ -293,13 +293,35 @@ function Home({ user, refreshUser }) {
     chapters.find((chapter) => !chapter.progress?.completed) ||
     (chapters.length > 0 ? chapters[chapters.length - 1] : null)
 
+  // 首屏策展：驿站 / 食堂 / 快递点这类生活设施不是「校园地标」，
+  // 出现在封面与今日推荐会拉低整体质感，因此只参与首屏筛选，
+  // 不影响「地标图鉴」的完整展示、总数与进度统计。
+  const NON_LANDMARK_WORDS = [
+    '驿站',
+    '食堂',
+    '超市',
+    '快递',
+    '便利店',
+    '打印',
+    '小卖部',
+    '商店',
+    '餐厅',
+    '宿舍'
+  ]
+  const isLandmarkLike = (treasure) =>
+    !NON_LANDMARK_WORDS.some((word) => String((treasure && treasure.name) || '').includes(word))
+  const stageTreasures = (() => {
+    const curated = treasures.filter(isLandmarkLike)
+    return curated.length > 0 ? curated : treasures
+  })()
+
   // 今日推荐：登录后优先推还没解锁的宝藏，全部解锁或未登录时按日期轮换
-  const pendingPicks = user ? treasures.filter((treasure) => !isUnlocked(treasure._id)) : []
+  const pendingPicks = user ? stageTreasures.filter((treasure) => !isUnlocked(treasure._id)) : []
   const todayPick =
     pendingPicks.length > 0
       ? pendingPicks[0]
-      : treasures.length > 0
-        ? treasures[new Date().getDate() % treasures.length]
+      : stageTreasures.length > 0
+        ? stageTreasures[new Date().getDate() % stageTreasures.length]
         : null
 
   // 每日一题：按北京时间自然日确定性挑一道题，纯前端不计分
@@ -314,15 +336,31 @@ function Home({ user, refreshUser }) {
   const isGuest = !user
   const isDemo = isDemoUser(user)
 
+  // 完成度信号：页脚展示真实的接入规模与数据更新时间，让界面看起来是在运营而不是刚做完
+  const lastUpdated = (() => {
+    const times = [...treasures, ...activities, ...notices]
+      .map((item) => new Date(item.updatedAt || item.createdAt || 0).getTime())
+      .filter((value) => Number.isFinite(value) && value > 0)
+    if (times.length === 0) return ''
+    const date = new Date(Math.max(...times))
+    return `${date.getMonth() + 1} 月 ${date.getDate()} 日`
+  })()
+
   // 校区展示名：去掉「(前湖校区)」这类括号后缀，用于品牌名与访客文案，保证切换校区后标题跟随
   const schoolLabel = (currentSchool?.name || '').replace(/[（(][^）)]*[）)]/g, '').trim() || '校园'
+
+  // 江农第一站是江农校区的官方示例内容：只有 demo 账号且当前浏览校区为江农时才出现，
+  // 普通注册账号或切换到其他校区时一律展示当前校区自己的内容，避免「换了学校还是江农第一站」。
+  const isDemoRoute = isDemo && (!currentSchool || isJxauSchool(currentSchool))
 
   // 本机试玩存档：仅在确实有进度时展示继续入口，不展示虚假进度
   const trialUnavailable = Boolean(trialRoute && trialRoute.kind === 'insufficient')
   const trialStations =
     trialRoute && Array.isArray(trialRoute.stations) && trialRoute.stations.length > 0
       ? trialRoute.stations
-      : ROUTE_STATIONS
+      : isDemoRoute
+        ? ROUTE_STATIONS
+        : []
   const trialStampCount = Object.keys(trialProgress.stamps || {}).length
   const trialFinished =
     trialStampCount >= trialStations.length && Boolean(trialProgress.completedAt)
@@ -335,10 +373,10 @@ function Home({ user, refreshUser }) {
     : null
 
   // 手册封面：demo 账号用江农三站实景照片；访客与登录用户用当前校区宝藏照片
-  const schoolPhotos = treasures
+  const schoolPhotos = stageTreasures
     .slice(0, 3)
     .map((treasure) => ({ src: coverOf(treasure), alt: treasure.name }))
-  const heroPhotoList = isDemo
+  const heroPhotoList = isDemoRoute
     ? ROUTE_STATIONS.map((station) => ({ src: station.image, alt: station.name }))
     : isGuest
       ? schoolPhotos
@@ -352,17 +390,17 @@ function Home({ user, refreshUser }) {
 
   const demoDone = demoProgress ? demoProgress.completedStations : 0
   const demoTotal = demoProgress ? demoProgress.totalStations : ROUTE_STATIONS.length
-  const heroDone = isDemo ? demoDone : isGuest ? trialStampCount : unlockedCount
-  const heroTotal = isDemo ? demoTotal : isGuest ? trialStations.length : treasures.length
+  const heroDone = isDemoRoute ? demoDone : isGuest ? trialStampCount : unlockedCount
+  const heroTotal = isDemoRoute ? demoTotal : isGuest ? trialStations.length : treasures.length
   const heroPercent = heroTotal > 0 ? Math.min(100, (heroDone / heroTotal) * 100) : 0
 
-  const heroKicker = isDemo
+  const heroKicker = isDemoRoute
     ? '正式路线 · 江农第一站'
     : isGuest
       ? `${schoolLabel} · 免登录体验`
       : `${currentSchool?.name || '我的校园'} · 实景寻宝`
 
-  const heroTitle = isDemo
+  const heroTitle = isDemoRoute
     ? '江农第一站'
     : isGuest
       ? '三站试玩路线'
@@ -370,7 +408,7 @@ function Home({ user, refreshUser }) {
         ? '继续你的校园寻宝'
         : '从校园地标开始寻宝'
 
-  const heroSub = isDemo
+  const heroSub = isDemoRoute
     ? demoProgress
       ? demoProgress.completed
         ? '三站已完成，可保存探索纪念卡'
@@ -387,18 +425,18 @@ function Home({ user, refreshUser }) {
             ? `已完成 ${trialStampCount} / ${trialStations.length} 站 · 下一站${trialCurrent ? ` ${trialCurrent.shortName}` : ''}`
             : trialRoute && trialRoute.kind === 'school'
               ? `三站试玩 · 按${schoolLabel}的宝藏点生成，每站一枚印章`
-              : '三站试玩 · 每站一枚印章，示例内容为「江农第一站」'
+              : `三站试玩 · 按${schoolLabel}的地标生成，每站一枚印章`
       : treasures.length > 0
         ? `已解锁 ${unlockedCount} / ${treasures.length} 处校园宝藏`
         : '管理员发布宝藏后即可开始'
 
-  const heroNote = isDemo
+  const heroNote = isDemoRoute
     ? '正式路线进度保存在账号内'
     : isGuest
       ? '免登录 · 无需相机和定位 · 进度只保存在当前浏览器'
       : `${myPoints} 积分${streakDays > 0 ? ` · 连续寻宝 ${streakDays} 天` : ''}`
 
-  const heroCta = isDemo
+  const heroCta = isDemoRoute
     ? demoProgress?.completed
       ? '查看探索纪念卡'
       : demoDone > 0
@@ -416,11 +454,11 @@ function Home({ user, refreshUser }) {
         ? '继续探索'
         : '开始探索'
 
-  const heroTo = isDemo ? '/journey' : isGuest ? (trialUnavailable ? '/map' : '/try') : '/map'
+  const heroTo = isDemoRoute ? '/journey' : isGuest ? (trialUnavailable ? '/map' : '/try') : '/map'
 
   // 三站印章：访客读本机试玩存档，demo 账号读正式路线进度
   const stampEarned = (station) =>
-    isDemo
+    isDemoRoute
       ? Boolean(
           demoJourney &&
             demoJourney.stations.some((item) => item.id === station.id && item.completed)
@@ -765,16 +803,18 @@ function Home({ user, refreshUser }) {
       </header>
 
       <section className="ex-hero" aria-labelledby="ex-hero-title">
-        <div className={`ex-hero-media ex-hero-media-${heroPhotos.length}`} aria-hidden="true">
-          {heroPhotos.map((photo, index) => (
-            <img
-              key={`${photo.src}-${index}`}
-              src={photo.src}
-              alt=""
-              loading={index === 0 ? 'eager' : 'lazy'}
-              onError={(event) => applyImageFallback(event, photo.alt)}
-            />
-          ))}
+        {/* 封面只保留一张主视觉：多图并排会互相削弱，第一眼看到的应该是一个清晰的画面 */}
+        <div className="ex-hero-media">
+          <img
+            src={heroPhotos[0].src}
+            alt=""
+            aria-hidden="true"
+            width="800"
+            height="416"
+            loading="eager"
+            fetchPriority="high"
+            onError={(event) => applyImageFallback(event, heroPhotos[0].alt)}
+          />
         </div>
         <div className="ex-hero-sheet">
           <span className="ex-kicker">{heroKicker}</span>
@@ -783,12 +823,29 @@ function Home({ user, refreshUser }) {
           </h1>
           <p className="ex-hero-sub">{heroSub}</p>
 
-          {(isDemo || (isGuest && !trialUnavailable)) && (
+          {/* 其余地标照片降级为小方图，信息不丢但不再与主视觉争抢注意力 */}
+          {heroPhotos.length > 1 && (
+            <div className="ex-hero-thumbs">
+              <span className="ex-hero-thumbs-label">更多地标</span>
+              {heroPhotos.slice(1, 3).map((photo, index) => (
+                <span className="ex-hero-thumb" key={`${photo.src}-${index}`}>
+                  <img
+                    src={photo.src}
+                    alt={photo.alt}
+                    loading="lazy"
+                    onError={(event) => applyImageFallback(event, photo.alt)}
+                  />
+                </span>
+              ))}
+            </div>
+          )}
+
+          {(isDemoRoute || (isGuest && !trialUnavailable)) && (
             <div
               className="ex-stamps"
-              aria-label={isDemo ? '三站印章' : `三站印章（${schoolLabel}试玩路线）`}
+              aria-label={isDemoRoute ? '三站印章' : `三站印章（${schoolLabel}试玩路线）`}
             >
-              {(isDemo ? ROUTE_STATIONS : trialStations).map((station) => (
+              {(isDemoRoute ? ROUTE_STATIONS : trialStations).map((station) => (
                 <span
                   key={station.id}
                   className={`ex-stamp${stampEarned(station) ? ' earned' : ''}`}
@@ -810,7 +867,7 @@ function Home({ user, refreshUser }) {
               <span>{heroCta}</span>
               <Icon name="arrowRight" size={17} />
             </Link>
-            {(isGuest || isDemo) && (
+            {(isGuest || isDemoRoute) && (
               <Link to="/map" className="ex-cta-ghost">
                 校园地图
               </Link>
@@ -820,12 +877,15 @@ function Home({ user, refreshUser }) {
       </section>
 
       <nav className="ex-index" aria-label="探索入口">
-        {quickLinks.map((item) => (
+        {quickLinks.map((item, index) => (
           <Link key={item.to} to={item.to} className="ex-index-item" aria-label={item.sub}>
             <span className="ex-index-icon" aria-hidden="true">
               <Icon name={item.icon} size={17} />
             </span>
             <span className="ex-index-label">{item.label}</span>
+            <span className="ex-index-no" aria-hidden="true">
+              {String(index + 1).padStart(2, '0')}
+            </span>
           </Link>
         ))}
       </nav>
@@ -850,6 +910,26 @@ function Home({ user, refreshUser }) {
       )}
 
       {treasuresBlock}
+
+      <footer className="ex-footline">
+        <span>
+          已接入 <b>{schools.length}</b> 所高校
+        </span>
+        <span className="ex-footline-dot" aria-hidden="true">
+          ·
+        </span>
+        <span>
+          <b>{treasures.length}</b> 处校园地标
+        </span>
+        {lastUpdated && (
+          <>
+            <span className="ex-footline-dot" aria-hidden="true">
+              ·
+            </span>
+            <span>数据更新于 {lastUpdated}</span>
+          </>
+        )}
+      </footer>
 
       <OnboardingGuide open={onboardingOpen} onClose={closeOnboarding} />
 

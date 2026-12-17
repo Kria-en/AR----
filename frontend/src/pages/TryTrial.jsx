@@ -166,6 +166,7 @@ function TryTrial() {
   const [overviewOpen, setOverviewOpen] = useState(false)
   const [storageWarning, setStorageWarning] = useState('')
   const [showResume, setShowResume] = useState(false)
+  const [tourOpen, setTourOpen] = useState(false)
   const [webglOk] = useState(() => canUseWebGL())
 
   const stations = route && Array.isArray(route.stations) ? route.stations : []
@@ -1182,6 +1183,51 @@ function TryTrial() {
             <span className="try-badge">
               <Icon name="refresh" size={13} /> 本机存档
             </span>
+          </div>
+
+          {/* 给评委/评审一条 30 秒看完的动线：只展开步骤说明，不跳转、不改变当前进度 */}
+          <div className="try-tour">
+            <button
+              type="button"
+              className="try-tour-capsule"
+              aria-expanded={tourOpen}
+              onClick={() => setTourOpen((open) => !open)}
+            >
+              <Icon name="zap" size={13} />
+              30 秒看完整个流程
+              <span className="try-tour-caret" aria-hidden="true">
+                {tourOpen ? '收起' : '展开'}
+              </span>
+            </button>
+            {tourOpen && (
+              <ol className="try-tour-steps">
+                <li>
+                  <b>01</b>
+                  <span>选一张样例照片</span>
+                  <em>内置地标参考图，不上传</em>
+                </li>
+                <li>
+                  <b>02</b>
+                  <span>送入地标识别</span>
+                  <em>本机比对特征，给出相似度</em>
+                </li>
+                <li>
+                  <b>03</b>
+                  <span>宝箱开启</span>
+                  <em>识别通过即开箱</em>
+                </li>
+                <li>
+                  <b>04</b>
+                  <span>答一道题</span>
+                  <em>答对才可继续</em>
+                </li>
+                <li>
+                  <b>05</b>
+                  <span>盖章与纪念卡</span>
+                  <em>三站完成生成纪念卡</em>
+                </li>
+              </ol>
+            )}
           </div>
         </header>
 

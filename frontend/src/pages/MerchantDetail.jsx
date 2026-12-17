@@ -164,6 +164,10 @@ function MerchantDetail() {
             </div>
           )}
         </div>
+        {/* 驿站戳记：商户在手册世界观里的身份，而不是一个外挂的广告位 */}
+        <span className="merchant-stamp" aria-hidden="true">
+          驿站
+        </span>
       </div>
 
       {merchant.description && (

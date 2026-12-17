@@ -138,6 +138,106 @@
   color: #e7b6cc;
 }
 
+/* 30 秒动线：默认一枚胶囊，点开才展开步骤，不抢首屏注意力 */
+.try-tour {
+  position: relative;
+  margin-top: 14px;
+}
+.try-tour-capsule {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px dashed rgba(143, 106, 36, 0.5);
+  background: rgba(255, 253, 245, 0.7);
+  color: var(--primary-dark);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+.try-tour-capsule:hover {
+  background: rgba(255, 253, 245, 0.94);
+  border-color: rgba(143, 106, 36, 0.75);
+}
+.try-tour-caret {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+.try-tour-steps {
+  display: grid;
+  gap: 1px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  border-radius: 12px;
+  border: 1px solid rgba(143, 106, 36, 0.24);
+  background: rgba(143, 106, 36, 0.14);
+  overflow: hidden;
+}
+.try-tour-steps li {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  padding: 9px 12px;
+  background: rgba(255, 253, 245, 0.86);
+  font-size: 12.5px;
+  animation: tryTourStep var(--dur) var(--ease) both;
+}
+.try-tour-steps li:nth-child(2) {
+  animation-delay: 40ms;
+}
+.try-tour-steps li:nth-child(3) {
+  animation-delay: 80ms;
+}
+.try-tour-steps li:nth-child(4) {
+  animation-delay: 120ms;
+}
+.try-tour-steps li:nth-child(5) {
+  animation-delay: 160ms;
+}
+.try-tour-steps b {
+  flex: none;
+  font-family: var(--font-numeric);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--primary);
+}
+.try-tour-steps span {
+  flex: none;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.try-tour-steps em {
+  flex: 1;
+  min-width: 0;
+  font-style: normal;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+@keyframes tryTourStep {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .try-tour-steps li {
+    animation: none;
+  }
+  .try-tour-capsule {
+    transition: none;
+  }
+}
+
 .try-rail {
   display: flex;
   gap: 8px;
@@ -688,9 +788,46 @@
   overflow: hidden;
   border-radius: 14px;
   border: 1px solid rgba(201, 168, 106, 0.26);
+  /* 暖木色舞台而非纯黑：开箱是情绪高点，背景也要有温度 */
   background:
-    radial-gradient(80% 70% at 50% 28%, rgba(201, 168, 106, 0.18), transparent 62%),
-    linear-gradient(180deg, #0b0f0a, #080b07);
+    radial-gradient(64% 58% at 50% 42%, rgba(201, 168, 106, 0.28), transparent 68%),
+    radial-gradient(120% 90% at 50% 120%, rgba(72, 48, 22, 0.6), transparent 62%),
+    linear-gradient(180deg, #171c14, #0b0f0a);
+}
+
+/* 开箱瞬间从箱口方向上浮的金光颗粒：用三枚 box-shadow 点做低成本粒子 */
+.try-chest-stage::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: calc(50% + 6px);
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+  box-shadow:
+    -34px 0 0 0 rgba(255, 214, 128, 0.9),
+    6px 4px 0 1px rgba(255, 236, 186, 0.85),
+    36px -2px 0 0 rgba(255, 198, 96, 0.8);
+}
+
+.try-chest-stage:has(.try-chest-fallback.open)::after {
+  animation: trySparkRise 0.9s var(--ease, ease-out) 0.1s both;
+}
+
+@keyframes trySparkRise {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 0) scale(0.6);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -58px) scale(1.1);
+  }
 }
 
 .try-chest-viewer {
@@ -715,37 +852,130 @@
   font-size: 11.5px;
 }
 
+/* ---------- 简化开箱（WebGL 不可用时的降级形态） ----------
+   这里同样是仪式感高点，必须做到「看起来是件真东西」：
+   木纹箱体 + 黄铜箍带 + 包角锁扣 + 开盖内发光，而不是纯色方块。 */
 .try-chest-fallback {
   position: relative;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   height: 100%;
-  perspective: 420px;
+  perspective: 520px;
+}
+
+/* 地面投影 */
+.try-chest-fallback::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: calc(50% - 78px);
+  width: 172px;
+  height: 20px;
+  border-radius: 50%;
+  transform: translateX(-50%);
+  background: radial-gradient(50% 50% at 50% 50%, rgba(0, 0, 0, 0.62), transparent 72%);
+  pointer-events: none;
+}
+
+/* 箱口透出的金光 */
+.try-chest-fallback::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: calc(50% + 14px);
+  width: 152px;
+  height: 104px;
+  border-radius: 50% 50% 38% 38%;
+  transform: translateX(-50%) scale(0.62);
+  opacity: 0;
+  background: radial-gradient(
+    58% 72% at 50% 92%,
+    rgba(255, 216, 132, 0.95),
+    rgba(255, 176, 58, 0.3) 52%,
+    transparent 74%
+  );
+  filter: blur(2px);
+  transition:
+    opacity 0.45s ease,
+    transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+  pointer-events: none;
+}
+
+.try-chest-fallback.open::after {
+  opacity: 1;
+  transform: translateX(-50%) scale(1);
 }
 
 .try-chest-body {
-  width: 128px;
-  height: 76px;
-  border-radius: 7px 7px 10px 10px;
+  position: relative;
+  width: 136px;
+  height: 84px;
+  border-radius: 5px 5px 10px 10px;
   border: 2px solid #7d5a2e;
   background:
-    repeating-linear-gradient(90deg, #4a331b 0 12px, #573c20 12px 24px),
-    #4a331b;
-  box-shadow: inset 0 0 0 2px rgba(201, 168, 106, 0.26), 0 12px 24px rgba(0, 0, 0, 0.4);
+    radial-gradient(80% 64% at 50% 0%, rgba(255, 222, 158, 0.18), transparent 62%),
+    linear-gradient(
+      90deg,
+      transparent 0 21%,
+      #c9a86a 21% 25.5%,
+      transparent 25.5% 74.5%,
+      #c9a86a 74.5% 79%,
+      transparent 79% 100%
+    ),
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.14) 0 1px, transparent 1px 11px),
+    linear-gradient(180deg, #6b4a28 0%, #4a331b 58%, #392614 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(201, 168, 106, 0.22),
+    inset 0 -10px 16px rgba(0, 0, 0, 0.35),
+    0 14px 22px rgba(0, 0, 0, 0.42);
+}
+
+/* 锁扣 */
+.try-chest-body::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -3px;
+  width: 28px;
+  height: 24px;
+  border-radius: 4px;
+  border: 1px solid rgba(90, 62, 20, 0.9);
+  transform: translateX(-50%);
+  background:
+    radial-gradient(circle at 50% 64%, #4a331b 0 3px, transparent 3.4px),
+    linear-gradient(180deg, #e2c884, #b08a3c 52%, #8a6a28);
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 240, 200, 0.6);
 }
 
 .try-chest-lid {
-  position: absolute;
-  top: calc(50% - 38px);
-  width: 132px;
-  height: 46px;
-  border-radius: 70px 70px 6px 6px;
+  position: relative;
+  z-index: 2;
+  width: 140px;
+  height: 50px;
+  margin-bottom: -2px;
+  border-radius: 72px 72px 6px 6px;
   border: 2px solid #7d5a2e;
   background:
-    repeating-linear-gradient(90deg, #4a331b 0 12px, #573c20 12px 24px),
-    #4a331b;
+    radial-gradient(70% 80% at 50% 18%, rgba(255, 226, 168, 0.2), transparent 62%),
+    linear-gradient(
+      90deg,
+      transparent 0 21%,
+      #c9a86a 21% 25.5%,
+      transparent 25.5% 74.5%,
+      #c9a86a 74.5% 79%,
+      transparent 79% 100%
+    ),
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.12) 0 1px, transparent 1px 11px),
+    linear-gradient(180deg, #74512c, #452f18);
+  box-shadow:
+    inset 0 0 0 1px rgba(201, 168, 106, 0.24),
+    0 -2px 8px rgba(0, 0, 0, 0.3);
   transform-origin: 50% 100%;
+  transform: rotateX(0deg);
   transition: transform 0.8s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
@@ -1357,6 +1587,14 @@
 
   .try-chest-lid {
     transition: none;
+  }
+
+  .try-chest-fallback::after {
+    transition: none;
+  }
+
+  .try-chest-stage:has(.try-chest-fallback.open)::after {
+    animation: none;
   }
 }
 
