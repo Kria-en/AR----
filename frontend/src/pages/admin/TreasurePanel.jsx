@@ -23,6 +23,8 @@ const emptyTreasure = {
   radius: 80,
   requireLocation: false,
   rewardPoints: 10,
+  // 刷新周期：到期后重新锁定，可再次识别解锁得分；0 表示永不刷新
+  refreshDays: 30,
   difficulty: 1,
   sponsorMerchantId: '',
   activityId: '',
@@ -84,6 +86,7 @@ function TreasurePanel({ treasures = [], loading = false, currentSchool, onChang
         radius: Number(formData.radius) || 80,
         requireLocation: !!formData.requireLocation,
         rewardPoints: Number(formData.rewardPoints),
+        refreshDays: Number(formData.refreshDays) || 0,
         difficulty: Number(formData.difficulty),
         sponsorMerchantId: formData.sponsorMerchantId || null,
         activityId: formData.activityId || null,
@@ -133,6 +136,7 @@ function TreasurePanel({ treasures = [], loading = false, currentSchool, onChang
         radius: full.radius || 80,
         requireLocation: !!full.requireLocation,
         rewardPoints: full.rewardPoints || 10,
+        refreshDays: typeof full.refreshDays === 'number' ? full.refreshDays : 30,
         difficulty: full.difficulty || 1,
         sponsorMerchantId: full.sponsorMerchantId ? String(full.sponsorMerchantId) : '',
         activityId: full.activityId ? String(full.activityId) : '',
@@ -287,7 +291,7 @@ function TreasurePanel({ treasures = [], loading = false, currentSchool, onChang
         </div>
 
         <div className="input-group">
-          <label>归属限时活动（绑定后产出活动限时积分）</label>
+          <label>归属活动（仅限时积分活动会产出活动积分）</label>
           <select
             value={formData.activityId || ''}
             onChange={(e) => setFormData({ ...formData, activityId: e.target.value })}
@@ -520,6 +524,20 @@ function TreasurePanel({ treasures = [], loading = false, currentSchool, onChang
               onChange={(e) => setFormData({ ...formData, difficulty: e.target.value })}
             />
           </div>
+          <div className="input-group">
+            <label>刷新周期（天，0 永不刷新）</label>
+            <input
+              type="number"
+              min="0"
+              max="365"
+              value={formData.refreshDays}
+              onChange={(e) => setFormData({ ...formData, refreshDays: e.target.value })}
+            />
+          </div>
+        </div>
+
+        <div className="upload-hint" style={{ marginBottom: '12px' }}>
+          超过刷新周期后该宝藏会重新锁定，同学可以再识别一次并再次获得积分；绑定限时活动的宝藏建议设为 0，避免活动期内重复刷分。
         </div>
 
         <div className="input-group">
@@ -581,6 +599,8 @@ function TreasurePanel({ treasures = [], loading = false, currentSchool, onChang
                   </div>
                   <div className="admin-meta">
                     难度 {treasure.difficulty} · +{treasure.rewardPoints} 积分 · Marker: {treasure.markerId}
+                    {' · '}
+                    {treasure.refreshDays > 0 ? `${treasure.refreshDays} 天刷新` : '不刷新'}
                     <br />
                     阈值 {treasure.recognitionThreshold ?? 0.72} · 识别围栏 {treasure.recognitionRadius || 150}m ·{' '}
                     半径 {treasure.radius || 80}m · {treasure.requireLocation ? '强制定位' : '不限定位'} · 3D{' '}

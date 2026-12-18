@@ -125,11 +125,13 @@ router.post('/:id/answer', auth, async (req, res) => {
     const taskTreasure = task.treasure
       ? await Treasure.findById(task.treasure).select('activityId').lean()
       : null;
-    const limitedActivity =
+    const taskActivity =
       taskTreasure && taskTreasure.activityId ? await Activity.findById(taskTreasure.activityId) : null;
-    if (taskTreasure && taskTreasure.activityId && !isActivityLive(limitedActivity)) {
+    if (taskTreasure && taskTreasure.activityId && !isActivityLive(taskActivity)) {
       return res.status(400).json({ error: '该活动已结束，限时任务不可提交', code: 'ACTIVITY_ENDED' });
     }
+    // 只有限时积分活动的宝藏才产出活动积分，普通积分活动仍计入全局积分
+    const limitedActivity = taskActivity && taskActivity.pointMode === 'limited' ? taskActivity : null;
 
     const awardedPointsBase = req.isVisitor ? 0 : reward.points;
     // 限时任务不增加全局积分，改发活动积分

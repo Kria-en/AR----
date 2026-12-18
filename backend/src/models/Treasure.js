@@ -28,6 +28,8 @@ const treasureSchema = new mongoose.Schema({
   radius: { type: Number, default: 80 },
   requireLocation: { type: Boolean, default: false },
   rewardPoints: { type: Number, default: 10 },
+  // 解锁刷新周期（天）：到期后宝藏重新锁定，可再次识别解锁并获得积分；0 表示永不刷新
+  refreshDays: { type: Number, default: 30, min: 0, max: 365 },
   difficulty: { type: Number, default: 1 },
   storyFragment: { type: String },
   // AI 角色人格：由管理员在「AI 工坊」生成并采纳后写入

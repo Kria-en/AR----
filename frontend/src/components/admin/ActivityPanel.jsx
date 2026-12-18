@@ -20,6 +20,8 @@ function defaultForm() {
     name: '',
     description: '',
     type: 'solo',
+    // 积分类型：normal 普通积分（计入总积分）；limited 限时积分（活动内有效）
+    pointMode: 'normal',
     bannerText: '',
     themeColor: '#f5b544',
     coverImage: '',
@@ -82,6 +84,7 @@ function ActivityPanel() {
       name: activity.name || '',
       description: activity.description || '',
       type: ['solo', 'team', 'race'].includes(activity.type) ? activity.type : 'solo',
+      pointMode: activity.pointMode === 'limited' ? 'limited' : 'normal',
       bannerText: activity.bannerText || '',
       themeColor: activity.themeColor || '#f5b544',
       coverImage: activity.coverImage || '',
@@ -126,6 +129,7 @@ function ActivityPanel() {
       name: form.name,
       description: form.description,
       type: form.type,
+      pointMode: form.pointMode,
       bannerText: form.bannerText,
       themeColor: form.themeColor,
       coverImage: form.coverImage,
@@ -281,6 +285,21 @@ function ActivityPanel() {
                   <option value="all">所有用户</option>
                   <option value="new">仅新用户（未解锁/未答题）</option>
                 </select>
+              </div>
+            </div>
+            <div className="field-row">
+              <div className="input-group">
+                <label>积分类型</label>
+                <select
+                  value={form.pointMode}
+                  onChange={(e) => setForm({ ...form, pointMode: e.target.value })}
+                >
+                  <option value="normal">普通积分（计入用户总积分）</option>
+                  <option value="limited">限时积分（活动结束后失效）</option>
+                </select>
+                <div className="upload-hint" style={{ marginTop: '6px' }}>
+                  寻宝周等常规活动用普通积分；只有需要单独记账、活动结束即清零的活动才选限时积分。
+                </div>
               </div>
             </div>
             <div className="field-row">
@@ -518,7 +537,9 @@ function ActivityPanel() {
                     )}
                   </div>
                   <div className="admin-meta">
-                    {activity.type === 'race' ? '竞赛' : activity.type === 'team' ? '组队' : '积分'} · 倍率 x{activity.rewardMultiplier}
+                    {activity.type === 'race' ? '竞赛' : activity.type === 'team' ? '组队' : '积分'} ·{' '}
+                    {activity.pointMode === 'limited' ? '限时积分' : '普通积分'} · 倍率 x
+                    {activity.rewardMultiplier}
                     {activity.bonusPoints > 0 ? ` +${activity.bonusPoints}` : ''} ·{' '}
                     {activity.scope === 'treasures'
                       ? `指定 ${activity.treasureIds?.length || 0} 个宝藏`

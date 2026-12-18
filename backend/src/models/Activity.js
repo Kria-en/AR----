@@ -7,6 +7,9 @@ const activitySchema = new mongoose.Schema({
   description: { type: String, default: '' },
   // solo：普通积分活动；team：多人组队寻宝；race：限时实时竞赛
   type: { type: String, enum: ['solo', 'team', 'race'], default: 'solo' },
+  // 积分类型：normal 常规积分（计入用户总积分，活动结束不清零）；
+  // limited 限时积分（活动内单独记账，活动结束即失效）
+  pointMode: { type: String, enum: ['normal', 'limited'], default: 'normal' },
   startAt: { type: Date, required: true },
   endAt: { type: Date, required: true },
   rewardMultiplier: { type: Number, default: 1, min: 1, max: 5 },

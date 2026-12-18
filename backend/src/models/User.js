@@ -22,6 +22,9 @@ const userSchema = new mongoose.Schema({
     unlockedAt: { type: Date, default: Date.now }
   }],
   unlockedTreasures: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Treasure' }],
+  // 每个宝藏的最近一次解锁时间（键为宝藏 id）：用于判断是否已进入新的刷新周期，
+  // unlockedTreasures 继续保留为终身历史，成就/章节/统计口径不变
+  treasureUnlockAt: { type: Map, of: Date, default: {} },
   completedTasks: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Task' }],
   friends: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
   // 角色：user 普通用户；admin 校区管理员（绑定 schoolId）；superadmin 超级管理员（可跨校）
@@ -64,6 +67,8 @@ userSchema.set('toJSON', {
   transform: (doc, ret) => {
     delete ret.passwordHash;
     delete ret.__v;
+    // 解锁时间戳只用于后端周期判断，不随用户信息下发
+    delete ret.treasureUnlockAt;
     return ret;
   }
 });

@@ -179,7 +179,10 @@ function Map() {
           ? activities.find((item) => String(item._id) === String(routeActivityId)) || null
           : null
       )
-      setUnlockedTreasures(userData?.unlockedTreasures || [])
+      // 优先使用当前刷新周期内有效的解锁，历史解锁只用于统计
+      setUnlockedTreasures(
+        userData?.activeUnlockedTreasures || userData?.unlockedTreasures || []
+      )
       setSelfId(userData ? String(userData._id || userData.id || '') : '')
       setSelfName(userData?.nickname || '我')
     } catch (err) {

@@ -10,6 +10,7 @@ const { describeAchievements } = require('../utils/achievements');
 const { countCompleted } = require('../services/chapter');
 const { sendRequest } = require('../services/friends');
 const { saveDataUrl } = require('../services/assetStore');
+const { activeUnlockIds } = require('../services/treasureRefresh');
 const { auth, isAdminUser, isSuperAdmin } = require('../middleware/auth');
 const { schoolScope } = require('../middleware/school');
 const { EXCLUDE_ADMINS } = require('./leaderboard');
@@ -27,7 +28,14 @@ router.get('/me', auth, async (req, res) => {
   // 明确返回角色，避免旧数据缺少 role 时前端无法区分超级管理员
   const superAdmin = isSuperAdmin(req.user);
   const role = superAdmin ? 'superadmin' : isAdminUser(req.user) ? 'admin' : 'user';
-  res.json({ ...req.user.toJSON(), role, isAdmin: role !== 'user' });
+  // unlockedTreasures 是终身历史；activeUnlockedTreasures 只保留当前刷新周期内有效的解锁
+  const activeUnlockedTreasures = await activeUnlockIds(req.user);
+  res.json({
+    ...req.user.toJSON(),
+    role,
+    isAdmin: role !== 'user',
+    activeUnlockedTreasures
+  });
 });
 
 // 全部成就及进度（含未解锁），用于个人中心展示

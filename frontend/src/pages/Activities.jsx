@@ -22,10 +22,11 @@ function formatCountdown(ms) {
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
 }
 
-function typeText(type) {
-  if (type === 'race') return '实时竞赛'
-  if (type === 'team') return '组队活动'
-  return '限时积分'
+// 活动类型标签：只有开启了限时积分开关的活动才展示「限时积分」
+function typeText(activity) {
+  if (activity.type === 'race') return '实时竞赛'
+  if (activity.type === 'team') return '组队活动'
+  return activity.pointMode === 'limited' ? '限时积分' : '积分活动'
 }
 
 // 活动卡片封面：优先使用活动自带封面；没有封面时用与校区无关的字母兜底图，
@@ -454,7 +455,7 @@ function Activities({ user, refreshUser }) {
 
   // 排行榜同样只在登录后拉取：接口需要身份来标记「我的排名」
   useEffect(() => {
-    if (!user || !selected || selected.type === 'race') {
+    if (!user || !selected || selected.type === 'race' || selected.pointMode !== 'limited') {
       setBoard(null)
       return undefined
     }
@@ -471,7 +472,7 @@ function Activities({ user, refreshUser }) {
       active = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected?._id, selected?.type, user?._id])
+  }, [selected?._id, selected?.type, selected?.pointMode, user?._id])
 
   if (id) {
     if (loading) {
@@ -505,7 +506,7 @@ function Activities({ user, refreshUser }) {
               className="activity-type"
               style={{ background: selected.themeColor || undefined }}
             >
-              {typeText(selected.type)}
+              {typeText(selected)}
             </span>
             <h1>{selected.name}</h1>
             <p>{selected.bannerText || selected.description}</p>
@@ -513,7 +514,7 @@ function Activities({ user, refreshUser }) {
         </div>
 
         <ActivityMeta activity={selected} />
-        {user && myPoints && (
+        {user && myPoints && myPoints.pointMode === 'limited' && (
           <p className="activity-points">
             <Icon name="gift" size={14} /> 我的限时积分 <strong>{myPoints.points}</strong>
             <span>活动结束后清零</span>
@@ -625,7 +626,7 @@ function Activities({ user, refreshUser }) {
                   className="activity-grid-badge"
                   style={{ background: activity.themeColor || undefined }}
                 >
-                  {typeText(activity.type)}
+                  {typeText(activity)}
                 </span>
               </div>
               <div className="activity-grid-body">

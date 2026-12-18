@@ -16,6 +16,12 @@ import { useGeolocation } from '../hooks/useGeolocation'
 import { useQrScanner } from '../hooks/useQrScanner'
 import { useLandmarkScanner } from '../hooks/useLandmarkScanner'
 
+// 已解锁宝藏：优先使用当前刷新周期内有效的解锁，历史解锁只用于统计
+function activeUnlockedIds(user) {
+  if (Array.isArray(user && user.activeUnlockedTreasures)) return user.activeUnlockedTreasures
+  return Array.isArray(user && user.unlockedTreasures) ? user.unlockedTreasures : []
+}
+
 // AR 页：只做模式/阶段编排、解锁流程与奖励弹窗；相机、识别、二维码、帧率、定位都在 hooks 中
 function AR({ refreshUser, user }) {
   const { show } = useToast()
@@ -531,18 +537,16 @@ function AR({ refreshUser, user }) {
     treasure.location &&
     typeof treasure.location.lat === 'number' &&
     matchedDistance === null
+  // 已解锁列表优先取当前刷新周期内的解锁，周期过期后会重新显示为未解锁
   const alreadyClaimed =
     !!treasure &&
-    Array.isArray(user && user.unlockedTreasures) &&
-    user.unlockedTreasures.some((id) => String(id) === String(treasure._id))
+    activeUnlockedIds(user).some((id) => String(id) === String(treasure._id))
 
   const showInfo = treasure && ['matched', 'unlocking', 'unlocked'].includes(stage)
 
   // 战绩海报数据：解锁数只统计当前校区的宝藏，避免跨校区进度串台
   const shareData = useMemo(() => {
-    const unlockedIds = Array.isArray(user && user.unlockedTreasures)
-      ? user.unlockedTreasures.map((id) => String(id))
-      : []
+    const unlockedIds = activeUnlockedIds(user).map((id) => String(id))
     const unlockedCount = landmarks.filter((item) => unlockedIds.includes(String(item._id))).length
     const firstAchievement =
       reward && Array.isArray(reward.achievements) && reward.achievements.length > 0
@@ -560,11 +564,7 @@ function AR({ refreshUser, user }) {
 
   // 解锁后推荐下一个还没解锁的宝藏；全部解锁时不显示继续寻宝按钮
   const nextTreasure = useMemo(() => {
-    const unlockedIds = new Set(
-      (Array.isArray(user && user.unlockedTreasures) ? user.unlockedTreasures : []).map((id) =>
-        String(id)
-      )
-    )
+    const unlockedIds = new Set(activeUnlockedIds(user).map((id) => String(id)))
     if (treasure) unlockedIds.add(String(treasure._id))
     return landmarks.find((item) => !unlockedIds.has(String(item._id))) || null
   }, [landmarks, user, treasure])

@@ -30,6 +30,12 @@ function normalizeTreasurePayload(body) {
       : 150;
   }
 
+  // 刷新周期：0 表示永不刷新，超出范围按边界处理
+  if (payload.refreshDays !== undefined) {
+    const days = Math.round(Number(payload.refreshDays));
+    payload.refreshDays = Number.isFinite(days) ? Math.min(365, Math.max(0, days)) : 0;
+  }
+
   // 赞助商户：只接受合法 ObjectId，其余置空
   if (payload.sponsorMerchantId !== undefined) {
     payload.sponsorMerchantId = mongoose.isValidObjectId(payload.sponsorMerchantId)

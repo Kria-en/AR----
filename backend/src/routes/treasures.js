@@ -19,6 +19,11 @@ const { rewardFor } = require('../services/activityReward');
 const { cached, invalidate, DEFAULT_TTL } = require('../services/responseCache');
 const { visitorTreasureReward } = require('../services/rewardPolicy');
 const { isActivityLive, addPoints: addActivityPoints } = require('../services/activityPoints');
+const {
+  isUnlockedInCycle,
+  claimFilter,
+  claimUpdate
+} = require('../services/treasureRefresh');
 const { buildRaceSnapshot } = require('../services/race');
 const { emitLeaderboardUpdate, activityRoom, emitRaceProgress } = require('../utils/realtime');
 const { syncFromTreasure, detachTreasure } = require('../services/activityTreasureSync');
@@ -168,9 +173,8 @@ router.post('/:id/unlock', auth, async (req, res) => {
     const treasure = await Treasure.findOne({ _id: req.params.id, ...schoolScope(req) });
     if (!treasure) return res.status(404).json({ error: '宝藏不存在', code: 'NOT_FOUND' });
 
-    const hasUnlocked = req.user.unlockedTreasures.some(
-      (tid) => tid.toString() === treasure._id.toString()
-    );
+    // 常规宝藏有刷新周期：超过周期后重新锁定，可再次解锁并获得积分
+    const hasUnlocked = isUnlockedInCycle(req.user, treasure);
     // 赞助商户：开箱奖励弹窗展示
     let sponsor = null;
     if (treasure.sponsorMerchantId) {
@@ -219,11 +223,13 @@ router.post('/:id/unlock', auth, async (req, res) => {
       }
     }
 
-    // 活动专属宝藏：产物计入该活动的限时积分，活动结束后立即失效
-    const limitedActivity = treasure.activityId ? await Activity.findById(treasure.activityId) : null;
-    if (treasure.activityId && !isActivityLive(limitedActivity)) {
-      return res.status(400).json({ error: '该活动已结束，限时宝藏不可解锁', code: 'ACTIVITY_ENDED' });
+    // 活动专属宝藏：仅「限时积分」活动产出限时积分，普通积分活动按常规积分发放
+    const boundActivity = treasure.activityId ? await Activity.findById(treasure.activityId) : null;
+    if (treasure.activityId && !isActivityLive(boundActivity)) {
+      return res.status(400).json({ error: '该活动已结束，活动宝藏不可解锁', code: 'ACTIVITY_ENDED' });
     }
+    const limitedActivity =
+      boundActivity && boundActivity.pointMode === 'limited' ? boundActivity : null;
 
     // 活动加成：倍率 + 固定加分，并受适用范围/人群/次数限制
     const activity = await getActiveActivity(treasure.schoolId || req.schoolId);
@@ -241,13 +247,10 @@ router.post('/:id/unlock', auth, async (req, res) => {
     // 限时宝藏不增加全局积分，改为发放活动限时积分
     const awardedPoints = limitedActivity ? 0 : earnedPoints;
 
-    // 原子占用解锁：只有尚未解锁时才写入，避免并发双击重复加分
+    // 原子占用解锁：只有尚未解锁（或已进入新刷新周期）时才写入，避免并发双击重复加分
     const updatedUser = await User.findOneAndUpdate(
-      { _id: req.user._id, unlockedTreasures: { $ne: treasure._id } },
-      {
-        $addToSet: { unlockedTreasures: treasure._id },
-        $inc: { points: awardedPoints }
-      },
+      claimFilter(req.user._id, treasure),
+      claimUpdate(treasure, { $inc: { points: awardedPoints } }),
       { new: true }
     );
     if (!updatedUser) {
@@ -327,11 +330,8 @@ router.post('/:id/unlock', auth, async (req, res) => {
         const sharedPoints = limitedActivity ? 0 : earnedPoints;
         for (const memberId of teammateIds) {
           const synced = await User.findOneAndUpdate(
-            { _id: memberId, unlockedTreasures: { $ne: treasure._id } },
-            {
-              $addToSet: { unlockedTreasures: treasure._id },
-              ...(sharedPoints > 0 ? { $inc: { points: sharedPoints } } : {})
-            },
+            claimFilter(memberId, treasure),
+            claimUpdate(treasure, sharedPoints > 0 ? { $inc: { points: sharedPoints } } : {}),
             { new: true }
           )
             .select('_id')

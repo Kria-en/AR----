@@ -76,7 +76,7 @@ function RaceArena() {
         )
         setActivity(found || null)
         setPoints(Array.isArray(pointList) ? pointList : [])
-        setUnlocked((me && me.unlockedTreasures) || [])
+        setUnlocked((me && (me.activeUnlockedTreasures || me.unlockedTreasures)) || [])
         setMe(me || null)
         setTeam(teamData && teamData.team ? teamData.team : null)
       })

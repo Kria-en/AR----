@@ -113,6 +113,8 @@ function parseBody(body = {}) {
       name,
       description: String(body.description || '').slice(0, 200),
       type: ['solo', 'team', 'race'].includes(body.type) ? body.type : 'solo',
+      // 积分类型：默认常规积分，只有显式开启的活动才产出限时积分
+      pointMode: body.pointMode === 'limited' ? 'limited' : 'normal',
       startAt,
       endAt,
       rewardMultiplier: multiplier,
@@ -248,7 +250,12 @@ router.put('/:id', auth, requireAdmin, async (req, res) => {
     const activity = await Activity.findOne({ _id: req.params.id, ...schoolScope(req) });
     if (!activity) return res.status(404).json({ error: '活动不存在', code: 'NOT_FOUND' });
 
-    const result = parseBody({ ...req.body, name: req.body.name ?? activity.name });
+    // 未提交积分类型时沿用原值，避免旧前端把限时积分活动改回普通积分
+    const result = parseBody({
+      pointMode: activity.pointMode,
+      ...req.body,
+      name: req.body.name ?? activity.name
+    });
     if (!result.ok) return res.status(400).json({ error: result.message, code: result.code });
 
     Object.assign(activity, result.value, {
@@ -301,17 +308,20 @@ router.post('/:id/checkin', auth, requireSchool, async (req, res) => {
       return res.status(409).json({ error: '今天已经签到过了', code: 'ALREADY_CHECKED_IN' });
     }
 
-    // 活动签到发放限时活动积分，不再增加全局积分
+    // 限时积分活动的签到发放活动积分，普通积分活动直接计入全局积分
     const awardedPoints = visitorBlockedReward(req, activity.checkinPoints);
-    const activityPointsBalance =
-      awardedPoints > 0
+    const limitedPoints = activity.pointMode === 'limited';
+    if (!limitedPoints) req.user.points += awardedPoints;
+    const activityPointsBalance = limitedPoints
+      ? awardedPoints > 0
         ? await addActivityPoints({
             activityId: activity._id,
             userId: req.user._id,
             schoolId: req.schoolId,
             points: awardedPoints
           })
-        : await getActivityPointBalance(activity._id, req.user._id);
+        : await getActivityPointBalance(activity._id, req.user._id)
+      : 0;
 
     const [totalTreasures, priorCheckins] = await Promise.all([
       Treasure.countDocuments({
@@ -342,7 +352,8 @@ router.post('/:id/checkin', auth, requireSchool, async (req, res) => {
       message: awardedPoints > 0 ? '签到成功' : '签到成功，访客签到不计分',
       awardedPoints,
       activityId: activity._id,
-      activityPoints: awardedPoints,
+      pointMode: limitedPoints ? 'limited' : 'normal',
+      activityPoints: limitedPoints ? awardedPoints : 0,
       activityPointsBalance,
       visitorLimited: awardedPoints === 0 && Number(activity.checkinPoints) > 0,
       points: req.user.points,
@@ -358,14 +369,18 @@ router.post('/:id/checkin', auth, requireSchool, async (req, res) => {
 router.get('/:id/my-points', auth, async (req, res) => {
   try {
     const activity = await Activity.findById(req.params.id)
-      .select('name startAt endAt isActive')
+      .select('name startAt endAt isActive pointMode')
       .lean();
     if (!activity) return res.status(404).json({ error: '活动不存在', code: 'NOT_FOUND' });
     const live = isActivityLive(activity);
-    const points = live ? await getActivityPointBalance(activity._id, req.user._id) : 0;
+    // 只有限时积分活动才有活动积分余额，普通积分活动统一记在用户总积分里
+    const pointMode = activity.pointMode === 'limited' ? 'limited' : 'normal';
+    const points =
+      live && pointMode === 'limited' ? await getActivityPointBalance(activity._id, req.user._id) : 0;
     res.json({
       activityId: activity._id,
       name: activity.name,
+      pointMode,
       points,
       endsAt: activity.endAt,
       isLive: live
@@ -384,6 +399,20 @@ router.get('/:id/leaderboard', auth, requireSchool, async (req, res) => {
       ...schoolScope(req)
     }).lean();
     if (!activity) return res.status(404).json({ error: '活动不存在', code: 'NOT_FOUND' });
+    // 普通积分活动没有限时积分榜，直接返回空榜，避免把全局积分算进来
+    if (activity.pointMode !== 'limited') {
+      return res.json({
+        activityId: activity._id,
+        total: 0,
+        rows: [],
+        mine: {
+          userId: String(req.user._id),
+          nickname: req.user.nickname || '',
+          points: 0,
+          rank: null
+        }
+      });
+    }
 
     const startAt = activity.startAt ? new Date(activity.startAt) : new Date(0);
     const endAt = activity.endAt ? new Date(activity.endAt) : new Date();

@@ -261,8 +261,11 @@ function Home({ user, refreshUser }) {
     }
   }
 
-  const isUnlocked = (id) =>
-    Boolean(user?.unlockedTreasures?.some((tid) => tid === id || tid === String(id)))
+  // 周期刷新后宝藏会重新锁定，这里以当前周期有效的解锁为准
+  const isUnlocked = (id) => {
+    const unlocked = user?.activeUnlockedTreasures || user?.unlockedTreasures || []
+    return unlocked.some((tid) => tid === id || tid === String(id))
+  }
 
   // 访客模式：当前浏览校区不是账号归属校区，访客只有实地解锁宝藏可得分
   const isVisitor = Boolean(
