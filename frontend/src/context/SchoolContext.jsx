@@ -80,6 +80,14 @@ export function SchoolProvider({ user, children }) {
     else clearSchoolId()
   }, [schoolId])
 
+  // 兜底：校区列表重新加载后，若缓存中的校区 ID 丢失（例如旧版本清登录态时被一并清空），
+  // 按内存中仍然有效的校区写回，避免后续请求缺少 X-School-Id 被后端回落到默认校区
+  useEffect(() => {
+    if (!schoolId || !schools.length) return
+    if (getSchoolId() === String(schoolId)) return
+    saveSchoolId(schoolId)
+  }, [schoolId, schools])
+
   const applySchool = useCallback((id, source) => {
     const next = String(id)
     // 同步写入 localStorage：子组件的 effect 先于 Provider 执行，

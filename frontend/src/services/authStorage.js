@@ -39,11 +39,11 @@ export function clearSchoolId() {
 }
 
 // 退出登录：清掉本标签与兜底存储，其他标签仍保留各自会话
+// 当前浏览校区属于浏览偏好而非登录凭据，必须保留：清掉后请求会丢失 X-School-Id，
+// 后端回落到默认校区，出现「顶部显示 A 校、内容却是 B 校」的串台
 export function clearAuth() {
   sessionStorage.removeItem(TOKEN_KEY)
   sessionStorage.removeItem(USER_KEY)
-  sessionStorage.removeItem(SCHOOL_KEY)
   localStorage.removeItem(TOKEN_KEY)
   localStorage.removeItem(USER_KEY)
-  localStorage.removeItem(SCHOOL_KEY)
 }
