@@ -388,12 +388,13 @@ function Map() {
 
   // 活动 ID → 进行中活动，宝藏列表用它判断是否为限时活动的专属宝藏
   const activityMap = useMemo(
-    () => new Map(activeActivities.map((activity) => [String(activity._id), activity])),
+    // 组件名 Map 会遮蔽全局 Map 构造器，这里显式取内置 Map
+    () => new globalThis.Map(activeActivities.map((activity) => [String(activity._id), activity])),
     [activeActivities]
   )
   // 宝藏 ID → 限定它的进行中活动：包含宝藏自带的 activityId 与活动配置的适用宝藏
   const limitedTreasureMap = useMemo(() => {
-    const map = new Map()
+    const map = new globalThis.Map()
     activeActivities.forEach((activity) => {
       ;(activity.treasureIds || []).forEach((id) => {
         const key = String(id)
