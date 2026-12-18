@@ -3,7 +3,7 @@ import { useNavigate, useLocation, Link } from 'react-router-dom'
 import { api } from '../services/api'
 import { wgs84ToGcj02 } from '../services/coord'
 import { PROVINCES } from '../utils/provinces'
-import { isEmail, normalizeEmail } from '../utils/email'
+import { normalizeEmail } from '../utils/email'
 import Icon from '../components/Icon'
 
 // 定位点与学校坐标的距离在此范围内才自动预选，避免跨城市误绑校区
@@ -184,8 +184,13 @@ function Register() {
       return
     }
 
-    // 邮箱选填，但填了就必须合法：它是找回密码的唯一途径
-    if (formData.email.trim() && !isEmail(formData.email)) {
+    // 邮箱必填：它是找回密码的唯一途径
+    const email = normalizeEmail(formData.email)
+    if (!formData.email.trim()) {
+      setError('请填写邮箱，用于找回密码')
+      return
+    }
+    if (!email) {
       setError('邮箱格式不正确，请检查后再注册')
       return
     }
@@ -198,9 +203,7 @@ function Register() {
     setLoading(true)
     try {
       const { confirmPassword, ...data } = formData
-      // 邮箱留空时不提交，避免写入空字符串占用唯一索引
-      if (data.email) data.email = normalizeEmail(data.email)
-      else delete data.email
+      data.email = email
       // 自建学校：库里没有也能用坐标完成注册与地图定位
       if (customSchool && !formData.inviteCode && !formData.schoolId) {
         data.customSchool = customSchool
@@ -264,7 +267,7 @@ function Register() {
             />
           </div>
           <div className="input-group">
-            <label>邮箱（选填，用于找回密码）</label>
+            <label>邮箱</label>
             <input
               type="email"
               name="email"
@@ -272,9 +275,10 @@ function Register() {
               onChange={handleChange}
               placeholder="例如 stu001@example.com"
               autoComplete="email"
+              required
             />
             <span className="upload-hint">
-              填写后忘记密码可通过邮箱验证码自助重置；也可以稍后在个人中心绑定。
+              用于找回密码：忘记密码时通过该邮箱接收验证码自助重置。
             </span>
           </div>
           <div className="input-group">

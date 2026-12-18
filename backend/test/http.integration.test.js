@@ -192,7 +192,12 @@ test('接口集成：鉴权、批量导入、地理编码与看板权限', { ski
     };
     const first = await api('/auth/register', {
       method: 'POST',
-      body: { ...payload, username: uniUsernames[0], universityId: String(university._id) }
+      body: {
+        ...payload,
+        username: uniUsernames[0],
+        email: `${uniUsernames[0]}@example.com`,
+        universityId: String(university._id)
+      }
     });
     assert.strictEqual(first.status, 200);
     const schoolId = String(first.data.user.schoolId);
@@ -200,7 +205,12 @@ test('接口集成：鉴权、批量导入、地理编码与看板权限', { ski
 
     const second = await api('/auth/register', {
       method: 'POST',
-      body: { ...payload, username: uniUsernames[1], universityId: String(university._id) }
+      body: {
+        ...payload,
+        username: uniUsernames[1],
+        email: `${uniUsernames[1]}@example.com`,
+        universityId: String(university._id)
+      }
     });
     assert.strictEqual(second.status, 200);
     assert.strictEqual(String(second.data.user.schoolId), schoolId, '同校注册应复用同一校区');

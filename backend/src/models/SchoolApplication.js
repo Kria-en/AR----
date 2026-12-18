@@ -7,7 +7,7 @@ const schoolApplicationSchema = new mongoose.Schema({
   address: { type: String, default: '', trim: true, maxlength: 120 },
   contactName: { type: String, required: true, trim: true, maxlength: 20 },
   contactPhone: { type: String, required: true, trim: true, maxlength: 20 },
-  contactEmail: { type: String, default: '', trim: true, maxlength: 60 },
+  contactEmail: { type: String, required: true, trim: true, maxlength: 60 },
   expectedUsers: { type: Number, default: 0, min: 0 },
   status: {
     type: String,

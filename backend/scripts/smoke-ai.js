@@ -85,7 +85,13 @@ async function main() {
   const suffix = String(Date.now()).slice(-6);
   const registered = await request('/auth/register', {
     method: 'POST',
-    body: { username: `smoke${suffix}`, password: 'smoke1234', nickname: '冒烟测试', studentId: 'x' }
+    body: {
+      username: `smoke${suffix}`,
+      password: 'smoke1234',
+      nickname: '冒烟测试',
+      studentId: 'x',
+      email: `smoke${suffix}@example.com`
+    }
   });
   const userToken = registered.data && registered.data.token;
   const forbidden = await request('/treasures', {

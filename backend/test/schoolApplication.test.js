@@ -44,13 +44,15 @@ test('申请表单：缺少必要字段或格式错误会失败', () => {
     code: 'sample_uni',
     address: '南昌市',
     contactName: '张老师',
-    contactPhone: '13800000000'
+    contactPhone: '13800000000',
+    contactEmail: 'school@example.com'
   };
   assert.equal(normalizeApplication({ ...base, name: '' }).ok, false);
   assert.equal(normalizeApplication({ ...base, code: 'A' }).ok, false);
   assert.equal(normalizeApplication({ ...base, address: '' }).ok, false);
   assert.equal(normalizeApplication({ ...base, contactName: '' }).ok, false);
   assert.equal(normalizeApplication({ ...base, contactPhone: 'abc' }).ok, false);
+  assert.equal(normalizeApplication({ ...base, contactEmail: '' }).ok, false);
   assert.equal(normalizeApplication({ ...base, contactEmail: 'bad-mail' }).ok, false);
   assert.equal(normalizeApplication({ ...base, expectedUsers: 999999 }).ok, false);
 });

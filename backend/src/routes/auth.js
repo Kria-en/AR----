@@ -106,7 +106,11 @@ router.post('/register', async (req, res) => {
     if (!nickname || nickname.length > 32) {
       return res.status(400).json({ error: '请填写昵称（最多 32 字）', code: 'INVALID_NICKNAME' });
     }
-    if (rawEmail && !email) {
+    // 邮箱为必填项：它是用户自助找回密码的唯一途径
+    if (!rawEmail) {
+      return res.status(400).json({ error: '请填写邮箱，用于找回密码', code: 'INVALID_EMAIL' });
+    }
+    if (!email) {
       return res.status(400).json({ error: '邮箱格式不正确，可用于找回密码', code: 'INVALID_EMAIL' });
     }
 
@@ -114,11 +118,9 @@ router.post('/register', async (req, res) => {
     if (existingUser) {
       return res.status(400).json({ error: '用户名已存在', code: 'USERNAME_EXISTS' });
     }
-    if (email) {
-      const emailOwner = await User.findOne({ email }).select('_id');
-      if (emailOwner) {
-        return res.status(400).json({ error: '该邮箱已被其他账号使用', code: 'EMAIL_EXISTS' });
-      }
+    const emailOwner = await User.findOne({ email }).select('_id');
+    if (emailOwner) {
+      return res.status(400).json({ error: '该邮箱已被其他账号使用', code: 'EMAIL_EXISTS' });
     }
 
     // 校区：邀请码优先，其次显式选择，最后落到默认校区
@@ -180,7 +182,7 @@ router.post('/register', async (req, res) => {
       schoolId = fallback ? fallback._id : null;
     }
 
-    const user = new User({ username, passwordHash: password, nickname, studentId, schoolId, email: email || undefined });
+    const user = new User({ username, passwordHash: password, nickname, studentId, schoolId, email });
     await user.save();
     const token = signToken(user);
     res.json({

@@ -32,7 +32,8 @@ function normalizeApplication(body = {}) {
   if (!PHONE_RE.test(contactPhone)) {
     return { ok: false, code: 'INVALID_PHONE', message: '请填写有效的联系电话' };
   }
-  if (contactEmail && !EMAIL_RE.test(contactEmail)) {
+  if (!contactEmail) return { ok: false, code: 'INVALID_EMAIL', message: '请填写联系邮箱' };
+  if (!EMAIL_RE.test(contactEmail)) {
     return { ok: false, code: 'INVALID_EMAIL', message: '邮箱格式不正确' };
   }
   if (Number.isFinite(expectedRaw) && (expectedRaw < 0 || expectedRaw > 100000)) {

@@ -134,12 +134,14 @@ function Apply() {
           </div>
           <div className="field-row">
             <div className="input-group">
-              <label>联系邮箱（选填）</label>
+              <label>联系邮箱 *</label>
               <input
                 type="email"
                 name="contactEmail"
                 value={form.contactEmail}
                 onChange={handleChange}
+                placeholder="例如 school@example.com"
+                required
               />
             </div>
             <div className="input-group">

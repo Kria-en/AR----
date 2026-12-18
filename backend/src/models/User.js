@@ -9,7 +9,7 @@ const userSchema = new mongoose.Schema({
   passwordHash: { type: String, required: true },
   nickname: { type: String, required: true },
   studentId: { type: String },
-  // 找回密码用邮箱：注册时可填，也可在个人中心绑定；唯一但允许为空
+  // 找回密码用邮箱：注册时必填（接口层校验），管理员/小程序创建的账号可能为空；唯一但允许为空
   email: { type: String, trim: true, lowercase: true, sparse: true, unique: true },
   // 微信小程序 openid：用于小程序静默登录；账号密码登录的用户可为空
   wxOpenId: { type: String, index: true, sparse: true, unique: true },
