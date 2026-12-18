@@ -385,18 +385,18 @@ const TASKS = {
 };
 
 const SHOP_ITEMS = [
-  { name: '江农香樟叶书签', cost: 60, category: 'merch', stock: 200, limitPerUser: 2, featured: true, sortOrder: 1, description: '把南昌市树香樟的叶子，夹进你的书页里。' },
-  { name: '校徽金属徽章', cost: 80, category: 'merch', stock: 150, limitPerUser: 2, featured: false, sortOrder: 2, description: '低调又有辨识度的江农校徽徽章。' },
-  { name: '江农定制帆布袋', cost: 120, category: 'merch', stock: 100, limitPerUser: 1, featured: true, sortOrder: 3, description: '装得下课本，也装得下东区的春天。' },
-  { name: '农大萌熊公仔', cost: 260, category: 'merch', stock: 40, limitPerUser: 1, featured: true, sortOrder: 4, description: '穿校服的农大熊，宿舍桌上的人气担当。' },
-  { name: '东区食堂 5 元抵用券', cost: 50, category: 'coupon', stock: 500, limitPerUser: 5, featured: true, sortOrder: 5, description: '东区食堂通用，兑换后 7 天内使用。' },
-  { name: '校园奶茶第二杯半价券', cost: 40, category: 'coupon', stock: 300, limitPerUser: 3, featured: false, sortOrder: 6, description: '约上同学，第二杯半价。' },
-  { name: '打印复印 20 张券', cost: 30, category: 'service', stock: 300, limitPerUser: 3, featured: false, sortOrder: 7, description: '论文、讲义、报名表，都能用。' },
-  { name: '东区食堂招牌拌粉', cost: 30, category: 'food', stock: 200, limitPerUser: 2, featured: false, sortOrder: 8, description: '一碗热拌粉，开启早八的元气。' },
-  { name: '江农酸奶 2 瓶', cost: 25, category: 'food', stock: 150, limitPerUser: 2, featured: false, sortOrder: 9, description: '食堂冷藏柜自取，口味随机。' },
-  { name: '图书馆研习间 2 小时', cost: 90, category: 'service', stock: 60, limitPerUser: 2, featured: false, sortOrder: 10, description: '小组讨论不打扰他人，需提前预约。' },
-  { name: '东区限定头像框', cost: 150, category: 'virtual', stock: 999, limitPerUser: 1, featured: true, sortOrder: 11, description: '樱花与香樟元素，限东区校区使用。' },
-  { name: '电子纪念证书', cost: 200, category: 'virtual', stock: 999, limitPerUser: 1, featured: false, sortOrder: 12, description: '记录你在东区完成的寻宝旅程。' }
+  { name: '江农香樟叶书签', cost: 60, category: 'merch', stock: 200, limitPerUser: 2, featured: true, sortOrder: 1, image: '/shop/bookmark.jpg', description: '把南昌市树香樟的叶子，夹进你的书页里。' },
+  { name: '校徽金属徽章', cost: 80, category: 'merch', stock: 150, limitPerUser: 2, featured: false, sortOrder: 2, image: '/shop/badge.jpg', description: '低调又有辨识度的江农校徽徽章。' },
+  { name: '江农定制帆布袋', cost: 120, category: 'merch', stock: 100, limitPerUser: 1, featured: true, sortOrder: 3, image: '/shop/tote.jpg', description: '装得下课本，也装得下东区的春天。' },
+  { name: '农大萌熊公仔', cost: 260, category: 'merch', stock: 40, limitPerUser: 1, featured: true, sortOrder: 4, image: '/shop/plush.jpg', description: '穿校服的农大熊，宿舍桌上的人气担当。' },
+  { name: '东区食堂 5 元抵用券', cost: 50, category: 'coupon', stock: 500, limitPerUser: 5, featured: true, sortOrder: 5, image: '/shop/coupon.jpg', description: '东区食堂通用，兑换后 7 天内使用。' },
+  { name: '校园奶茶第二杯半价券', cost: 40, category: 'coupon', stock: 300, limitPerUser: 3, featured: false, sortOrder: 6, image: '/shop/milktea.jpg', description: '约上同学，第二杯半价。' },
+  { name: '打印复印 20 张券', cost: 30, category: 'service', stock: 300, limitPerUser: 3, featured: false, sortOrder: 7, image: '/shop/print.jpg', description: '论文、讲义、报名表，都能用。' },
+  { name: '东区食堂招牌拌粉', cost: 30, category: 'food', stock: 200, limitPerUser: 2, featured: false, sortOrder: 8, image: '/shop/noodles.jpg', description: '一碗热拌粉，开启早八的元气。' },
+  { name: '江农酸奶 2 瓶', cost: 25, category: 'food', stock: 150, limitPerUser: 2, featured: false, sortOrder: 9, image: '/shop/yogurt.jpg', description: '食堂冷藏柜自取，口味随机。' },
+  { name: '图书馆研习间 2 小时', cost: 90, category: 'service', stock: 60, limitPerUser: 2, featured: false, sortOrder: 10, image: '/shop/studyroom.jpg', description: '小组讨论不打扰他人，需提前预约。' },
+  { name: '东区限定头像框', cost: 150, category: 'virtual', stock: 999, limitPerUser: 1, featured: true, sortOrder: 11, image: '/shop/avatarframe.jpg', description: '樱花与香樟元素，限东区校区使用。' },
+  { name: '电子纪念证书', cost: 200, category: 'virtual', stock: 999, limitPerUser: 1, featured: false, sortOrder: 12, image: '/shop/certificate.jpg', description: '记录你在东区完成的寻宝旅程。' }
 ];
 
 const ACTIVITIES = [

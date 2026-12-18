@@ -550,18 +550,18 @@ function buildActivities(school, landmarks) {
 function buildShopItems(school) {
   const { short, campusLabel } = school;
   return [
-    { name: `${short}校徽金属徽章`, cost: 80, category: 'merch', stock: 150, limitPerUser: 2, featured: true, sortOrder: 1, description: `低调又有辨识度的${short}校徽徽章。` },
-    { name: `${short}定制帆布袋`, cost: 120, category: 'merch', stock: 100, limitPerUser: 1, featured: true, sortOrder: 2, description: `装得下课本，也装得下${campusLabel}的四季。` },
-    { name: `${short}校园明信片`, cost: 60, category: 'merch', stock: 200, limitPerUser: 2, featured: false, sortOrder: 3, description: '把校园地标寄给未来的自己。' },
-    { name: `${short}萌物公仔`, cost: 260, category: 'merch', stock: 40, limitPerUser: 1, featured: true, sortOrder: 4, description: '宿舍桌上的人气担当。' },
-    { name: `${campusLabel}食堂 5 元抵用券`, cost: 50, category: 'coupon', stock: 500, limitPerUser: 5, featured: true, sortOrder: 5, description: '食堂通用，兑换后 7 天内使用。' },
-    { name: '校园奶茶第二杯半价券', cost: 40, category: 'coupon', stock: 300, limitPerUser: 3, featured: false, sortOrder: 6, description: '约上同学，第二杯半价。' },
-    { name: '打印复印 20 张券', cost: 30, category: 'service', stock: 300, limitPerUser: 3, featured: false, sortOrder: 7, description: '论文、讲义、报名表，都能用。' },
-    { name: '食堂招牌拌粉', cost: 30, category: 'food', stock: 200, limitPerUser: 2, featured: false, sortOrder: 8, description: '一碗热拌粉，开启早八的元气。' },
-    { name: '校园酸奶 2 瓶', cost: 25, category: 'food', stock: 150, limitPerUser: 2, featured: false, sortOrder: 9, description: '食堂冷藏柜自取，口味随机。' },
-    { name: '图书馆研习间 2 小时', cost: 90, category: 'service', stock: 60, limitPerUser: 2, featured: false, sortOrder: 10, description: '小组讨论不打扰他人，需提前预约。' },
-    { name: `${campusLabel}限定头像框`, cost: 150, category: 'virtual', stock: 999, limitPerUser: 1, featured: true, sortOrder: 11, description: `${campusLabel}专属头像框，限本校使用。` },
-    { name: '电子纪念证书', cost: 200, category: 'virtual', stock: 999, limitPerUser: 1, featured: false, sortOrder: 12, description: '记录你在这段寻宝旅程中的足迹。' }
+    { name: `${short}校徽金属徽章`, cost: 80, category: 'merch', stock: 150, limitPerUser: 2, featured: true, sortOrder: 1, image: '/shop/badge.jpg', description: `低调又有辨识度的${short}校徽徽章。` },
+    { name: `${short}定制帆布袋`, cost: 120, category: 'merch', stock: 100, limitPerUser: 1, featured: true, sortOrder: 2, image: '/shop/tote.jpg', description: `装得下课本，也装得下${campusLabel}的四季。` },
+    { name: `${short}校园明信片`, cost: 60, category: 'merch', stock: 200, limitPerUser: 2, featured: false, sortOrder: 3, image: '/shop/postcard.jpg', description: '把校园地标寄给未来的自己。' },
+    { name: `${short}萌物公仔`, cost: 260, category: 'merch', stock: 40, limitPerUser: 1, featured: true, sortOrder: 4, image: '/shop/plush.jpg', description: '宿舍桌上的人气担当。' },
+    { name: `${campusLabel}食堂 5 元抵用券`, cost: 50, category: 'coupon', stock: 500, limitPerUser: 5, featured: true, sortOrder: 5, image: '/shop/coupon.jpg', description: '食堂通用，兑换后 7 天内使用。' },
+    { name: '校园奶茶第二杯半价券', cost: 40, category: 'coupon', stock: 300, limitPerUser: 3, featured: false, sortOrder: 6, image: '/shop/milktea.jpg', description: '约上同学，第二杯半价。' },
+    { name: '打印复印 20 张券', cost: 30, category: 'service', stock: 300, limitPerUser: 3, featured: false, sortOrder: 7, image: '/shop/print.jpg', description: '论文、讲义、报名表，都能用。' },
+    { name: '食堂招牌拌粉', cost: 30, category: 'food', stock: 200, limitPerUser: 2, featured: false, sortOrder: 8, image: '/shop/noodles.jpg', description: '一碗热拌粉，开启早八的元气。' },
+    { name: '校园酸奶 2 瓶', cost: 25, category: 'food', stock: 150, limitPerUser: 2, featured: false, sortOrder: 9, image: '/shop/yogurt.jpg', description: '食堂冷藏柜自取，口味随机。' },
+    { name: '图书馆研习间 2 小时', cost: 90, category: 'service', stock: 60, limitPerUser: 2, featured: false, sortOrder: 10, image: '/shop/studyroom.jpg', description: '小组讨论不打扰他人，需提前预约。' },
+    { name: `${campusLabel}限定头像框`, cost: 150, category: 'virtual', stock: 999, limitPerUser: 1, featured: true, sortOrder: 11, image: '/shop/avatarframe.jpg', description: `${campusLabel}专属头像框，限本校使用。` },
+    { name: '电子纪念证书', cost: 200, category: 'virtual', stock: 999, limitPerUser: 1, featured: false, sortOrder: 12, image: '/shop/certificate.jpg', description: '记录你在这段寻宝旅程中的足迹。' }
   ];
 }
 
