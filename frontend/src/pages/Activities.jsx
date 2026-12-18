@@ -581,7 +581,7 @@ function Activities({ user, refreshUser }) {
         )}
 
         <Link
-          to={`/activities/${activity._id}/map`}
+          to={`/activities/${selected._id}/map`}
           className="btn btn-primary btn-block"
           style={{ marginTop: '14px' }}
         >
