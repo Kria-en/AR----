@@ -5,26 +5,8 @@ const TeamLocation = require('../models/TeamLocation');
 const Activity = require('../models/Activity');
 const { auth } = require('../middleware/auth');
 const { requireSchool } = require('../middleware/school');
+const { uniqueTeamCode } = require('../services/activityParticipation');
 const router = express.Router();
-
-const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-
-function randomCode(length = 4) {
-  let code = '';
-  for (let i = 0; i < length; i += 1) {
-    code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
-  }
-  return code;
-}
-
-async function uniqueCode(activityId) {
-  for (let i = 0; i < 8; i += 1) {
-    const code = randomCode();
-    const exists = await Team.exists({ activityId, code });
-    if (!exists) return code;
-  }
-  return randomCode(6);
-}
 
 async function findTeamActivity(activityId, schoolId) {
   if (!mongoose.isValidObjectId(activityId)) return null;
@@ -95,7 +77,7 @@ router.post('/', auth, requireSchool, async (req, res) => {
     }
 
     const name = String(req.body?.name || `${req.user.nickname}的队伍`).trim().slice(0, 30);
-    const code = await uniqueCode(activity._id);
+    const code = await uniqueTeamCode(activity._id);
     const team = await Team.create({
       schoolId: req.schoolId,
       activityId: activity._id,

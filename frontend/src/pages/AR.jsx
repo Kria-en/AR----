@@ -384,7 +384,13 @@ function AR({ refreshUser, user }) {
         setChestOpened(true)
         sfx.open()
         vibrate([30, 40, 60])
-        show('该宝藏已领取过，本次不重复计分', 'info')
+        // 之前扫码时没参加活动的情况，这里补上自动参加，后续打卡点才能计入队伍积分
+        show(
+          res.autoJoinedActivity
+            ? `该宝藏已领取过，本次不重复计分；已自动参加活动「${res.autoJoinedActivity.activityName}」，队伍 ${res.autoJoinedActivity.teamName}`
+            : '该宝藏已领取过，本次不重复计分',
+          'info'
+        )
         return
       }
       const activityPoints = Number(res.activityPoints) || 0
@@ -410,6 +416,10 @@ function AR({ refreshUser, user }) {
       })
       if (res.sharedMembers > 0) {
         show(`已为 ${res.sharedMembers} 位队友同步解锁该宝藏`, 'info')
+      }
+      if (res.autoJoinedActivity) {
+        const { activityName, teamName, teamCode } = res.autoJoinedActivity
+        show(`已自动参加活动「${activityName}」，队伍 ${teamName}（队伍码 ${teamCode}）`, 'success')
       }
       stageRef.current = 'unlocked'
       setStage('unlocked')

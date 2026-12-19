@@ -19,6 +19,7 @@ const { rewardFor } = require('../services/activityReward');
 const { cached, invalidate, DEFAULT_TTL } = require('../services/responseCache');
 const { visitorTreasureReward } = require('../services/rewardPolicy');
 const { isActivityLive, addPoints: addActivityPoints } = require('../services/activityPoints');
+const { ensureTeamParticipation } = require('../services/activityParticipation');
 const {
   isUnlockedInCycle,
   claimFilter,
@@ -168,10 +169,48 @@ router.get('/:id', async (req, res) => {
   }
 });
 
+// 解锁活动专属宝藏时自动参加活动：组队活动与实时竞赛只有队伍维度才统计积分，
+// 未组队时自动建队，保证「扫码/识别到活动宝藏点即计分」。已参加时返回 null。
+async function autoJoinActivity({ treasure, boundActivity, req }) {
+  try {
+    const schoolId = treasure.schoolId || req.schoolId;
+    let activity = null;
+    if (boundActivity && isActivityLive(boundActivity) && ['team', 'race'].includes(boundActivity.type)) {
+      activity = boundActivity;
+    } else if (treasure.isCompetition) {
+      // 竞赛专属点可能只挂在活动的打卡点列表里，没有回写宝藏的归属活动
+      const race = await getActiveRaceActivity(schoolId);
+      if (race && (race.treasureIds || []).some((id) => String(id) === String(treasure._id))) {
+        activity = race;
+      }
+    }
+    if (!activity) return null;
+    const { joined, team } = await ensureTeamParticipation({
+      activity,
+      schoolId,
+      user: req.user
+    });
+    if (!joined || !team) return null;
+    return {
+      activityId: String(activity._id),
+      activityName: activity.name,
+      teamName: team.name,
+      teamCode: team.code
+    };
+  } catch (error) {
+    console.warn('[activity] 自动参加活动失败:', error.message);
+    return null;
+  }
+}
+
 router.post('/:id/unlock', auth, async (req, res) => {
   try {
     const treasure = await Treasure.findOne({ _id: req.params.id, ...schoolScope(req) });
     if (!treasure) return res.status(404).json({ error: '宝藏不存在', code: 'NOT_FOUND' });
+
+    // 活动专属宝藏：先自动参加活动，确保本次解锁能计入队伍/竞赛积分
+    const boundActivity = treasure.activityId ? await Activity.findById(treasure.activityId) : null;
+    const autoJoinedActivity = await autoJoinActivity({ treasure, boundActivity, req });
 
     // 常规宝藏有刷新周期：超过周期后重新锁定，可再次解锁并获得积分
     const hasUnlocked = isUnlockedInCycle(req.user, treasure);
@@ -192,6 +231,7 @@ router.post('/:id/unlock', auth, async (req, res) => {
         multiplier: 1,
         distance: null,
         sponsor,
+        autoJoinedActivity,
         newAchievements: []
       });
     }
@@ -224,7 +264,6 @@ router.post('/:id/unlock', auth, async (req, res) => {
     }
 
     // 活动专属宝藏：仅「限时积分」活动产出限时积分，普通积分活动按常规积分发放
-    const boundActivity = treasure.activityId ? await Activity.findById(treasure.activityId) : null;
     if (treasure.activityId && !isActivityLive(boundActivity)) {
       return res.status(400).json({ error: '该活动已结束，活动宝藏不可解锁', code: 'ACTIVITY_ENDED' });
     }
@@ -239,11 +278,13 @@ router.post('/:id/unlock', auth, async (req, res) => {
       treasureId: treasure._id,
       basePoints: treasure.rewardPoints
     });
-    // 活动专属宝藏产出的是限时积分（仅在该活动内有效、活动结束即失效），不受跨校访客限制；
-    // 普通宝藏的访客仍只能通过实地解锁得分：必须开启定位校验并已配置坐标
-    const earnedPoints = limitedActivity
-      ? Math.max(0, Number(reward.points) || 0)
-      : visitorTreasureReward(req, treasure, reward.points);
+    // 活动专属宝藏产出的是活动积分：限时积分单独记账，普通积分活动按活动规则计入总积分，
+    // 二者都不受跨校访客限制（活动本身允许跨校参加，扫码即计分）；
+    // 常规宝藏的访客仍只能通过实地解锁得分：必须开启定位校验并已配置坐标
+    const earnedPoints =
+      limitedActivity || (boundActivity && isActivityLive(boundActivity))
+        ? Math.max(0, Number(reward.points) || 0)
+        : visitorTreasureReward(req, treasure, reward.points);
     // 限时宝藏不增加全局积分，改为发放活动限时积分
     const awardedPoints = limitedActivity ? 0 : earnedPoints;
 
@@ -263,6 +304,7 @@ router.post('/:id/unlock', auth, async (req, res) => {
         multiplier: 1,
         distance: distance === null ? null : Math.round(distance),
         sponsor,
+        autoJoinedActivity,
         newAchievements: []
       });
     }
@@ -397,6 +439,8 @@ router.post('/:id/unlock', auth, async (req, res) => {
       visitorLimited: !limitedActivity && earnedPoints === 0 && Number(reward.points) > 0,
       distance: distance === null ? null : Math.round(distance),
       sponsor,
+      // 本次活动自动加入的活动与队伍，前端用于提示「已自动参加活动」
+      autoJoinedActivity,
       newAchievements
     });
   } catch (error) {

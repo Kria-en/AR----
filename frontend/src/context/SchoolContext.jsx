@@ -86,19 +86,17 @@ function locateNearestSchool(schools) {
 
 /**
  * 多校区上下文：负责加载启用校区并维护当前校区。
- * 选中优先级：本次会话手动切换 → 用户归属校区 → 上次浏览 → 定位最近校区 → 列表第一个。
- * 游客首次进入（未登录、本次会话未手动选过校区）会先按定位匹配所在校区，注册前即可进入正确校区。
+ * 选中优先级：本次会话手动切换 → 定位最近校区 → 上次定位校区 → 账号归属校区 → 上次浏览 → 列表第一个。
+ * 每次进入（页面首次加载）都按定位匹配所在校区，定位与缓存校区不符时以定位为准，注册前即可进入正确校区。
  */
 export function SchoolProvider({ user, children }) {
   const { show } = useToast()
   const [schools, setSchools] = useState([])
-  // 游客首次进入时先留空，等定位结果再落定，避免先闪一下默认校区的内容
+  // 本次会话没有手动选过校区时先留空，等定位结果再落定，避免先闪一下其他校区的内容
   const [schoolId, setSchoolIdState] = useState(() =>
-    user || readSource('session') === 'manual' ? getSchoolId() : ''
+    readSource('session') === 'manual' ? getSchoolId() : ''
   )
-  const [locating, setLocating] = useState(
-    () => !user && readSource('session') !== 'manual'
-  )
+  const [locating, setLocating] = useState(() => readSource('session') !== 'manual')
   const [loading, setLoading] = useState(true)
   // 定位只在页面生命周期内首次加载时执行一次，避免退出登录后突然跳到别的校区
   const bootstrapped = useRef(false)
@@ -113,17 +111,20 @@ export function SchoolProvider({ user, children }) {
       const labelOf = (id) => (active.find((s) => String(s._id) === String(id)) || {}).name || ''
 
       const storedId = getSchoolId()
+      const source = readSource()
       let next = ''
-      // 用户主动切换过的校区优先保留，避免被账号归属覆盖
-      if (readSource() === 'manual' && inList(storedId)) next = String(storedId)
-      // 登录后以账号归属校区为准，避免游客阶段留下的默认校区导致显示成别的学校
+      // 用户主动切换过的校区优先保留，避免被定位或账号归属覆盖
+      if (source === 'manual' && inList(storedId)) next = String(storedId)
+      // 账号归属仅作为兜底：定位与上次定位校区都没有时才用
+      else if (source === 'geo' && inList(storedId)) next = String(storedId)
       else if (inList(userSchoolId)) next = String(userSchoolId)
       else if (inList(storedId)) next = String(storedId)
 
       const firstBoot = !bootstrapped.current
       bootstrapped.current = true
       const sessionManual = readSource('session') === 'manual'
-      if (firstBoot && !user && !sessionManual && active.length) {
+      // 每次进入都按定位匹配所在校区：与当前校区不符时以定位为准
+      if (firstBoot && !sessionManual && active.length) {
         setLocating(true)
         const nearest = await locateNearestSchool(active)
         setLocating(false)
