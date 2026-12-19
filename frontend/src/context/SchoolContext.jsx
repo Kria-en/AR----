@@ -1,19 +1,21 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../services/api'
 import { clearSchoolId, getSchoolId, saveSchoolId } from '../services/authStorage'
 import { wgs84ToGcj02 } from '../services/coord'
+import { useToast } from '../components/Toast'
 
 const SchoolContext = createContext(null)
 
-// 校区选择来源：manual 表示用户主动切换，不再被定位覆盖
+// 校区选择来源：manual 表示用户主动切换，本次浏览会话内不再被定位覆盖
 const SCHOOL_SOURCE_KEY = 'schoolSource'
-const GEO_ASKED_KEY = 'schoolGeoAsked'
 // 定位点与校区中心的距离在此范围内才自动切换，避免跨城市误判
 const GEO_MAX_DISTANCE_KM = 8
+const GEO_TIMEOUT_MS = 8000
 
-function readSource() {
+function readSource(scope) {
   try {
-    return localStorage.getItem(SCHOOL_SOURCE_KEY) || ''
+    const storage = scope === 'session' ? sessionStorage : localStorage
+    return storage.getItem(SCHOOL_SOURCE_KEY) || ''
   } catch (err) {
     return ''
   }
@@ -21,8 +23,14 @@ function readSource() {
 
 function writeSource(source) {
   try {
-    if (source) localStorage.setItem(SCHOOL_SOURCE_KEY, source)
-    else localStorage.removeItem(SCHOOL_SOURCE_KEY)
+    if (!source) {
+      localStorage.removeItem(SCHOOL_SOURCE_KEY)
+      sessionStorage.removeItem(SCHOOL_SOURCE_KEY)
+      return
+    }
+    // 同时写两处：localStorage 供登录用户跨会话保留，sessionStorage 记录本次会话是否手动选择过
+    localStorage.setItem(SCHOOL_SOURCE_KEY, source)
+    sessionStorage.setItem(SCHOOL_SOURCE_KEY, source)
   } catch (err) {
     // 忽略隐私模式下的存储异常
   }
@@ -40,87 +48,21 @@ function distanceKm(a, b) {
 }
 
 /**
- * 多校区上下文：负责加载启用校区并维护当前校区。
- * 选中优先级：用户主动切换 → 用户归属校区 → 定位最近的校区 → 上次浏览 → 列表第一个。
+ * 按当前定位匹配最近的校区，失败或被拒绝时返回 null
  */
-export function SchoolProvider({ user, children }) {
-  const [schools, setSchools] = useState([])
-  const [schoolId, setSchoolIdState] = useState(() => getSchoolId())
-  const [loading, setLoading] = useState(true)
-  const userSchoolId = user && user.schoolId ? String(user.schoolId) : ''
-
-  const load = useCallback(async () => {
-    try {
-      const list = await api.schools.list()
-      const active = Array.isArray(list) ? list : []
-      setSchools(active)
-      setSchoolIdState((prev) => {
-        const inList = (id) => Boolean(id) && active.some((s) => String(s._id) === String(id))
-        // 用户主动切换过的校区优先保留，避免被账号归属覆盖
-        if (readSource() === 'manual' && inList(prev)) return String(prev)
-        // 登录后以账号归属校区为准，避免游客阶段留下的默认校区导致显示成别的学校
-        if (inList(userSchoolId)) return userSchoolId
-        if (inList(prev)) return String(prev)
-        return active[0] ? String(active[0]._id) : ''
-      })
-    } catch (err) {
-      console.error('加载校区失败:', err)
-      setSchools([])
-    } finally {
-      setLoading(false)
-    }
-  }, [userSchoolId])
-
-  useEffect(() => {
-    load()
-  }, [load])
-
-  useEffect(() => {
-    if (schoolId) saveSchoolId(schoolId)
-    else clearSchoolId()
-  }, [schoolId])
-
-  // 兜底：校区列表重新加载后，若缓存中的校区 ID 丢失（例如旧版本清登录态时被一并清空），
-  // 按内存中仍然有效的校区写回，避免后续请求缺少 X-School-Id 被后端回落到默认校区
-  useEffect(() => {
-    if (!schoolId || !schools.length) return
-    if (getSchoolId() === String(schoolId)) return
-    saveSchoolId(schoolId)
-  }, [schoolId, schools])
-
-  const applySchool = useCallback((id, source) => {
-    const next = String(id)
-    // 同步写入 localStorage：子组件的 effect 先于 Provider 执行，
-    // 若等 effect 再写，切换校区后的首次请求仍会带上旧校区 ID
-    if (next) saveSchoolId(next)
-    if (source) writeSource(source)
-    setSchoolIdState(next)
-  }, [])
-
-  // 用户主动选择校区（下拉切换），之后不再被定位结果覆盖
-  const setSchool = useCallback(
-    (id) => {
-      applySchool(id, 'manual')
-    },
-    [applySchool]
-  )
-
-  // 未登录且用户没有主动选过校区时，按定位自动匹配最近校区
-  useEffect(() => {
-    if (loading || user) return
-    if (!schools.length || !navigator.geolocation) return
-    if (readSource() === 'manual') return
-    try {
-      if (sessionStorage.getItem(GEO_ASKED_KEY)) return
-      sessionStorage.setItem(GEO_ASKED_KEY, '1')
-    } catch (err) {
+function locateNearestSchool(schools) {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) {
+      resolve(null)
       return
     }
-
     navigator.geolocation.getCurrentPosition(
       (position) => {
         const { latitude, longitude } = position.coords
-        if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return
+        if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+          resolve(null)
+          return
+        }
         // 浏览器 GPS 为 WGS-84，校区坐标为高德 GCJ-02
         const point = wgs84ToGcj02(latitude, longitude)
         let nearest = null
@@ -134,27 +76,126 @@ export function SchoolProvider({ user, children }) {
             nearest = school
           }
         })
-        if (nearest && nearestDistance <= GEO_MAX_DISTANCE_KM) {
-          applySchool(nearest._id, 'geo')
-        }
+        resolve(nearest && nearestDistance <= GEO_MAX_DISTANCE_KM ? nearest : null)
       },
-      () => {
-        // 用户拒绝定位或定位失败时保持默认校区，不打扰浏览
-      },
-      { enableHighAccuracy: false, timeout: 8000, maximumAge: 5 * 60 * 1000 }
+      () => resolve(null),
+      { enableHighAccuracy: false, timeout: GEO_TIMEOUT_MS, maximumAge: 5 * 60 * 1000 }
     )
-  }, [applySchool, loading, schools, user])
+  })
+}
+
+/**
+ * 多校区上下文：负责加载启用校区并维护当前校区。
+ * 选中优先级：本次会话手动切换 → 用户归属校区 → 上次浏览 → 定位最近校区 → 列表第一个。
+ * 游客首次进入（未登录、本次会话未手动选过校区）会先按定位匹配所在校区，注册前即可进入正确校区。
+ */
+export function SchoolProvider({ user, children }) {
+  const { show } = useToast()
+  const [schools, setSchools] = useState([])
+  // 游客首次进入时先留空，等定位结果再落定，避免先闪一下默认校区的内容
+  const [schoolId, setSchoolIdState] = useState(() =>
+    user || readSource('session') === 'manual' ? getSchoolId() : ''
+  )
+  const [locating, setLocating] = useState(
+    () => !user && readSource('session') !== 'manual'
+  )
+  const [loading, setLoading] = useState(true)
+  // 定位只在页面生命周期内首次加载时执行一次，避免退出登录后突然跳到别的校区
+  const bootstrapped = useRef(false)
+  const userSchoolId = user && user.schoolId ? String(user.schoolId) : ''
+
+  const load = useCallback(async () => {
+    try {
+      const list = await api.schools.list()
+      const active = Array.isArray(list) ? list : []
+      setSchools(active)
+      const inList = (id) => Boolean(id) && active.some((s) => String(s._id) === String(id))
+      const labelOf = (id) => (active.find((s) => String(s._id) === String(id)) || {}).name || ''
+
+      const storedId = getSchoolId()
+      let next = ''
+      // 用户主动切换过的校区优先保留，避免被账号归属覆盖
+      if (readSource() === 'manual' && inList(storedId)) next = String(storedId)
+      // 登录后以账号归属校区为准，避免游客阶段留下的默认校区导致显示成别的学校
+      else if (inList(userSchoolId)) next = String(userSchoolId)
+      else if (inList(storedId)) next = String(storedId)
+
+      const firstBoot = !bootstrapped.current
+      bootstrapped.current = true
+      const sessionManual = readSource('session') === 'manual'
+      if (firstBoot && !user && !sessionManual && active.length) {
+        setLocating(true)
+        const nearest = await locateNearestSchool(active)
+        setLocating(false)
+        if (nearest) {
+          next = String(nearest._id)
+          writeSource('geo')
+          if (String(storedId) !== next) show(`已根据定位进入${nearest.name}`, 'success')
+        } else if (!next) {
+          next = active[0] ? String(active[0]._id) : ''
+          if (next) show(`未获取到定位，已进入${labelOf(next)}`, 'info')
+        }
+      }
+      if (!next) next = active[0] ? String(active[0]._id) : ''
+      // 先落盘再更新状态：子页面的 effect 早于 Provider 执行，只有 storage 里已有校区 ID，
+      // 首次请求才会带上 X-School-Id，否则会被后端回落到默认校区
+      if (next) saveSchoolId(next)
+      setSchoolIdState(next)
+    } catch (err) {
+      console.error('加载校区失败:', err)
+      setSchools([])
+    } finally {
+      setLoading(false)
+      setLocating(false)
+    }
+  }, [show, user, userSchoolId])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  useEffect(() => {
+    // 定位过程中不清空缓存，否则定位失败时无法回退到上次浏览的校区
+    if (schoolId) saveSchoolId(schoolId)
+    else if (!locating) clearSchoolId()
+  }, [schoolId, locating])
+
+  // 兜底：校区列表重新加载后，若缓存中的校区 ID 丢失（例如旧版本清登录态时被一并清空），
+  // 按内存中仍然有效的校区写回，避免后续请求缺少 X-School-Id 被后端回落到默认校区
+  useEffect(() => {
+    if (!schoolId || !schools.length) return
+    if (getSchoolId() === String(schoolId)) return
+    saveSchoolId(schoolId)
+  }, [schoolId, schools])
+
+  const applySchool = useCallback((id, source) => {
+    const next = String(id)
+    // 同步写入 storage：子组件的 effect 先于 Provider 执行，
+    // 若等 effect 再写，切换校区后的首次请求仍会带上旧校区 ID
+    if (next) saveSchoolId(next)
+    if (source) writeSource(source)
+    setSchoolIdState(next)
+  }, [])
+
+  // 用户主动选择校区（下拉切换），本次浏览会话内不再被定位结果覆盖
+  const setSchool = useCallback(
+    (id) => {
+      applySchool(id, 'manual')
+    },
+    [applySchool]
+  )
 
   const value = useMemo(
     () => ({
       schools,
       loading,
+      locating,
       schoolId,
       currentSchool: schools.find((s) => String(s._id) === String(schoolId)) || null,
       setSchool,
       refresh: load
     }),
-    [schools, loading, schoolId, setSchool, load]
+    [schools, loading, locating, schoolId, setSchool, load]
   )
 
   return <SchoolContext.Provider value={value}>{children}</SchoolContext.Provider>

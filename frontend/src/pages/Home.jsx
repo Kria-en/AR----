@@ -33,7 +33,7 @@ const QUICK_LINKS = [
 function Home({ user, refreshUser }) {
   const { show } = useToast()
   const navigate = useNavigate()
-  const { currentSchool, schools, setSchool } = useSchool()
+  const { currentSchool, schools, setSchool, locating } = useSchool()
   const [treasures, setTreasures] = useState([])
   const [activities, setActivities] = useState([])
   const [chapters, setChapters] = useState([])
@@ -56,6 +56,11 @@ function Home({ user, refreshUser }) {
   const isJxauView = Boolean(currentSchool) && isJxauSchool(currentSchool)
 
   useEffect(() => {
+    // 首次进入正在按定位匹配校区时先不请求，避免先渲染默认校区的内容再跳变
+    if (locating) {
+      setLoading(true)
+      return
+    }
     // 切换校区时先清空上一个校区的旧数据，避免串台
     setTreasures([])
     setActivities([])
@@ -71,7 +76,7 @@ function Home({ user, refreshUser }) {
     loadRanking()
     loadTasks()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [schoolKey, user])
+  }, [schoolKey, user, locating])
 
   // 正式路线进度：仅 demo 账号且当前浏览校区为江农时才请求，切到别的学校时清空
   useEffect(() => {
@@ -781,7 +786,7 @@ function Home({ user, refreshUser }) {
               </button>
             ) : (
               <p className="ex-school-static">
-                {currentSchool ? currentSchool.name : '校园实景寻宝'}
+                {locating ? '正在定位校区…' : currentSchool ? currentSchool.name : '校园实景寻宝'}
               </p>
             )}
           </div>
